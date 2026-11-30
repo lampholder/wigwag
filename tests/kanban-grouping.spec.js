@@ -257,7 +257,7 @@ test.describe('Kanban grouping', () => {
 
     const boundCard = page.locator('[data-testid=kanban-card]', { hasText: i1Title });
     await expect(boundCard).toHaveAttribute('title', /Linked to/);
-    await expect(boundCard.locator('svg')).toHaveCount(1);
+    await expect(boundCard.locator('[data-testid=bound-badge]')).toHaveCount(1);
 
     // Proof it drags exactly like any other card, not gated on bind
     // state -- nth(0) is the leading "No type" column, which i1 (bound

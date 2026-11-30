@@ -59,6 +59,21 @@
     .md-body pre code { background:none; padding:0; }
     .md-body blockquote { margin:0 0 10px; padding-left:10px; border-left:2px solid var(--border-strong); color:var(--n5); }
     .md-body a { color:var(--accent-ink); }
+    /* "Wrap text" off (the default): a real single-line ellipsis truncation,
+       not -webkit-line-clamp -- renderMarkdown's own output is block-level
+       (<p>...</p>), so line-clamp's "last line" detection and a plain
+       overflow:hidden both operate on the OUTER div while the actual
+       overflowing content sits inside the <p>'s own separate box, which
+       neither approach reaches: observed live as a hard clip straight
+       through an atomic inline element (renderMarkdown's own auto-linked
+       email/Matrix-id person-pill) instead of showing it whole or eliding
+       it cleanly. display:inline on the <p> removes that inner box, so
+       the ellipsis is computed directly against this div's own content.
+       "Wrap text" on keeps a real block <p> (md-body-wrapped), since a
+       genuine multi-paragraph clamp needs it. */
+    .md-body-oneline { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .md-body-oneline p { display:inline; margin:0; }
+    .md-body-wrapped { display:-webkit-box; -webkit-line-clamp:6; -webkit-box-orient:vertical; overflow:hidden; }
     .email-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:10px; background:var(--c2); color:var(--c3); font-weight:500; font-size:13px; white-space:nowrap; vertical-align:baseline; text-decoration:none; }
     .email-pill:hover { background:var(--c4); }
     .email-pill svg { flex-shrink:0; opacity:0.7; }
@@ -1114,18 +1129,8 @@
                       <span sc-camel-on-click="{{ seg.cell.onClick }}" style="font-size:13px; color: var(--text-placeholder); cursor:text;">—</span>
                     </sc-if>
                     <sc-if value="{{ seg.cell.hasMarkdown }}" hint-placeholder-val="{{ true }}">
-                      <div data-testid="text-field-md" data-raw-text="{{ seg.cell.rawText }}" title="{{ seg.cell.rawText }}" class="md-body" sc-camel-on-click="{{ seg.cell.onClick }}" style="font-size:13px; cursor:text; max-width:100%; {{ seg.cell.boundGlyphGutterStyle }} {{ seg.cell.markdownClampStyle }}"></div>
+                      <div data-testid="text-field-md" data-raw-text="{{ seg.cell.rawText }}" title="{{ seg.cell.rawText }}" class="md-body {{ seg.cell.markdownClampClass }}" sc-camel-on-click="{{ seg.cell.onClick }}" style="font-size:13px; cursor:text; max-width:100%; {{ seg.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
-                  </sc-if>
-                  <sc-if value="{{ seg.cell.showBoundGlyph }}" hint-placeholder-val="{{ false }}">
-                    <span title="{{ seg.cell.boundGlyphTitle }}" style="position:absolute; right:12px; top:50%; transform:translateY(-50%); color: var(--text-tertiary); display:flex;">
-                      <sc-if value="{{ seg.cell.isOverridden }}" hint-placeholder-val="{{ false }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    </sc-if>
-                    <sc-if value="{{ !seg.cell.isOverridden }}" hint-placeholder-val="{{ true }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                    </sc-if>
-                    </span>
                   </sc-if>
                 </sc-if>
               </sc-if>
@@ -1133,7 +1138,7 @@
               <sc-if value="{{ seg.cell.isCommentStream }}">
                 <span sc-camel-on-click="{{ seg.cell.onClick }}" style="cursor:text; display:flex; flex-direction:column; gap:1px; width:100%; max-width:100%; overflow:hidden;">
                   <sc-if value="{{ seg.cell.hasLatest }}" hint-placeholder-val="{{ false }}">
-                    <div data-testid="text-field-md" data-raw-text="{{ seg.cell.latestRawText }}" title="{{ seg.cell.latestRawText }}" class="md-body" style="font-size:13px; max-width:100%; {{ seg.cell.markdownClampStyle }}"></div>
+                    <div data-testid="text-field-md" data-raw-text="{{ seg.cell.latestRawText }}" title="{{ seg.cell.latestRawText }}" class="md-body {{ seg.cell.markdownClampClass }}" style="font-size:13px; max-width:100%;"></div>
                     <span style="font-size:11px; color: var(--text-tertiary); flex-shrink:0; font-variant-numeric: tabular-nums;">{{ seg.cell.latestTimestamp }}</span>
                   </sc-if>
                   <sc-if value="{{ !seg.cell.hasLatest }}" hint-placeholder-val="{{ true }}">
@@ -1481,19 +1486,12 @@
           </div>
           <div data-testid="kanban-col-body" data-opt="{{ kcol.id }}" sc-camel-on-scroll="{{ onKanbanColScroll }}" style="{{ kcol.dragOverStyle }} flex:1 1 auto; min-height:80px; overflow-y:auto; padding: {{ kanbanColBodyPadding }}; display:flex; flex-direction:column; gap:8px;">
             <sc-for list="{{ kcol.cards }}" as="card" hint-placeholder-count="2">
-              <div data-testid="kanban-card" title="{{ card.boundGlyphTitle }}" sc-camel-on-mouse-down="{{ card.onMouseDown }}" sc-camel-on-click="{{ card.onOpen }}" style="cursor:pointer; background:var(--surface); border:1px solid var(--border); border-radius:7px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 2px var(--sh7); {{ card.dragStyle }}" style-hover="border-color: var(--border-strong);">
+              <div data-testid="kanban-card" title="{{ card.boundGlyphTitle }}" sc-camel-on-mouse-down="{{ card.onMouseDown }}" sc-camel-on-click="{{ card.onOpen }}" style="position:relative; cursor:pointer; background:var(--surface); border:1px solid var(--border); border-radius:7px; padding:10px 12px; display:flex; flex-direction:column; gap:6px; box-shadow:0 1px 2px var(--sh7); {{ card.dragStyle }}" style-hover="border-color: var(--border-strong);">
+                <sc-if value="{{ card.showCornerBadge }}" hint-placeholder-val="{{ false }}">
+                  <span data-testid="bound-badge" style="position:absolute; top:5px; right:5px; width:5px; height:5px; border-radius:50%; background: {{ card.badgeFill }}; border: 1px solid {{ card.badgeColor }}; cursor:default; user-select:none;"></span>
+                </sc-if>
                 <span style="display:flex; align-items:center; gap:6px;">
                   <span style="font-size:11px; color: var(--text-tertiary); font-variant-numeric:tabular-nums; flex:1;">{{ card.shortRef }}</span>
-                  <sc-if value="{{ card.showBoundGlyph }}" hint-placeholder-val="{{ false }}">
-                    <span style="color: var(--text-muted); display:flex;">
-                      <sc-if value="{{ card.isOverridden }}" hint-placeholder-val="{{ false }}">
-                      <svg width="11" height="11" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    </sc-if>
-                    <sc-if value="{{ !card.isOverridden }}" hint-placeholder-val="{{ true }}">
-                      <svg width="11" height="11" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                    </sc-if>
-                    </span>
-                  </sc-if>
                 </span>
                 <span style="font-size:13px; color: var(--text-primary); line-height:1.35;">{{ card.title }}</span>
                 <sc-if value="{{ card.hasChips }}" hint-placeholder-val="{{ false }}">
@@ -2244,17 +2242,10 @@
                       <div data-testid="text-field-md" data-raw-text="{{ slideOver.description.cell.rawText }}" class="md-body" sc-camel-on-click="{{ slideOver.description.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ slideOver.description.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
                   </sc-if>
-                  <sc-if value="{{ slideOver.description.cell.showBoundGlyph }}" hint-placeholder-val="{{ false }}">
-                    <span title="{{ slideOver.description.cell.boundGlyphTitle }}" style="position:absolute; right:0; top:50%; transform:translateY(-50%); color: var(--text-tertiary); display:flex;">
-                      <sc-if value="{{ slideOver.description.cell.isOverridden }}" hint-placeholder-val="{{ false }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    </sc-if>
-                    <sc-if value="{{ !slideOver.description.cell.isOverridden }}" hint-placeholder-val="{{ true }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                    </sc-if>
-                    </span>
-                  </sc-if>
                 </sc-if>
+              </sc-if>
+              <sc-if value="{{ slideOver.description.cell.showCornerBadge }}" hint-placeholder-val="{{ false }}">
+                <span data-testid="bound-badge" title="{{ slideOver.description.cell.boundGlyphTitle }}" style="position:absolute; top:-2px; right:-2px; width:5px; height:5px; border-radius:50%; background: {{ slideOver.description.cell.badgeFill }}; border: 1px solid {{ slideOver.description.cell.badgeColor }}; cursor:default; user-select:none;"></span>
               </sc-if>
           </div>
         </div>
@@ -2316,16 +2307,6 @@
                       <div data-testid="text-field-md" data-raw-text="{{ f.cell.rawText }}" class="md-body" sc-camel-on-click="{{ f.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ f.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
                   </sc-if>
-                  <sc-if value="{{ f.cell.showBoundGlyph }}" hint-placeholder-val="{{ false }}">
-                    <span title="{{ f.cell.boundGlyphTitle }}" style="position:absolute; right:0; top:50%; transform:translateY(-50%); color: var(--text-tertiary); display:flex;">
-                      <sc-if value="{{ f.cell.isOverridden }}" hint-placeholder-val="{{ false }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    </sc-if>
-                    <sc-if value="{{ !f.cell.isOverridden }}" hint-placeholder-val="{{ true }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                    </sc-if>
-                    </span>
-                  </sc-if>
                 </sc-if>
               </sc-if>
               <sc-if value="{{ f.cell.isCommentStream }}">
@@ -2373,16 +2354,6 @@
                   <sc-if value="{{ f.cell.showArrow }}" hint-placeholder-val="{{ true }}">
                     <span data-testid="select-cell-arrow" sc-camel-on-click="{{ f.cell.onArrowClick }}" style="width:0; height:0; border-left:4px solid transparent; border-right:4px solid transparent; border-top:7px solid var(--text-tertiary); flex-shrink:0;"></span>
                   </sc-if>
-                  <sc-if value="{{ f.cell.showBoundGlyph }}" hint-placeholder-val="{{ false }}">
-                    <span title="{{ f.cell.boundGlyphTitle }}" style="flex-shrink:0; color: var(--text-tertiary); display:flex;">
-                      <sc-if value="{{ f.cell.isOverridden }}" hint-placeholder-val="{{ false }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    </sc-if>
-                    <sc-if value="{{ !f.cell.isOverridden }}" hint-placeholder-val="{{ true }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                    </sc-if>
-                    </span>
-                  </sc-if>
                 </span>
                 <sc-if value="{{ f.cell.popoverOpen }}">
                   <div style="{{ f.cell.popoverStyle }} background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:0 14px 34px var(--sh6); width:240px; z-index:75; overflow:hidden;">
@@ -2417,16 +2388,6 @@
                     <sc-if value="{{ f.cell.noChips }}"><span style="font-size:13px; color:var(--text-placeholder);">—</span></sc-if>
                   </span>
                   <span data-testid="select-cell-arrow" sc-camel-on-click="{{ f.cell.onArrowClick }}" style="width:0; height:0; border-left:4px solid transparent; border-right:4px solid transparent; border-top:7px solid var(--text-tertiary); flex-shrink:0;"></span>
-                  <sc-if value="{{ f.cell.showBoundGlyph }}" hint-placeholder-val="{{ false }}">
-                    <span title="{{ f.cell.boundGlyphTitle }}" style="flex-shrink:0; color: var(--text-tertiary); display:flex;">
-                      <sc-if value="{{ f.cell.isOverridden }}" hint-placeholder-val="{{ false }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-                    </sc-if>
-                    <sc-if value="{{ !f.cell.isOverridden }}" hint-placeholder-val="{{ true }}">
-                      <svg width="12" height="12" sc-camel-view-box="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg>
-                    </sc-if>
-                    </span>
-                  </sc-if>
                 </span>
                 <sc-if value="{{ f.cell.popoverOpen }}">
                   <div style="{{ f.cell.popoverStyle }} background:var(--surface); border:1px solid var(--border); border-radius:10px; box-shadow:0 14px 34px var(--sh6); width:240px; z-index:75; overflow:hidden;">
@@ -2448,6 +2409,9 @@
                     </div>
                   </div>
                 </sc-if>
+              </sc-if>
+              <sc-if value="{{ f.cell.showCornerBadge }}" hint-placeholder-val="{{ false }}">
+                <span data-testid="bound-badge" title="{{ f.cell.boundGlyphTitle }}" style="position:absolute; top:-2px; right:-2px; width:5px; height:5px; border-radius:50%; background: {{ f.cell.badgeFill }}; border: 1px solid {{ f.cell.badgeColor }}; cursor:default; user-select:none;"></span>
               </sc-if>
             </div>
             <sc-if value="{{ f.cell.pendingVisible }}" hint-placeholder-val="{{ false }}">

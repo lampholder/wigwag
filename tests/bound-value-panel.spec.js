@@ -9,6 +9,16 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
+async function addField(page, name, type) {
+  await page.locator('[data-testid=add-field-wrap] span').first().click();
+  await page.waitForTimeout(150);
+  await page.locator('input[placeholder="Field name"]').fill(name);
+  await page.locator('select').selectOption(type);
+  await page.locator('button', { hasText: 'Add field' }).click();
+  await page.waitForTimeout(200);
+  return page.locator('[data-testid=col-header]').last().getAttribute('data-col');
+}
+
 // Opens the rule builder for colId and binds it to sourceLabel -- lands on
 // the row editor (rows mode) for a freshly-bound field.
 async function openRowsFor(page, colId, sourceLabel) {
@@ -878,6 +888,38 @@ test.describe('Bound value panel: expression-mode insertion chips (tracker 7dd22
     await expect(page.locator('[data-testid=rule-target-option-chip]')).toHaveCount(0);
     await expect(page.locator('[data-testid=rule-insert-chip]').first()).toBeVisible();
   });
+
+  // Live-reported (Tom): text fields were the last field type still
+  // showing the old inline glyph instead of the corner badge every other
+  // bindable type (select/multi/date/issues-multi) already uses -- same
+  // hollow-ring-vs-filled-dot convention as date-field-binding.spec.js's
+  // own corner-badge test for a date field. Row 1, matching that same
+  // test's own precedent: "Issue" as a bound source is literally
+  // linkedSourceId:'title' (bindableSources' own self-entry), so
+  // computeBoundValue's fieldRefs[linkedSourceId] gate only resolves on a
+  // row whose title is itself a linked reference -- row 1's is, in this
+  // fixture; a plain-title row (e.g. row 2) never settles a rule bound to
+  // "Issue" regardless of field type, not something specific to text.
+  test('binding a plain text field to a literal rule shows a hollow (bound) corner badge, never the old inline glyph; manually typing a new value overrides with a filled badge', async ({ page }) => {
+    const colId = await addField(page, 'Notes', 'text'); // freshly added, starts empty
+    await h.openFieldEditor(page, colId);
+    await h.setBoundSourceAndRule(page, 'Issue', '"Hello bound text"');
+    await page.waitForTimeout(300);
+
+    const cell = h.fieldCell(page, 1, colId);
+    await expect(cell).toContainText('Hello bound text');
+    const badge = cell.locator('[data-testid=bound-badge]');
+    await expect(badge).toHaveCount(1);
+    expect(await badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)'); // transparent = bound-live, not overridden
+
+    await h.clickFieldToEdit(page, 1, colId);
+    await h.typeAndCommit(page, 'manually overridden text');
+    await page.waitForTimeout(300);
+    await expect(cell).toContainText('manually overridden text');
+    const badgeAfter = cell.locator('[data-testid=bound-badge]');
+    await expect(badgeAfter).toHaveCount(1);
+    expect(await badgeAfter.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)'); // filled = overridden
+  });
 });
 
 test.describe('Bound value panel: results table', () => {
@@ -1234,7 +1276,9 @@ test.describe('Bound-field visibility: local reachability gates the glyph, not m
 
     const cell = h.fieldCell(page, 1, 'priority');
     await expect(cell).toContainText('Bug');
-    await expect(cell.locator('svg')).toHaveCount(1); // the bound (link) glyph
+    const badge = cell.locator('[data-testid=bound-badge]');
+    await expect(badge).toHaveCount(1); // the bound corner badge, hollow
+    expect(await badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
 
     await h.clickFieldToEdit(page, 1, 'priority');
     await page.waitForTimeout(150);
@@ -1242,7 +1286,9 @@ test.describe('Bound-field visibility: local reachability gates the glyph, not m
     await page.keyboard.press('Tab');
     await page.waitForTimeout(400);
     await expect(cell).toContainText('MANUAL');
-    await expect(cell.locator('svg')).toHaveCount(1); // now the override (!) glyph -- still exactly one icon
+    const badgeAfter = cell.locator('[data-testid=bound-badge]');
+    await expect(badgeAfter).toHaveCount(1); // now the override badge, filled -- still exactly one
+    expect(await badgeAfter.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
 
     // Reload: the override must survive, not get reverted by the routine resettle.
     await page.reload({ waitUntil: 'networkidle' });

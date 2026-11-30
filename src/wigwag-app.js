@@ -1450,12 +1450,37 @@ class Component extends DCLogic {
       : 'overflow:hidden; text-overflow:ellipsis; white-space:nowrap;';
   }
   // Same "Wrap text" column-menu toggle a plain-text column already uses
-  // (wrapStyleFor above), just producing a line-clamp instead of
-  // nowrap-ellipsis -- markdown is block-level HTML, not a single text
-  // run, so white-space:nowrap doesn't apply the same way.
-  markdownClampStyleFor(colId) {
-    const lines = this.state.columnWrap[colId] ? 6 : 1;
-    return 'display:-webkit-box; -webkit-line-clamp:' + lines + '; -webkit-box-orient:vertical; overflow:hidden;';
+  // (wrapStyleFor above). The "Wrap text" ON case still needs a real
+  // multi-line clamp (markdown is block-level HTML, not a single text
+  // run, so plain white-space:nowrap can't express "show up to 6 lines").
+  // Live-reported (Tom): the default (not-wrapped, 1-line) case used
+  // -webkit-line-clamp:1 for this too -- harmless for plain prose, but a
+  // short value that renders as one atomic inline pill (an auto-linked
+  // email/Matrix-id person-pill, see renderMarkdown's own email-pill
+  // regex -- newly common now that bound rules can resolve to
+  // source.jira?.assigneeEmail) could get a spurious "…" appended right
+  // after/through the pill even when it already fit, since WebKit's
+  // line-clamp ellipsis placement isn't reliable against a non-text
+  // inline-flex child. Plain nowrap+text-overflow:ellipsis (the exact
+  // same mechanism wrapStyleFor already uses for a plain-text column)
+  // handles an atomic pill correctly -- it's either shown whole or
+  // dropped for the ellipsis, never sliced through -- and is equivalent
+  // to a real 1-line clamp for ordinary prose.
+  // Returns a CSS class (applied alongside the base "md-body" class), not
+  // inline style -- an inline overflow/ellipsis/nowrap style set on this
+  // div has no effect on its rendered markdown, since renderMarkdown's
+  // own HTML wraps content in a block-level <p>: the <p>'s separate box
+  // is what actually overflows, and this div's overflow:hidden alone just
+  // hard-clips through it with no ellipsis (confirmed live, worse yet
+  // against an atomic inline pill -- renderMarkdown's own email/Matrix-id
+  // auto-link, newly common now that a bound rule can resolve to
+  // source.jira?.assigneeEmail -- clips straight through the pill's glyph
+  // instead of showing or hiding it whole). md-body-oneline's own `p
+  // { display:inline }` (see CSS) removes that inner box so the single-
+  // line ellipsis is computed against this div's own, now-truly-inline
+  // content instead.
+  markdownClampClassFor(colId) {
+    return this.state.columnWrap[colId] ? 'md-body-wrapped' : 'md-body-oneline';
   }
   connectGithubRepoIfVisible() {
     if (!this.state.githubRepo || document.hidden) return;
@@ -11540,22 +11565,18 @@ class Component extends DCLogic {
     // the override's value happens to coincide with what the rule would
     // currently derive.
     const boundGlyphTitle = isOverridden ? this.overrideTitle(def, rawRef) : (isBoundLive ? this.lockTitle(def) : '');
-    const showBoundGlyph = isBoundLive || isOverridden;
-    // The glyph itself is an absolutely-positioned overlay (stays fixed
-    // in the cell's corner regardless of content, same spot across every
-    // rendering context this cell feeds -- the main grid, a slideover
-    // "other field" row, the slideover description) -- it was never
-    // included in the text's own layout flow, so long/wrapped text had
-    // nothing stopping it from running underneath it. This reserves a
-    // matching right-hand gutter on the TEXT side only, wide enough for
-    // the glyph (12px) plus its offset from the edge in every context
-    // that renders it (0-12px) plus breathing room -- harmless to over-
-    // reserve slightly in the tighter-offset contexts, since this only
-    // ever applies when the glyph is actually showing. Live-reported:
-    // 26px (2px of breathing room past the glyph's own 24px footprint)
-    // still read as cramped against long text -- widened to 34px (10px
-    // of clearance) for real visual separation.
-    const boundGlyphGutterStyle = showBoundGlyph ? 'padding-right:34px;' : '';
+    // Live-reported (Tom): text fields were the last holdout still using
+    // the old inline dropdown-arrow-style glyph (showBoundGlyph) -- every
+    // other field type (select/multi/date/issues-multi) already moved to
+    // the small top-right corner badge (hollow ring = bound, filled =
+    // overridden), same shape as buildSelectCell's own badgeFill/badgeColor.
+    // Unlike the old glyph, the corner badge is a tiny absolutely-
+    // positioned dot that sits clear of the text's own layout flow, so it
+    // no longer needs a reserved right-hand gutter.
+    const showCornerBadge = isBoundLive || isOverridden;
+    const badgeFill = isOverridden ? 'var(--accent-fill)' : 'transparent';
+    const badgeColor = isOverridden ? 'var(--accent-fill)' : 'var(--text-tertiary)';
+    const boundGlyphGutterStyle = '';
     const isBoundField = !!(def && def.linkedSourceId);
     const titleFontWeight = (isBoundField && ref) ? '600' : '400';
     // Editing always shows the editable SOURCE, not a derived/fetched value:
@@ -11619,14 +11640,14 @@ class Component extends DCLogic {
     const isSuppressedTitle = colId === 'title' && suppressTitlePeek;
     const textClick = isTitle ? titleClick : (isSuppressedTitle ? gatedClick : undefined);
     if (issue.fieldLoading && issue.fieldLoading[colId]) {
-      return { isText: true, isEditing: false, isDisplay: true, isLoading: true, isRef: false, isPlain: false, cellHighlight: '', reservesRefLine: !!ref, isBoundLive, isOverridden, showBoundGlyph, boundGlyphTitle };
+      return { isText: true, isEditing: false, isDisplay: true, isLoading: true, isRef: false, isPlain: false, cellHighlight: '', reservesRefLine: !!ref, isBoundLive, isOverridden, showCornerBadge, badgeFill, badgeColor, boundGlyphTitle };
     }
     if (ref && ref.system === 'wigwag') {
       return { isText: true, isEditing: false, isDisplay: true, isLoading: false, isRef: false, isPlain: true, isWigwagRef: true, isConnectorRef: false, connectorGlyph: '', connectorColor: '',
         displayText: currentText || '—', textColor: currentText ? 'var(--text-primary)' : placeholderColor,
         onClick: textClick, onCellClick: gatedClick,
         hasRef: true, refLabel: this.resolveWigwagRef(ref).label, refHref: '#', hasHref: true, noHref: false,
-        onRefLinkClick: onBoundAwareRefClick(() => this.openWigwagRef(ref)), cellHighlight, isBoundLive, isOverridden, showBoundGlyph, boundGlyphTitle, boundGlyphGutterStyle, titleFontWeight };
+        onRefLinkClick: onBoundAwareRefClick(() => this.openWigwagRef(ref)), cellHighlight, isBoundLive, isOverridden, showCornerBadge, badgeFill, badgeColor, boundGlyphTitle, boundGlyphGutterStyle, titleFontWeight };
     }
     // Every other ref system (github/jira/salesforce/connector, new-shape
     // or legacy) collapses to one branch via normalizeRef -- branding is
@@ -11667,7 +11688,7 @@ class Component extends DCLogic {
         displayText: currentText || '—', textColor: currentText ? 'var(--text-primary)' : placeholderColor,
         onClick: textClick, onCellClick: gatedClick,
         hasRef: true, refLabel, refHref: href || null, hasHref: !!href, noHref: !href,
-        onRefLinkClick: onBoundAwareRefClick(null), cellHighlight, isBoundLive, isOverridden, showBoundGlyph, boundGlyphTitle, boundGlyphGutterStyle, titleFontWeight };
+        onRefLinkClick: onBoundAwareRefClick(null), cellHighlight, isBoundLive, isOverridden, showCornerBadge, badgeFill, badgeColor, boundGlyphTitle, boundGlyphGutterStyle, titleFontWeight };
     }
     // The static "this plain text merely looks like a link" fallback is
     // also gated to type:'issue' -- only issue-type fields hold/show
@@ -11677,7 +11698,7 @@ class Component extends DCLogic {
       if (staticRef) {
         return { isText: true, isEditing: false, isDisplay: true, isLoading: false, isRef: true, isPlain: false, hasHref: !!staticRef.href,
           refLabel: staticRef.label, refHref: staticRef.href, onClick: textClick, onCellClick: gatedClick,
-          onRefLinkClick: e => { e.stopPropagation(); }, cellHighlight, isBoundLive, isOverridden, showBoundGlyph, boundGlyphTitle };
+          onRefLinkClick: e => { e.stopPropagation(); }, cellHighlight, isBoundLive, isOverridden, showCornerBadge, badgeFill, badgeColor, boundGlyphTitle };
       }
     }
     // Plain 'text' fields (not linked to any external system, no static
@@ -11688,12 +11709,12 @@ class Component extends DCLogic {
     if (def && def.type === 'text') {
       return { isText: true, isEditing: false, isDisplay: true, isLoading: false, isRef: false, isPlain: false,
         isMarkdownText: true, isEmptyMarkdown: !currentText, hasMarkdown: !!currentText, rawText: currentText,
-        markdownClampStyle: this.markdownClampStyleFor(colId),
-        onClick: textClick, onCellClick: gatedClick, cellHighlight, isBoundLive, isOverridden, showBoundGlyph, boundGlyphTitle, boundGlyphGutterStyle };
+        markdownClampClass: this.markdownClampClassFor(colId),
+        onClick: textClick, onCellClick: gatedClick, cellHighlight, isBoundLive, isOverridden, showCornerBadge, badgeFill, badgeColor, boundGlyphTitle, boundGlyphGutterStyle };
     }
     return { isText: true, isEditing: false, isDisplay: true, isLoading: false, isRef: false, isPlain: true, hasRef: false,
       displayText: currentText || '—', textColor: currentText ? 'var(--text-primary)' : placeholderColor,
-      onClick: textClick, onCellClick: gatedClick, cellHighlight, isBoundLive, isOverridden, showBoundGlyph, boundGlyphTitle, boundGlyphGutterStyle, titleFontWeight: '400' };
+      onClick: textClick, onCellClick: gatedClick, cellHighlight, isBoundLive, isOverridden, showCornerBadge, badgeFill, badgeColor, boundGlyphTitle, boundGlyphGutterStyle, titleFontWeight: '400' };
   }
   // Multi-issue linking's popover status pill (Tom: every BUILT-IN
   // connector has a field that's clearly "status" -- true, see
@@ -11804,7 +11825,6 @@ class Component extends DCLogic {
     const openPopover = readOnly ? undefined : e => { e.stopPropagation(); this.togglePopover(issue.id, colId, e, 720); };
     const cell = {
       isIssuesMulti: true, isBoundLive, isOverridden, boundGlyphTitle,
-      showBoundGlyph: isBoundLive || isOverridden,
       showCornerBadge: isBoundLive || isOverridden,
       badgeFill: isOverridden ? 'var(--accent-fill)' : 'transparent', badgeColor: isOverridden ? 'var(--accent-fill)' : 'var(--text-tertiary)',
       collapsed, countLabel: values.length + ' issue' + (values.length === 1 ? '' : 's'),
@@ -12131,7 +12151,7 @@ class Component extends DCLogic {
       isCommentStream: true,
       hasLatest: !!latest,
       latestRawText: latest ? latest.text : '',
-      markdownClampStyle: this.markdownClampStyleFor(colId),
+      markdownClampClass: this.markdownClampClassFor(colId),
       latestTimestamp: latest ? relativeAge(latest.sortKey) : '',
       onClick: readOnly ? undefined : e => this.cellClickGate(issue.id, colId, () => this.togglePopover(issue.id, colId, e, 340)),
       popoverOpen,
@@ -12448,7 +12468,8 @@ class Component extends DCLogic {
           dragStyle: (s.draggingKanbanIssueId === issue.id && s.kanbanDragGhost)
             ? ('position:fixed; left:' + s.kanbanDragGhost.left + 'px; top:' + s.kanbanDragGhost.top + 'px; width:' + s.kanbanDragGhost.width + 'px; z-index:1000; pointer-events:none; transform:rotate(-1.5deg); box-shadow:0 14px 28px var(--sh3);')
             : '',
-          isBoundLive: groupRes.isBoundLive, isOverridden: groupRes.isOverridden, showBoundGlyph: groupRes.isBoundLive || groupRes.isOverridden,
+          isBoundLive: groupRes.isBoundLive, isOverridden: groupRes.isOverridden, showCornerBadge: groupRes.isBoundLive || groupRes.isOverridden,
+          badgeFill: groupRes.isOverridden ? 'var(--accent-fill)' : 'transparent', badgeColor: groupRes.isOverridden ? 'var(--accent-fill)' : 'var(--text-tertiary)',
           boundGlyphTitle: groupRes.isOverridden ? this.overrideTitle(fieldDefs[s.kanbanColId]) : (groupRes.isBoundLive ? this.lockTitle(fieldDefs[s.kanbanColId]) : ''),
           chips, hasChips: chips.length > 0
         };

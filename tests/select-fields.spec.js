@@ -495,16 +495,49 @@ test.describe('Text fields: multiline markdown', () => {
     await expect(h.fieldCell(page, 1, 'mitigation').locator('[data-testid=text-field-edit-textarea]')).toHaveCount(0);
   });
 
-  test('"Wrap text" toggles the line-clamp between 1 and 6 lines', async ({ page }) => {
+  // Live-reported (Tom): the default (unwrapped) state used to be a real
+  // -webkit-line-clamp:1 too, which could show a spurious ellipsis against
+  // an atomic inline element (renderMarkdown's own email/Matrix-id pill)
+  // even when the content fit -- now a plain single-line nowrap+ellipsis
+  // (md-body-oneline). "Wrap text" on is unchanged: a genuine
+  // -webkit-line-clamp:6 (md-body-wrapped).
+  test('"Wrap text" toggles between a single-line ellipsis and a 6-line clamp', async ({ page }) => {
     const md = h.fieldCell(page, 7, 'mitigation').locator('[data-testid=text-field-md]');
-    const clampBefore = await md.evaluate(el => getComputedStyle(el).webkitLineClamp);
-    expect(clampBefore).toBe('1');
+    await expect(md).toHaveClass(/md-body-oneline/);
+    expect(await md.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+    expect(await md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
 
     await h.openColumnMenu(page, 'mitigation');
     await page.locator('[data-testid=col-wrap-toggle]').click();
     await page.waitForTimeout(150);
+    await expect(md).toHaveClass(/md-body-wrapped/);
     const clampAfter = await md.evaluate(el => getComputedStyle(el).webkitLineClamp);
     expect(clampAfter).toBe('6');
+  });
+
+  // Live-reported (Tom): a bound rule resolving to an email address (e.g.
+  // source.jira?.assigneeEmail, see external-auth.spec.js) rendered as an
+  // "email pill" (renderMarkdown's own auto-link) with a spurious "…"
+  // right after it even though the pill fit the column fine. Root cause:
+  // renderMarkdown wraps every value in a block-level <p>, so neither the
+  // old -webkit-line-clamp:1 nor a plain overflow:hidden on this div ever
+  // reached the <p>'s own separate box -- md-body-oneline's own `p
+  // { display:inline }` fixes that structurally; asserting "no ellipsis
+  // character anywhere in the rendered text" is the most direct regression
+  // guard against either failure mode recurring.
+  test('a bound value that renders as an email pill shows no stray ellipsis when it fits the column', async ({ page }) => {
+    await h.clickFieldToEdit(page, 1, 'mitigation');
+    await h.typeAndCommit(page, 'priya@example.com');
+    await page.waitForTimeout(200);
+
+    const md = h.fieldCell(page, 1, 'mitigation').locator('[data-testid=text-field-md]');
+    await expect(md.locator('.email-pill')).toBeVisible();
+    // The real, engine-agnostic signal that ellipsis/clipping is active is
+    // the browser considering this box to be overflowing at all -- a short
+    // email well within the column's width must not, regardless of
+    // whether any particular engine chooses to paint a "…" glyph for it.
+    const overflowing = await md.evaluate(el => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight);
+    expect(overflowing).toBe(false);
   });
 
   // Paste-to-resolve linking is gated to type:'issue' fields (see

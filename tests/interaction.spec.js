@@ -3065,16 +3065,24 @@ test.describe('Wrap vs truncate per column', () => {
 
   test('a text-type column gets its own "Wrap text" item in the column menu', async ({ page }) => {
     // 'mitigation' is a multiline markdown field -- its at-rest display is
-    // a line-clamped rendered-markdown div, not a plain white-space:nowrap
-    // span (see select-fields.spec.js's "Text fields: multiline markdown"
-    // for the dedicated 1-vs-6-line clamp coverage); the wrap toggle still
-    // applies, just producing -webkit-line-clamp instead of white-space.
+    // a rendered-markdown div, not a plain white-space:nowrap span (see
+    // select-fields.spec.js's "Text fields: multiline markdown" for the
+    // dedicated 1-vs-6-line clamp coverage). Live-reported (Tom):
+    // -webkit-line-clamp:1 against a <p>-wrapped atomic inline element
+    // (renderMarkdown's own email/Matrix-id auto-link pill) could show a
+    // spurious ellipsis even when the content fit -- the default
+    // (unwrapped) state now uses a real single-line nowrap+ellipsis
+    // (md-body-oneline) instead; "Wrap text" on still uses a genuine
+    // -webkit-line-clamp:6 (md-body-wrapped), since a real multi-paragraph
+    // clamp still needs it.
     await h.clickFieldToEdit(page, 1, 'mitigation');
     await h.typeAndCommit(page, LONG_TEXT);
     await page.waitForTimeout(150);
 
     const md = h.fieldCell(page, 1, 'mitigation').locator('[data-testid=text-field-md]');
-    expect(await md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('1');
+    await expect(md).toHaveClass(/md-body-oneline/);
+    expect(await md.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+    expect(await md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
 
     await h.openColumnMenu(page, 'mitigation');
     const wrapItem = page.locator('[data-testid=col-wrap-toggle]');
@@ -3082,6 +3090,7 @@ test.describe('Wrap vs truncate per column', () => {
     await wrapItem.click();
     await page.waitForTimeout(150);
 
+    await expect(md).toHaveClass(/md-body-wrapped/);
     expect(await md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('6');
     // Toggling one column doesn't affect the title or other columns.
     await expect(h.titleCell(page, 1).locator('span').first()).toHaveCSS('white-space', 'nowrap');

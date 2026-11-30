@@ -377,6 +377,29 @@ struct EditFieldParams {
 // this function only checks that access is enabled at all and resolves
 // the project id + token from the request path, the one thing the
 // webview side can't see for itself.
+// Live-reported (Tom): every real request came back "Invalid or missing
+// token" even with the generated token clearly present in the MCP config
+// URL. Root cause -- the connection string this app hands out
+// (ai_access_enable's own connectionString, src/wigwag-app.js) has always
+// been `.../mcp/<project>?token=<token>`, a URL query parameter, since
+// that's the only credential a client that just takes "a server URL" (no
+// separate auth-header field) can actually carry -- but this function
+// only ever checked the Authorization header, which nothing was sending.
+// Now accepts either: the header first (for a client that does support
+// one), the `token` query parameter otherwise (gen_token()'s own output
+// is plain lowercase hex, so no percent-decoding is ever needed here).
+// Pulled out as its own pure function, independent of http::request::Parts,
+// so it's unit-testable without a real request/AppHandle.
+fn resolve_request_token<'a>(auth_header: Option<&'a str>, query: Option<&'a str>) -> &'a str {
+    let header_token = auth_header.and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
+    if !header_token.is_empty() {
+        return header_token;
+    }
+    query
+        .and_then(|q| q.split('&').find_map(|pair| pair.strip_prefix("token=")))
+        .unwrap_or("")
+}
+
 fn authorize(
     app: &AppHandle,
     parts: &http::request::Parts,
@@ -392,12 +415,10 @@ fn authorize(
             "No project specified in the connection URL".to_string(),
         )]));
     };
-    let auth_header = parts
-        .headers
-        .get(http::header::AUTHORIZATION)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let token = auth_header.strip_prefix("Bearer ").unwrap_or("");
+    let token = resolve_request_token(
+        parts.headers.get(http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()),
+        parts.uri.query(),
+    );
 
     let state = app.state::<AiAccessState>();
     let mut projects = state.projects.lock().unwrap();
@@ -562,4 +583,40 @@ pub fn spawn_server(app: AppHandle) {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::resolve_request_token;
+
+    #[test]
+    fn reads_token_from_the_query_string_the_real_connection_string_actually_uses() {
+        assert_eq!(resolve_request_token(None, Some("token=abc123")), "abc123");
+    }
+
+    #[test]
+    fn query_token_stops_at_a_following_param_and_ignores_an_unrelated_one_before_it() {
+        assert_eq!(resolve_request_token(None, Some("foo=bar&token=abc123&baz=qux")), "abc123");
+    }
+
+    #[test]
+    fn prefers_a_real_bearer_header_over_the_query_string_when_both_are_present() {
+        assert_eq!(resolve_request_token(Some("Bearer fromheader"), Some("token=fromquery")), "fromheader");
+    }
+
+    #[test]
+    fn falls_back_to_the_query_string_when_the_header_is_present_but_empty() {
+        assert_eq!(resolve_request_token(Some("Bearer "), Some("token=fromquery")), "fromquery");
+    }
+
+    #[test]
+    fn empty_when_neither_a_header_nor_a_query_token_is_present() {
+        assert_eq!(resolve_request_token(None, None), "");
+        assert_eq!(resolve_request_token(None, Some("foo=bar")), "");
+    }
+
+    #[test]
+    fn a_non_bearer_header_is_not_mistaken_for_a_real_token() {
+        assert_eq!(resolve_request_token(Some("Basic abc123"), Some("token=fromquery")), "fromquery");
+    }
 }

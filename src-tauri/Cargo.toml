@@ -47,26 +47,24 @@ serde_json = "1"
 # earlier, unverified pass at this Cargo.toml line assumed).
 reqwest = { version = "0.13", features = ["json"] }
 keyring = "4"
-# AI Access: a per-project, token-gated local MCP server (design handoff
-# ai_access.zip). rmcp is the official modelcontextprotocol-org Rust SDK
-# (confirmed via its own docs.rs page/Cargo.toml, version 3.12.0 at the
-# time this was pinned) -- "server" and "macros" are both on by default,
-# only the HTTP transport feature needs naming explicitly.
-# transport-streamable-http-server gives a tower Service
-# (StreamableHttpService) to mount on an axum Router; it does not bind a
-# socket itself, hence axum+tokio's own TcpListener below. tokio is
-# already pulled in transitively (v1.53.1, confirmed via `cargo tree -i
-# tokio`) by tauri/reqwest's own async runtime -- declared directly here
-# (same "name the version already resolved, don't let two coexist"
-# rationale as the reqwest pin above) so this module can use
-# tokio::spawn/TcpListener itself rather than only indirectly.
-rmcp = { version = "3.12", features = ["transport-streamable-http-server"] }
+# wigwag-mcp-spec.md: AI access now relays over a private Unix socket to
+# the wigwag-mcp sidecar binary (see mcp_socket.rs) instead of serving
+# MCP's own HTTP transport in-process -- rmcp/axum/http (and the `rand`
+# token-generation they existed for) moved to the sidecar crate, which is
+# the only thing that still speaks MCP directly. tokio is already pulled
+# in transitively (v1.53.1, confirmed via `cargo tree -i tokio`) by
+# tauri/reqwest's own async runtime -- declared directly here (same "name
+# the version already resolved, don't let two coexist" rationale as the
+# reqwest pin above) so this module can use tokio::spawn/UnixListener
+# itself rather than only indirectly.
 tokio = { version = "1", features = ["full"] }
-tokio-util = "0.7"
-axum = "0.8"
-http = "1"
 schemars = "1"
-rand = "0.8"
+wigwag-mcp-proto = { path = "wigwag-mcp-proto" }
+# Peer UID check on the MCP socket (spec section 7) -- already resolved
+# transitively (0.2.189, confirmed via `cargo tree -i libc`) by tauri's
+# own GTK/muda dependencies on Linux; declared directly since mcp_socket.rs
+# calls libc::getuid() itself rather than only depending on it indirectly.
+libc = "0.2"
 
 [[bin]]
 name = "wigwag"

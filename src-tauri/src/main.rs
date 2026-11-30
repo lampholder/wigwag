@@ -10,12 +10,9 @@ mod identity_credentials;
 use identity_credentials::{identity_credential_delete, identity_credential_get, identity_credential_set};
 mod media_storage;
 use media_storage::{media_store_exists, media_store_list, media_store_materialize_friendly, media_store_read, media_store_reveal_path, media_store_write, read_external_file};
-mod ai_access;
-use ai_access::{
-    ai_access_disable, ai_access_enable, ai_access_get_state, ai_access_get_token,
-    ai_access_note_active_project, ai_access_renew, ai_access_set_scopes, ai_access_tool_result,
-    AiAccessState,
-};
+mod mcp_socket;
+use mcp_socket::{mcp_note_active_project, mcp_respond, mcp_set_enabled, McpSocketState};
+use tauri::Manager;
 
 // Tracker: Connected Sources (Phase 1) risk-reduction spike. A trivial,
 // no-op command to settle -- cheaply, before any real reqwest/keyring
@@ -132,7 +129,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(ConnectedSourcesHttp::default())
-        .manage(AiAccessState::default())
+        .manage(McpSocketState::default())
         .invoke_handler(tauri::generate_handler![
             connected_source_ping,
             connected_source_fetch,
@@ -150,20 +147,25 @@ fn main() {
             media_store_materialize_friendly,
             read_external_file,
             open_project_window,
-            ai_access_enable,
-            ai_access_set_scopes,
-            ai_access_disable,
-            ai_access_renew,
-            ai_access_get_state,
-            ai_access_get_token,
-            ai_access_note_active_project,
-            ai_access_tool_result
+            mcp_set_enabled,
+            mcp_note_active_project,
+            mcp_respond
         ])
         .setup(|_app| {
             #[cfg(target_os = "macos")]
             create_main_window(_app)?;
-            ai_access::spawn_server(_app.handle().clone());
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // wigwag-mcp-spec.md section 7: "the backend also tears down
+            // the socket itself when the main webview is destroyed...
+            // without waiting to be told." Scoped to the "main" window
+            // specifically -- a secondary open_project_window instance
+            // closing shouldn't turn AI access off while the primary
+            // window is still open.
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                mcp_socket::teardown_on_window_destroyed(&window.state::<McpSocketState>());
+            }
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

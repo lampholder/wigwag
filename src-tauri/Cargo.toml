@@ -37,6 +37,26 @@ serde_json = "1"
 # earlier, unverified pass at this Cargo.toml line assumed).
 reqwest = { version = "0.13", features = ["json"] }
 keyring = "4"
+# AI Access: a per-project, token-gated local MCP server (design handoff
+# ai_access.zip). rmcp is the official modelcontextprotocol-org Rust SDK
+# (confirmed via its own docs.rs page/Cargo.toml, version 3.12.0 at the
+# time this was pinned) -- "server" and "macros" are both on by default,
+# only the HTTP transport feature needs naming explicitly.
+# transport-streamable-http-server gives a tower Service
+# (StreamableHttpService) to mount on an axum Router; it does not bind a
+# socket itself, hence axum+tokio's own TcpListener below. tokio is
+# already pulled in transitively (v1.53.1, confirmed via `cargo tree -i
+# tokio`) by tauri/reqwest's own async runtime -- declared directly here
+# (same "name the version already resolved, don't let two coexist"
+# rationale as the reqwest pin above) so this module can use
+# tokio::spawn/TcpListener itself rather than only indirectly.
+rmcp = { version = "3.12", features = ["transport-streamable-http-server"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+axum = "0.8"
+http = "1"
+schemars = "1"
+rand = "0.8"
 
 [[bin]]
 name = "wigwag"

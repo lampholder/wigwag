@@ -353,6 +353,17 @@
       </div>
     </div>
     <div style="position:relative; z-index:72; display:flex; align-items:center; gap:10px;">
+      <sc-if value="{{ aiAccessChip }}" hint-placeholder-val="{{ false }}">
+        <sc-if value="{{ aiAccessChip.on }}" hint-placeholder-val="{{ false }}">
+          <span data-testid="ai-access-chip" sc-camel-on-click="{{ aiAccessChip.onClick }}" style="display:flex; align-items:center; gap:7px; padding:6px 12px; border-radius:20px; background: var(--c2); color: var(--c3); font-size:12px; font-weight:600; cursor:pointer;">
+            <span style="width:6px; height:6px; border-radius:50%; background: var(--c3); animation: pendingPulse 2s ease-in-out infinite;"></span>
+            AI access · expires {{ aiAccessChip.expiryLabel }}
+          </span>
+        </sc-if>
+        <sc-if value="{{ !aiAccessChip.on }}" hint-placeholder-val="{{ true }}">
+          <span data-testid="ai-access-chip" sc-camel-on-click="{{ aiAccessChip.onClick }}" style="font-size:12px; color: var(--text-tertiary); cursor:pointer; padding:6px 4px;">AI access off</span>
+        </sc-if>
+      </sc-if>
       <button data-testid="btn-notes" sc-camel-on-click="{{ onToggleNotes }}" title="Project notes &amp; comments" style="display:flex; align-items:center; gap:6px; padding:7px 13px; border:1px solid var(--border); background:color-mix(in oklch, var(--surface) 80%, transparent); border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; color: {{ notesButtonColor }}; font-family:inherit;" style-hover="background: var(--surface-hover);">
         <svg width="12" height="12" sc-camel-view-box="0 0 12 12" fill="none" style="flex-shrink:0;">
           <path d="M2.5 1.5h7v9h-7z" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"></path>
@@ -3194,6 +3205,55 @@
                       <div data-testid="settings-github-token-confirmed" style="font-size:10.5px; color: var(--text-tertiary); line-height:1.4; margin-bottom:6px;">{{ githubTokenConfirmedText }}</div>
                     </sc-if>
                     <div style="font-size:10.5px; color: var(--text-tertiary); line-height:1.4; max-width:420px;">Needed for private repos, and used by default for pushing/pulling ANY project's own data that doesn't set its own token (Project panel → Sync) — since this one is shared across every project, a classic token here reaches every repo it can see, not just the ones you mean to sync. Prefer setting a fine-grained PAT scoped to one repo per-project instead; keep this one only for projects that genuinely don't need isolation. {{ githubTokenStorageNote }}</div>
+                  </sc-if>
+                  <sc-if value="{{ settingsIsAiAccess }}" hint-placeholder-val="{{ false }}">
+                    <div style="font-size:12px; color: var(--text-tertiary); line-height:1.4; max-width:440px; margin-bottom:14px;">Lets an AI assistant read and act on this project only, through a project-scoped connection. Off by default, and never silent.</div>
+                    <sc-if value="{{ !aiAccessPanel.isTauri }}" hint-placeholder-val="{{ false }}">
+                      <div data-testid="ai-access-no-tauri" style="font-size:11.5px; color: var(--text-tertiary); line-height:1.4; max-width:440px;">AI access needs the desktop app — it runs a small local server that only the Tauri build can provide.</div>
+                    </sc-if>
+                    <sc-if value="{{ aiAccessPanel.isTauri }}" hint-placeholder-val="{{ true }}">
+                      <div data-testid="ai-access-toggle" sc-camel-on-click="{{ aiAccessPanel.onToggleEnabled }}" style="display:flex; align-items:center; gap:10px; cursor:pointer; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background: var(--surface-page); max-width:440px; box-sizing:border-box; margin-bottom:14px;">
+                        <span style="flex-shrink:0; width:34px; height:19px; border-radius:999px; background: {{ aiAccessPanel.toggleTrackBg }}; position:relative; transition:background 0.15s ease;">
+                          <span style="display:block; width:15px; height:15px; border-radius:50%; background:#fff; position:absolute; top:2px; left:0; transform: {{ aiAccessPanel.toggleThumbTransform }}; transition:transform 0.15s ease; box-shadow:0 1px 2px var(--sh7);"></span>
+                        </span>
+                        <span style="font-size:13px; font-weight:600;">Enable AI access for this project</span>
+                      </div>
+                      <sc-if value="{{ aiAccessPanel.enabled }}" hint-placeholder-val="{{ false }}">
+                        <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:8px;">SCOPE</div>
+                        <sc-for list="{{ aiAccessPanel.scopeRows }}" as="sr" hint-placeholder-count="3">
+                          <div data-testid="ai-access-scope-row" data-scope="{{ sr.id }}" sc-camel-on-click="{{ sr.onToggle }}" style="display:flex; align-items:center; gap:8px; cursor:pointer; padding:4px 0; max-width:420px;">
+                            <span style="width:15px; height:15px; border-radius:4px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; flex-shrink:0; border: 1.5px solid var(--n30); background: {{ sr.checkBg }};">
+                              <sc-if value="{{ sr.checked }}" hint-placeholder-val="{{ false }}"><span style="color:var(--ink-on-accent); font-size:10px; line-height:1;">✓</span></sc-if>
+                            </span>
+                            <span style="font-size:13px;">{{ sr.label }}</span>
+                          </div>
+                        </sc-for>
+                        <div style="display:flex; align-items:center; justify-content:space-between; max-width:420px; margin-top:16px; margin-bottom:4px;">
+                          <span style="font-size:12.5px; color: var(--text-secondary);">EXPIRES {{ aiAccessPanel.expiryLabel }}</span>
+                          <span data-testid="ai-access-renew" sc-camel-on-click="{{ aiAccessPanel.onRenew }}" style="font-size:12px; font-weight:600; color: var(--accent-ink); border:1px solid var(--accent-fill); border-radius:999px; padding:3px 11px; cursor:pointer;">Renew 4h</span>
+                        </div>
+                        <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-top:18px; margin-bottom:8px;">IDENTITY</div>
+                        <div style="display:flex; align-items:center; gap:10px; max-width:420px;">
+                          <span style="flex-shrink:0; width:26px; height:26px; border-radius:8px; background: var(--accent-fill); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700;">{{ aiAccessPanel.identityInitial }}</span>
+                          <div>
+                            <div style="display:flex; align-items:center; gap:6px;">
+                              <span style="font-size:12.5px; font-weight:600;">{{ aiAccessPanel.identityLabel }}</span>
+                              <span style="font-size:9.5px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color: var(--c3); background: var(--c2); padding:2px 5px; border-radius:4px;">AI</span>
+                            </div>
+                            <div style="font-size:10.5px; color: var(--text-tertiary);">Writes are attributed to this identity, never to you directly.</div>
+                          </div>
+                        </div>
+                        <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-top:18px; margin-bottom:6px;">CONNECTION</div>
+                        <div style="display:flex; align-items:center; gap:8px; max-width:440px;">
+                          <div data-testid="ai-access-connection-string" style="flex:1; min-width:0; font-size:11.5px; font-family: ui-monospace, monospace; padding:7px 10px; border:1px solid var(--border); border-radius:6px; background: var(--n33); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ aiAccessPanel.connectionString }}</div>
+                          <span data-testid="ai-access-copy" sc-camel-on-click="{{ aiAccessPanel.onCopy }}" style="flex-shrink:0; font-size:12px; font-weight:600; color: var(--accent-ink); cursor:pointer;">{{ aiAccessPanel.copyLabel }}</span>
+                        </div>
+                        <div style="font-size:10.5px; color: var(--text-tertiary); line-height:1.4; max-width:440px; margin-top:6px;">Scoped to this project only. Revoking here invalidates the token immediately.</div>
+                      </sc-if>
+                      <sc-if value="{{ aiAccessPanel.errorText }}" hint-placeholder-val="{{ false }}">
+                        <div data-testid="ai-access-error" style="font-size:11px; color: var(--c17); margin-top:10px;">{{ aiAccessPanel.errorText }}</div>
+                      </sc-if>
+                    </sc-if>
                   </sc-if>
                   <sc-if value="{{ settingsIsNotifications }}" hint-placeholder-val="{{ false }}">
                     <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:6px;">MENTIONS</div>

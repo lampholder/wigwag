@@ -10,6 +10,12 @@ mod identity_credentials;
 use identity_credentials::{identity_credential_delete, identity_credential_get, identity_credential_set};
 mod media_storage;
 use media_storage::{media_store_exists, media_store_list, media_store_materialize_friendly, media_store_read, media_store_reveal_path, media_store_write, read_external_file};
+mod ai_access;
+use ai_access::{
+    ai_access_disable, ai_access_enable, ai_access_get_state, ai_access_get_token,
+    ai_access_note_active_project, ai_access_renew, ai_access_set_scopes, ai_access_tool_result,
+    AiAccessState,
+};
 
 // Tracker: Connected Sources (Phase 1) risk-reduction spike. A trivial,
 // no-op command to settle -- cheaply, before any real reqwest/keyring
@@ -126,6 +132,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(ConnectedSourcesHttp::default())
+        .manage(AiAccessState::default())
         .invoke_handler(tauri::generate_handler![
             connected_source_ping,
             connected_source_fetch,
@@ -142,11 +149,20 @@ fn main() {
             media_store_list,
             media_store_materialize_friendly,
             read_external_file,
-            open_project_window
+            open_project_window,
+            ai_access_enable,
+            ai_access_set_scopes,
+            ai_access_disable,
+            ai_access_renew,
+            ai_access_get_state,
+            ai_access_get_token,
+            ai_access_note_active_project,
+            ai_access_tool_result
         ])
         .setup(|_app| {
             #[cfg(target_os = "macos")]
             create_main_window(_app)?;
+            ai_access::spawn_server(_app.handle().clone());
             Ok(())
         })
         .run(tauri::generate_context!())

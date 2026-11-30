@@ -254,6 +254,51 @@ const docStore = {
   }
 };
 
+// AI Access (design handoff ai_access.zip): resolves which identity OWNS
+// a given project by reading the raw localStorage index directly --
+// deliberately NOT this.state, since a background tool call may target a
+// project that isn't the active one in (or even open in any) window.
+// Falls back to the active identity, then to the only identity, for a
+// project that's never been explicitly attributed to one (the common
+// single-identity setup, where projects just have no identityId at all).
+function resolveProjectOwner(projectId, activeIdentityId) {
+  let projects = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(PROJECTS_KEY) || 'null');
+    if (saved && Array.isArray(saved.milestones)) projects = saved.milestones;
+  } catch (e) { /* ignore */ }
+  const project = projects.find(p => p.id === projectId);
+  if (!project) return null;
+  let identities = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(IDENTITIES_KEY) || 'null');
+    if (saved && Array.isArray(saved.identities)) identities = saved.identities;
+  } catch (e) { /* ignore */ }
+  const identity = identities.find(i => i.id === project.identityId) || identities.find(i => i.id === activeIdentityId) || identities[0];
+  return identity ? { project, identity } : null;
+}
+function aiAssistantLabel(identity) {
+  return (identity.label || 'Personal') + "'s Assistant";
+}
+// Scans every signed entry's sortKey this doc already holds (issue field
+// history across every field, including comments, + project history) to
+// find one guaranteed to sort after all of them -- the headless-write
+// equivalent of this.nextSortKey(), which instead advances the ACTIVE
+// project's own running counter (this._lastSortKey) and isn't meaningful
+// for a project that isn't the one loaded into this.state.
+function nextSortKeyForDoc(doc) {
+  let max = null;
+  const consider = (entries) => { (entries || []).forEach(e => { if (e && e.sortKey && (max === null || e.sortKey > max)) max = e.sortKey; }); };
+  (doc.issues || []).forEach(iss => { Object.values(iss.fields || {}).forEach(f => consider(f.history)); });
+  consider(doc.projectHistory);
+  return advanceSortKey(max);
+}
+async function aiSignPayload(privateKeyJwk, payloadStr) {
+  if (!privateKeyJwk) return null;
+  const key = await importSigningKey(privateKeyJwk);
+  return signWithKey(key, payloadStr);
+}
+
 // Starting point for "+ Add source" -> "Blank custom" only now --
 // Jira/GitHub/Salesforce used to seed a macro-shaped template here too
 // (and, earlier still, doubled as migrateBuiltinConnectors' own seed
@@ -2362,6 +2407,307 @@ class Component extends DCLogic {
     const el = document.querySelector('[data-testid="table-scroll-wrap"]');
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }
+  // ===== AI Access (design handoff ai_access.zip) =====
+  // One IPC listener, registered once at mount if real Tauri capability
+  // is present (the local MCP server and ai_access_* commands only exist
+  // there -- a plain browser or the Matrix widget bridge never receives
+  // this event at all). Every call is answered via ai_access_tool_result,
+  // keyed by the request_id the call carried, on both success and
+  // failure -- the Rust side's oneshot is waiting either way, and a
+  // thrown Error there is exactly how a tool call is meant to fail (an
+  // MCP tool-level error, not a protocol one -- see ai_access.rs's own
+  // CallToolResult::error comment).
+  initAiAccessBridge() {
+    if (!this.isTauriConnectorRuntime()) return;
+    window.__TAURI__.event.listen('ai-access:call', (event) => {
+      const payload = event.payload || {};
+      this.handleAiAccessCall(payload).then(result => {
+        window.__TAURI__.core.invoke('ai_access_tool_result', { requestId: payload.requestId, result, error: null });
+      }).catch(err => {
+        window.__TAURI__.core.invoke('ai_access_tool_result', { requestId: payload.requestId, result: null, error: (err && err.message) || String(err) });
+      });
+    });
+  }
+  // Keeps the Rust side's project_id -> window_label registry current, so
+  // an incoming tool call can prefer a window that already has the target
+  // project's live state loaded (instant UI update, via the exact same
+  // setState-coupled methods a human edit would use) over the headless
+  // doc-level fallback a background call (nothing has it open) resolves
+  // to instead. Only actually invokes when the project id genuinely
+  // changed since the last call -- componentDidUpdate runs on every
+  // state change, this shouldn't make a round trip on each one.
+  noteAiAccessActiveProject() {
+    if (!this.isTauriConnectorRuntime()) return;
+    if (this._lastNotedAiAccessProjectId === this.state.projectId) return;
+    this._lastNotedAiAccessProjectId = this.state.projectId;
+    window.__TAURI__.core.invoke('ai_access_note_active_project', {
+      windowLabel: window.__TAURI__.window.getCurrentWindow().label,
+      projectId: this.state.projectId || null
+    }).catch(() => {});
+    this.refreshAiAccessState();
+  }
+  async handleAiAccessCall({ projectId, scopes, tool, args }) {
+    const live = projectId === this.state.projectId;
+    args = args || {};
+    switch (tool) {
+      case 'list_issues': return this.aiListIssues(projectId, live);
+      case 'get_issue': return this.aiGetIssue(projectId, live, args.issueId);
+      case 'add_comment':
+        if (!scopes.comment) throw new Error("AI access scope 'Comment on issues' is not enabled for this project");
+        return this.aiAddComment(projectId, live, args.issueId, args.text);
+      case 'create_issue':
+        if (!scopes.edit) throw new Error("AI access scope 'Create & edit issues' is not enabled for this project");
+        return this.aiCreateIssue(projectId, live, args.title);
+      case 'edit_field':
+        return this.aiEditField(projectId, live, args.issueId, args.fieldId, args.value, scopes);
+      default:
+        throw new Error('Unknown tool: ' + tool);
+    }
+  }
+  // Loads either this.state (live) or a fresh doc fetch + hydrate
+  // (headless) into one uniform {fieldDefs, issues} shape every read-only
+  // handler below works from -- the one place "which source of truth"
+  // gets decided, so list/get don't each re-derive it themselves.
+  async aiLoadProjectForRead(projectId, live) {
+    if (live) return { fieldDefs: this.state.fieldDefs, issues: this.state.issues };
+    const doc = await docStore.getDoc(projectId);
+    if (!doc) throw new Error('Project not found');
+    const { fieldDefs } = hydrateProject(doc.fieldDefs, doc.projectHistory || [], doc.projectNotes || '');
+    const issues = (doc.issues || []).map(iss => hydrateIssue(iss, fieldDefs));
+    return { fieldDefs, issues };
+  }
+  aiVisibleValues(fieldDefs, issue) {
+    const out = {};
+    for (const colId in fieldDefs) {
+      if (fieldDefs[colId].type === 'commentStream') continue;
+      out[fieldDefs[colId].label || colId] = issue.values[colId];
+    }
+    return out;
+  }
+  async aiListIssues(projectId, live) {
+    const { fieldDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
+    return { issues: issues.filter(iss => !issueIsDeleted(iss)).map(iss => ({ id: iss.id, values: this.aiVisibleValues(fieldDefs, iss) })) };
+  }
+  async aiGetIssue(projectId, live, issueId) {
+    if (!issueId) throw new Error('issue_id is required');
+    const { fieldDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
+    const issue = issues.find(i => i.id === issueId);
+    if (!issue || issueIsDeleted(issue)) throw new Error('Issue not found');
+    const commentsField = issue.fields.comments;
+    const comments = latestCommentsById((commentsField && commentsField.history) || [])
+      .filter(c => !c.redacted)
+      .sort((a, b) => a.sortKey > b.sortKey ? 1 : -1)
+      .map(c => ({ actor: c.actor, text: c.text }));
+    return { id: issue.id, values: this.aiVisibleValues(fieldDefs, issue), comments };
+  }
+  // The one write path every AI-access mutation funnels through --
+  // resolves the identity that OWNS the project (not this.state's active
+  // one, since a headless call may target a project this window has
+  // never opened), builds a fully-signed entry up front (no optimistic-
+  // unsigned flash the way a human edit gets -- there's no interactive UI
+  // watching to show one to), then applies it either straight to
+  // this.state (live -- the same window already showing this project
+  // updates immediately, through the exact state shape a human edit would
+  // produce) or straight to the stored doc (headless, via docStore).
+  // kind is 'comment' (fieldId='comments', entry carries `text`) or
+  // 'field' (entry carries `value`) -- the two real shapes every existing
+  // write path in this app already uses (addCommentStreamEntry/
+  // appendSignedHistory), reused here unmodified.
+  async aiResolveAssistant(projectId) {
+    const owner = resolveProjectOwner(projectId, this.state.activeIdentityId);
+    if (!owner) throw new Error('Could not resolve an identity for this project');
+    if (!owner.identity.email || !owner.identity.email.trim()) {
+      throw new Error('This project\'s identity has no email configured -- set one before enabling AI access');
+    }
+    return owner;
+  }
+  async aiSignEntry(entryBase, payloadStr, owner) {
+    const sig = owner.identity.signingPrivateKeyJwk ? await aiSignPayload(owner.identity.signingPrivateKeyJwk, payloadStr) : null;
+    return { ...entryBase, sig, pubKey: sig ? (owner.identity.signingPublicKeyJwk || null) : null };
+  }
+  // Appends a field-value entry (comments included, fieldId='comments')
+  // to one issue, live or headless, re-deriving values/fieldRefs/deleted
+  // for a real field but not for a comment (addCommentStreamEntry's own
+  // insertUnsigned never re-derives either -- a comment isn't a value).
+  async aiAppendFieldEntry(projectId, live, issueId, colId, entryShape, owner, isComment) {
+    const actor = aiAssistantLabel(owner.identity);
+    if (live) {
+      const entryBase = { id: crypto.randomUUID(), actor, sortKey: this.nextSortKey(), ...entryShape };
+      const payloadStr = isComment ? signableCommentEntryPayload(issueId, entryBase) : signableEntryPayload(issueId, entryBase);
+      const entry = await this.aiSignEntry(entryBase, payloadStr, owner);
+      this.setState(st => ({
+        issues: st.issues.map(iss => {
+          if (iss.id !== issueId) return iss;
+          const fields = { ...iss.fields, [colId]: { history: [...((iss.fields[colId] && iss.fields[colId].history) || []), entry] } };
+          if (isComment) return { ...iss, fields };
+          const withFields = { ...iss, fields };
+          return { ...withFields, values: deriveIssueValues(withFields, st.fieldDefs), fieldRefs: deriveIssueFieldRefs(withFields, st.fieldDefs), deleted: issueIsDeleted(withFields) };
+        })
+      }));
+      return entry;
+    }
+    const doc = await docStore.getDoc(projectId);
+    if (!doc) throw new Error('Project not found');
+    const issue = (doc.issues || []).find(i => i.id === issueId);
+    if (!issue) throw new Error('Issue not found');
+    const entryBase = { id: crypto.randomUUID(), actor, sortKey: nextSortKeyForDoc(doc), ...entryShape };
+    const payloadStr = isComment ? signableCommentEntryPayload(issueId, entryBase) : signableEntryPayload(issueId, entryBase);
+    const entry = await this.aiSignEntry(entryBase, payloadStr, owner);
+    issue.fields = issue.fields || {};
+    issue.fields[colId] = { history: [...((issue.fields[colId] && issue.fields[colId].history) || []), entry] };
+    await docStore.putDoc(projectId, doc);
+    return entry;
+  }
+  async aiAddComment(projectId, live, issueId, text) {
+    if (!issueId) throw new Error('issue_id is required');
+    const trimmed = (text || '').trim();
+    if (!trimmed) throw new Error('text is required');
+    const owner = await this.aiResolveAssistant(projectId);
+    await this.aiAppendFieldEntry(projectId, live, issueId, 'comments', { text: trimmed }, owner, true);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + aiAssistantLabel(owner.identity) + '" commented on an issue');
+    return { ok: true };
+  }
+  async aiEditField(projectId, live, issueId, fieldId, value, scopes) {
+    if (!issueId || !fieldId) throw new Error('issue_id and field_id are required');
+    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+    const def = fieldDefs[fieldId];
+    if (!def) throw new Error('Unknown field: ' + fieldId);
+    const isStatusLike = def.type === 'select' || def.type === 'multiselect';
+    if (isStatusLike && !scopes.status) throw new Error("AI access scope 'Change status & labels' is not enabled for this project");
+    if (!isStatusLike && !scopes.edit) throw new Error("AI access scope 'Create & edit issues' is not enabled for this project");
+    const owner = await this.aiResolveAssistant(projectId);
+    await this.aiAppendFieldEntry(projectId, live, issueId, fieldId, { value }, owner, false);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + aiAssistantLabel(owner.identity) + '" edited "' + (def.label || fieldId) + '"');
+    return { ok: true };
+  }
+  async aiCreateIssue(projectId, live, title) {
+    const trimmed = (title || '').trim();
+    if (!trimmed) throw new Error('title is required');
+    const owner = await this.aiResolveAssistant(projectId);
+    const id = crypto.randomUUID();
+    if (live) {
+      this.setState(st => ({ issues: [...st.issues, { id, fieldRefs: {}, fieldLoading: {}, values: this.buildDefaultValues(), fields: {} }] }));
+    } else {
+      const doc = await docStore.getDoc(projectId);
+      if (!doc) throw new Error('Project not found');
+      doc.issues = [...(doc.issues || []), { id, fieldRefs: {}, fieldLoading: {}, fields: {} }];
+      await docStore.putDoc(projectId, doc);
+    }
+    await this.aiAppendFieldEntry(projectId, live, id, 'title', { value: trimmed }, owner, false);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + aiAssistantLabel(owner.identity) + '" created a new issue');
+    return { id };
+  }
+  // Project-level audit entry -- same appendProjectHistory shape/signing
+  // every settings toggle already produces (e.g. setFieldColorGrade's own
+  // one-liner), reused here instead of a second writer, so it renders via
+  // the exact same grey-dot/italic history-row convention with no new
+  // template code. Live path reuses appendProjectHistory directly (it
+  // already targets this.state.projectId, which the caller has already
+  // confirmed equals the target project); headless builds the equivalent
+  // entry by hand against the fetched doc.
+  async aiLogAccessEvent(projectId, live, owner, text) {
+    if (live) { this.appendProjectHistory({ text }); return; }
+    const doc = await docStore.getDoc(projectId);
+    if (!doc) return;
+    const entryBase = { id: crypto.randomUUID(), actor: aiAssistantLabel(owner.identity), email: owner.identity.email || '', text, field: null, value: undefined, origin: 'authored', sortKey: nextSortKeyForDoc(doc) };
+    const entry = await this.aiSignEntry(entryBase, signableProjectEntryPayload(projectId, entryBase), owner);
+    doc.projectHistory = [...(doc.projectHistory || []), entry];
+    await docStore.putDoc(projectId, doc);
+  }
+  // ----- Settings-panel-facing bits (fetch/enable/disable/renew/copy) -----
+  refreshAiAccessState() {
+    if (!this.isTauriConnectorRuntime() || !this.state.projectId) { this.setState({ aiAccess: null }); return; }
+    const projectId = this.state.projectId;
+    window.__TAURI__.core.invoke('ai_access_get_state', { projectId }).then(view => {
+      if (this.state.projectId !== projectId) return; // stale -- project switched while this was in flight
+      this.setState({ aiAccess: view });
+    }).catch(() => {});
+  }
+  aiAccessExpiryLabel(expiresAtMs) {
+    if (!expiresAtMs) return '';
+    return this.timeLabelFor({ sortKey: expiresAtMs });
+  }
+  toggleAiAccessEnabled() {
+    if (!this.isTauriConnectorRuntime() || !this.state.projectId) return;
+    const projectId = this.state.projectId;
+    if (this.state.aiAccess && this.state.aiAccess.enabled) {
+      window.__TAURI__.core.invoke('ai_access_disable', { projectId }).then(() => {
+        this.appendProjectHistory({ text: 'AI access disabled' });
+        this.refreshAiAccessState();
+      });
+      return;
+    }
+    // Comment + Create&edit on, Status&labels off -- matches the
+    // handoff's own stated default exactly.
+    window.__TAURI__.core.invoke('ai_access_enable', { projectId, comment: true, edit: true, status: false }).then(res => {
+      const scopesLabel = ['comment', 'edit'].join(', ');
+      this.appendProjectHistory({ text: 'AI access enabled — scope: ' + scopesLabel + ' · expires ' + this.aiAccessExpiryLabel(res.expiresAtMs) });
+      this.refreshAiAccessState();
+    }).catch(err => this.setState({ aiAccessError: (err && err.message) || String(err) }));
+  }
+  toggleAiAccessScope(scope) {
+    if (!this.state.aiAccess || !this.state.aiAccess.enabled || !this.state.projectId) return;
+    const next = { comment: this.state.aiAccess.comment, edit: this.state.aiAccess.edit, status: this.state.aiAccess.status };
+    next[scope] = !next[scope];
+    window.__TAURI__.core.invoke('ai_access_set_scopes', { projectId: this.state.projectId, ...next }).then(() => this.refreshAiAccessState());
+  }
+  renewAiAccess() {
+    if (!this.state.projectId) return;
+    window.__TAURI__.core.invoke('ai_access_renew', { projectId: this.state.projectId }).then(expiresAtMs => {
+      this.appendProjectHistory({ text: 'AI access renewed — expires ' + this.aiAccessExpiryLabel(expiresAtMs) });
+      this.refreshAiAccessState();
+    });
+  }
+  copyAiAccessConnectionString() {
+    if (!this.state.projectId || !this.state.aiAccess) return;
+    const projectId = this.state.projectId;
+    window.__TAURI__.core.invoke('ai_access_get_token', { projectId }).then(token => {
+      if (!token) return;
+      const url = 'http://127.0.0.1:' + this.state.aiAccess.port + '/mcp/' + projectId + '?token=' + token;
+      navigator.clipboard.writeText(url).then(() => {
+        this.setState({ aiAccessCopyLabel: 'Copied' });
+        setTimeout(() => this.setState({ aiAccessCopyLabel: 'Copy' }), 1200);
+      });
+    });
+  }
+  // Render-props for the settings panel's AI access section -- gated
+  // on isTauriConnectorRuntime() the same way Connected Sources' own
+  // Tauri-only affordances are (nav entry always visible, controls
+  // replaced by an explanatory note outside the desktop app, since
+  // neither a plain browser nor the Matrix widget bridge ever has
+  // window.__TAURI__ at all).
+  buildAiAccessPanel() {
+    const isTauri = this.isTauriConnectorRuntime();
+    const access = this.state.aiAccess;
+    const enabled = !!(access && access.enabled);
+    const activeIdentity = this.state.identities.find(i => i.id === this.state.activeIdentityId) || null;
+    const assistantLabel = activeIdentity ? aiAssistantLabel(activeIdentity) : 'Assistant';
+    const scopeDefs = [
+      { id: 'comment', label: 'Comment on issues' },
+      { id: 'edit', label: 'Create & edit issues' },
+      { id: 'status', label: 'Change status & labels' }
+    ];
+    return {
+      isTauri,
+      enabled,
+      toggleTrackBg: enabled ? 'var(--accent-fill)' : 'var(--n28)',
+      toggleThumbTransform: enabled ? 'translateX(13px)' : 'translateX(1px)',
+      onToggleEnabled: () => this.toggleAiAccessEnabled(),
+      scopeRows: enabled ? scopeDefs.map(d => ({
+        id: d.id, label: d.label, checked: !!access[d.id],
+        checkBg: access[d.id] ? 'var(--accent-fill)' : 'transparent',
+        onToggle: () => this.toggleAiAccessScope(d.id)
+      })) : [],
+      expiryLabel: enabled ? this.aiAccessExpiryLabel(access.expiresAtMs) : '',
+      onRenew: () => this.renewAiAccess(),
+      identityInitial: (assistantLabel[0] || 'A').toUpperCase(),
+      identityLabel: assistantLabel,
+      connectionString: enabled ? ('http://127.0.0.1:' + access.port + '/mcp/' + this.state.projectId + '?token=••••••••' + access.tokenLast4) : '',
+      onCopy: () => this.copyAiAccessConnectionString(),
+      copyLabel: this.state.aiAccessCopyLabel,
+      errorText: this.state.aiAccessError || ''
+    };
+  }
   componentDidMount() {
     this._headerPatternProjectId = null;
     this.ensureHeaderPattern();
@@ -2395,6 +2741,9 @@ class Component extends DCLogic {
       this.checkForUpdate();
     }
     this.refreshMediaStoreIndex();
+    this.initAiAccessBridge();
+    this.refreshAiAccessState();
+    if (this.isTauriConnectorRuntime()) this._aiAccessPollTimer = setInterval(() => this.refreshAiAccessState(), 30000);
     this.setupNativeDragDrop();
     // file: origins can't register a service worker at all (same restriction
     // mentionNotificationsFileOrigin already surfaces for in-tab notifications)
@@ -3952,7 +4301,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.noteAiAccessActiveProject(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -4059,6 +4408,13 @@ class Component extends DCLogic {
     commentReads: {},
     issueSubscriptions: {},
     mentionNotificationsEnabled: (function () { try { return localStorage.getItem(MENTION_NOTIFICATIONS_KEY) === '1'; } catch (e) { return false; } })(),
+    // AI Access (design handoff ai_access.zip): not persisted here at all
+    // -- Rust's AiAccessState is the only source of truth (deliberately
+    // doesn't survive an app restart either), this is just a client-side
+    // cache of its last-fetched view for the CURRENT project, refreshed
+    // via refreshAiAccessState(). null until the first fetch resolves.
+    aiAccess: null,
+    aiAccessCopyLabel: 'Copy',
     exportTrustStore: (function () { try { return JSON.parse(localStorage.getItem(EXPORT_TRUST_KEY) || '{}'); } catch (e) { return {}; } })(),
     lastIngestProvenance: null,
     // Tracker #124 (5c3051e9): the not-yet-applied result of previewMerge(),
@@ -8337,6 +8693,22 @@ class Component extends DCLogic {
   // affordance (a single job's own "N ready, M failed" if there's only
   // one, else a plain count). The popover always lists every job
   // individually regardless.
+  // Design handoff ai_access.zip: unlike buildHeaderJobChip (which omits
+  // itself entirely when there's nothing to show), this ALWAYS renders a
+  // slot when Tauri is present -- a pulsing pill when access is on, plain
+  // muted "AI access off" text otherwise (per the handoff's own stated
+  // display for that state). It's fully absent (not just hidden) outside
+  // Tauri, since the feature can't exist there at all.
+  buildAiAccessChip() {
+    if (!this.isTauriConnectorRuntime()) return null;
+    const access = this.state.aiAccess;
+    const on = !!(access && access.enabled);
+    return {
+      on,
+      expiryLabel: on ? this.aiAccessExpiryLabel(access.expiresAtMs) : '',
+      onClick: () => this.setState({ settingsOpen: true, settingsSection: 'aiAccess' })
+    };
+  }
   buildHeaderJobChip(s) {
     const entries = Object.keys(s.refreshJobs || {}).map(pid => s.refreshJobs[pid]).filter(Boolean);
     if (!entries.length) return null;
@@ -12589,7 +12961,8 @@ class Component extends DCLogic {
       // actually configured."
       { id: 'connectedDataSources', label: 'Context connectors', title: 'Context connectors', blurb: 'Other systems wigwag can reference and pull state from -- GitHub, Jira, Salesforce, or your own custom connector.', configured: (s.connectedSources || []).length > 0 },
       { id: 'remoteDataStores', label: 'Project sync', title: 'Project sync', blurb: 'Where your project data is persisted outside this device -- GitHub today, more stores later.', configured: !!(activeIdentity && activeIdentity.githubToken && activeIdentity.githubToken.trim()) },
-      { id: 'notifications', label: 'Notifications', title: 'Notifications', blurb: 'Get notified when someone @mentions you in a comment.', configured: !!s.mentionNotificationsEnabled }
+      { id: 'notifications', label: 'Notifications', title: 'Notifications', blurb: 'Get notified when someone @mentions you in a comment.', configured: !!s.mentionNotificationsEnabled },
+      { id: 'aiAccess', label: 'AI access', title: 'AI access', blurb: 'Lets an AI assistant read and act on this project only, through a project-scoped connection. Off by default, and never silent.', configured: !!(s.aiAccess && s.aiAccess.enabled) }
     ];
     const activeSettingsSectionId = s.settingsSection || 'identity';
     const currentSettingsSectionDef = settingsSectionDefs.find(d => d.id === activeSettingsSectionId) || settingsSectionDefs[0];
@@ -13478,6 +13851,8 @@ class Component extends DCLogic {
       settingsIsIdentity: activeSettingsSectionId === 'identity',
       settingsIsRemoteDataStores: activeSettingsSectionId === 'remoteDataStores',
       settingsIsConnectedDataSources: activeSettingsSectionId === 'connectedDataSources',
+      settingsIsAiAccess: activeSettingsSectionId === 'aiAccess',
+      aiAccessPanel: this.buildAiAccessPanel(),
       // Tracker: this caption used to be true of every field in every
       // section -- no longer, since the GitHub token (remoteDataStores)
       // got its own explicit Save/Cancel (033296ea). Leaving the old
@@ -14089,6 +14464,7 @@ class Component extends DCLogic {
       bulkBar: this.buildBulkBar(s, fieldDefs, isSelecting),
       refreshProgress: this.buildRefreshProgressView(s.refreshJobs[s.projectId]),
       headerJobChip: this.buildHeaderJobChip(s),
+      aiAccessChip: this.buildAiAccessChip(),
       statusBarOverflowOpen: s.statusBarOverflowOpen,
       onToggleStatusBarOverflow: () => this.setState(st => ({ statusBarOverflowOpen: !st.statusBarOverflowOpen })),
       statusBarRowFits: s.statusBarRowFits, statusBarRowOpacity: s.statusBarRowFits ? 1 : 0, statusBarRowPointerEvents: s.statusBarRowFits ? 'auto' : 'none',

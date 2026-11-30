@@ -1,3 +1,13 @@
+# wigwag-mcp-spec.md: this manifest is both the workspace root AND the
+# main app's own package (Cargo's "workspace with a root member" pattern)
+# -- keeps this file's path and the `wigwag` package name completely
+# unchanged (so tauri.conf.json/the Tauri CLI need no changes at all),
+# while letting the MCP sidecar's own crates live as sibling directories
+# here instead of a separate, disconnected Cargo project.
+[workspace]
+members = [".", "wigwag-mcp-proto"]
+resolver = "2"
+
 [package]
 name = "wigwag"
 version = "0.1.0"

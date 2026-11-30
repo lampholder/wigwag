@@ -6555,7 +6555,15 @@ class Component extends DCLogic {
       issueType: (f.issuetype && f.issuetype.name) || '',
       priority: (f.priority && f.priority.name) || '',
       assignee: (f.assignee && f.assignee.displayName) || '',
+      // Jira Cloud's GDPR-era privacy rules mean emailAddress is only
+      // actually present on the assignee/reporter object when this
+      // token's account has permission to see it (commonly admin-only) --
+      // an ordinary token legitimately gets no emailAddress at all, same
+      // as any other field this issue doesn't have; '' either way, never
+      // an error.
+      assigneeEmail: (f.assignee && f.assignee.emailAddress) || '',
       reporter: (f.reporter && f.reporter.displayName) || '',
+      reporterEmail: (f.reporter && f.reporter.emailAddress) || '',
       created: f.created || '',
       updated: f.updated || '',
       dueDate: f.duedate || '',

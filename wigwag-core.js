@@ -1242,6 +1242,13 @@ function pickJiraFields(obj) {
     assignee: obj.assignee || '', reporter: obj.reporter || '', created: obj.created || '', updated: obj.updated || '',
     dueDate: obj.dueDate || '', resolution: obj.resolution || '', resolutionDate: obj.resolutionDate || '',
     components: obj.components || [], fixVersions: obj.fixVersions || [], project: obj.project || '',
+    // Live-reported (Tom): the email alongside the display name, not just
+    // a replacement for it -- Jira Cloud's own GDPR-era API restrictions
+    // mean emailAddress is only actually present when the requesting
+    // account has permission to see it (commonly admin-only); a lower-
+    // privileged token simply gets no emailAddress field at all, same as
+    // any other absent field here, '' rather than an error.
+    assigneeEmail: obj.assigneeEmail || '', reporterEmail: obj.reporterEmail || '',
     // Live-reported (Tom): unlike github/salesforce, Jira can genuinely
     // carry org-specific CUSTOM fields beyond this curated set -- see
     // fetchJiraData's own customfield_* filtering -- mirrors

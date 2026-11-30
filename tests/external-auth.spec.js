@@ -1033,6 +1033,38 @@ test.describe('Jira linking: expanded field set', () => {
     await expect(page.locator('[data-testid=rule-test-result]')).toContainText('Gold');
   });
 
+  // Live-reported (Tom): the email alongside the name, not instead of it
+  // -- assignee/reporter keep their existing displayName-only behavior,
+  // assigneeEmail/reporterEmail are new, separate fields.
+  test('a bound-source rule can read source.jira.assigneeEmail / reporterEmail, once refreshed', async ({ page }) => {
+    await h.overrideConnectorFetchResponses(page, {
+      responsesByUrlSubstring: {
+        'TRK-2003': jiraRawFixture('TRK-2003', {
+          assignee: { displayName: 'Priya Sharma', emailAddress: 'priya@example.com' },
+          reporter: { displayName: 'Jordan Lee', emailAddress: 'jordan@example.com' }
+        })
+      },
+      credential: 'pat-token'
+    });
+    await h.clickFieldToEdit(page, 3, 'linked');
+    await h.pasteText(page, 'TRK-2003');
+    await page.keyboard.press('Tab');
+    await h.waitForFieldResolved(page, 3, 'linked');
+
+    await h.openFieldEditor(page, 'mitigation');
+    await page.locator('[data-testid=field-editor-source-select]').selectOption({ label: 'Related' });
+    await page.waitForTimeout(150);
+    await page.locator('[data-testid=field-editor-open-rules]').click();
+    await page.waitForTimeout(400);
+    await page.locator('[data-testid=rule-edit-expression]').click();
+    await page.waitForTimeout(150);
+    await page.locator('[data-testid=rule-advanced-textarea]').fill('source.jira.assigneeEmail + "|" + source.jira.reporterEmail');
+    await page.waitForTimeout(300);
+    await h.selectRuleTestIssue(page, 'i3');
+    await page.waitForTimeout(500);
+    await expect(page.locator('[data-testid=rule-test-result]')).toContainText('priya@example.com|jordan@example.com');
+  });
+
   test('an empty/unset custom field is absent from source.jira entirely, not present-but-blank', async ({ page }) => {
     await h.overrideConnectorFetchResponses(page, {
       responsesByUrlSubstring: {

@@ -873,6 +873,32 @@ test.describe('Jira linking: expanded field set', () => {
     await expect(cell.locator('a')).toHaveAttribute('href', JIRA_BROWSE_URL('TRK-999'));
   });
 
+  // This is the EXACT mechanism behind the live report above, pinned down
+  // after the fact: ruleNeedsSourceData's own regex (\bsource\.\w+\??\.\w+)
+  // requires a SECOND dot to count a rule as "reads a specific field" --
+  // a bare `source.jira` (no further property access) doesn't match it,
+  // so computeBoundValue's "not fetched yet, don't guess" gate never
+  // applies to it at all. That rule gets evaluated immediately on commit
+  // (recomputeAndLogDerived's own settle pass), with no refresh of any
+  // kind -- explicit button or implicit paste-resolution -- involved.
+  // Before the fix, this alone was enough to write "[object Object]" the
+  // instant such a rule was committed against an already-linked source.
+  test('binding a field with a bare source.jira rule against an already-linked source never shows "[object Object]", even with zero refreshes', async ({ page }) => {
+    await h.clickFieldToEdit(page, 3, 'linked');
+    await h.pasteText(page, 'TRK-999');
+    await page.keyboard.press('Tab');
+    await h.waitForFieldResolved(page, 3, 'linked');
+
+    const colId = await addField(page, 'Assignee', 'issue');
+    await h.openFieldEditor(page, colId);
+    await h.setBoundSourceAndRule(page, 'Related', 'source.jira');
+    // Deliberately no refreshRow call anywhere in this test.
+    await page.waitForTimeout(400);
+
+    const cell = h.fieldCell(page, 3, colId);
+    await expect(cell).not.toContainText('[object Object]');
+  });
+
   // Tracker 7dd22899: this is now the OPPOSITE assertion from before --
   // the single-issue preview auto-fetches the moment the panel opens (and
   // again on every test-issue switch), reusing the real per-field refresh

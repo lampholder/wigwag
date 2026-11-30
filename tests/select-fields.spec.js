@@ -24,6 +24,75 @@ test.describe('Single-select', () => {
     expect(colors.every(c => c !== 'rgba(0, 0, 0, 0)')).toBe(true);
   });
 
+  // Live-reported (Tom), from the widget view: renaming a field or one of
+  // its options used to write a real, signed history entry on every
+  // keystroke (the field editor's name/option-label inputs committed
+  // straight through onChange) -- in Room Mode that's a real push to the
+  // Matrix room per letter typed. Now staged as a draft, committed once on
+  // blur or when the editor closes (Done/overlay/Escape all route through
+  // closeFieldEditor, which itself flushes any still-focused draft first
+  // rather than relying on a blur event a click-to-close might not
+  // reliably fire before its own handler runs).
+  test.describe('Field editor: renaming commits once, not per keystroke', () => {
+    test('typing a new field name writes nothing until it commits; blurring writes exactly one history entry', async ({ page }) => {
+      const before = (await h.readActiveMilestoneDoc(page)).projectHistory.length;
+      await h.openFieldEditor(page, 'rag');
+      const nameInput = page.locator('[data-testid=field-editor-name]');
+      await nameInput.fill('Status');
+      await page.waitForTimeout(150);
+      expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before); // nothing written yet
+
+      await nameInput.blur();
+      await page.waitForTimeout(200);
+      const afterBlur = await h.readActiveMilestoneDoc(page);
+      expect(afterBlur.projectHistory.length).toBe(before + 1); // exactly one entry
+      expect(afterBlur.projectHistory[afterBlur.projectHistory.length - 1].value.label).toBe('Status');
+    });
+
+    test('pressing Enter in the field name input commits immediately, same as blur', async ({ page }) => {
+      const before = (await h.readActiveMilestoneDoc(page)).projectHistory.length;
+      await h.openFieldEditor(page, 'rag');
+      await page.locator('[data-testid=field-editor-name]').fill('Status');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(200);
+      expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
+    });
+
+    test('renaming an option writes nothing until it commits; clicking Done without blurring still commits it', async ({ page }) => {
+      const before = (await h.readActiveMilestoneDoc(page)).projectHistory.length;
+      await h.openFieldEditor(page, 'rag');
+      const optInput = page.locator('[data-testid=option-row]').first().locator('[data-testid=option-label-input]');
+      await optInput.fill('On Track!');
+      await page.waitForTimeout(150);
+      expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before); // nothing written yet
+
+      await page.locator('button', { hasText: 'Done' }).click(); // closes without an explicit blur first
+      await page.waitForTimeout(200);
+      const doc = await h.readActiveMilestoneDoc(page);
+      expect(doc.projectHistory.length).toBe(before + 1); // exactly one entry
+      expect(doc.fieldDefs.rag.options[0].label).toBe('On Track!');
+    });
+
+    test('editing both the field name and an option, then closing via the overlay, commits both as exactly two entries', async ({ page }) => {
+      const before = (await h.readActiveMilestoneDoc(page)).projectHistory.length;
+      await h.openFieldEditor(page, 'rag');
+      await page.locator('[data-testid=field-editor-name]').fill('Status');
+      // Focusing the option input blurs (and so commits) the name field
+      // first -- one entry lands here, the option's own stays pending
+      // until this editor closes.
+      await page.locator('[data-testid=option-row]').first().locator('[data-testid=option-label-input]').fill('On Track!');
+      await page.waitForTimeout(150);
+      expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
+
+      await page.locator('[data-testid=field-editor-overlay]').click({ position: { x: 5, y: 5 } });
+      await page.waitForTimeout(200);
+      const doc = await h.readActiveMilestoneDoc(page);
+      expect(doc.projectHistory.length).toBe(before + 2);
+      expect(doc.fieldDefs.rag.label).toBe('Status');
+      expect(doc.fieldDefs.rag.options[0].label).toBe('On Track!');
+    });
+  });
+
   test('sorting by RAG follows the options\' configured order, not alphabetical', async ({ page }) => {
     await h.sortByColumn(page, 'rag');
     const values = await page.locator('[data-testid=field-cell][data-col=rag]').allTextContents();

@@ -2122,6 +2122,7 @@ class Component extends DCLogic {
       kanbanColId: null, draggingKanbanIssueId: null, dragOverKanbanOptId: null, kanbanDragGhost: null, kanbanColOverflow: {}, freezeColId: null,
       draggingRuleRowIndex: null, dragOverRuleRowIndex: null, dragOverRuleRowSide: null,
       fieldEditorColId: null, fieldEditorNewOptLabel: '', colorPickerOptIndex: null,
+      fieldEditorLabelDraft: null, fieldEditorOptionLabelDrafts: {},
       ruleBuilderColId: null, ruleBuilderVisible: false,
       ruleTestIssueId: null, ruleTestLiveOverride: null, ruleTestLiveLoading: false, ruleTestLiveError: '',
       activeCell: null, selectedCell: null, editDraft: '', optionFilterQuery: '',
@@ -4663,6 +4664,8 @@ class Component extends DCLogic {
     colMenuAnchorLeft: 0, colMenuAnchorTopPx: 0, colMenuAnchorBottomPx: 0, colMenuOpenUpward: false, colMenuMaxHeightPx: 400,
     fieldEditorColId: null,
     fieldEditorNewOptLabel: '',
+    fieldEditorLabelDraft: null,
+    fieldEditorOptionLabelDrafts: {},
     colorPickerOptIndex: null,
     ruleBuilderColId: null,
     ruleBuilderVisible: false,
@@ -11108,8 +11111,48 @@ class Component extends DCLogic {
     return nodes;
   }
 
-  openFieldEditor(colId) { this.setState({ fieldEditorColId: colId, openColMenuId: null, colorPickerOptIndex: null }); }
-  closeFieldEditor = () => this.setState({ fieldEditorColId: null, colorPickerOptIndex: null });
+  openFieldEditor(colId) { this.setState({ fieldEditorColId: colId, openColMenuId: null, colorPickerOptIndex: null, fieldEditorLabelDraft: null, fieldEditorOptionLabelDrafts: {} }); }
+  // Live-reported (Tom): the field name and option-label inputs used to
+  // commit a real, signed appendProjectHistory entry on every keystroke
+  // (sc-camel-on-change fires per input event, same as any controlled
+  // input) -- in the widget view that's a real push to the Matrix room
+  // per letter typed, not just a local write. Now staged as a local draft,
+  // committed on blur/Enter (commitFieldLabelDraft/commitOptionLabelDraft)
+  // -- one real history entry per actual edit instead of one per
+  // keystroke. The field editor has no separate Cancel action (only
+  // Done), so every way of leaving it -- the Done button, the overlay
+  // click, Escape -- must commit any still-focused, not-yet-blurred
+  // draft too, not silently drop it; closeFieldEditor does that itself
+  // rather than relying on a blur event that a click-to-close may not
+  // reliably fire first.
+  closeFieldEditor = () => {
+    const colId = this.state.fieldEditorColId;
+    if (colId) {
+      this.commitFieldLabelDraft(colId);
+      Object.keys(this.state.fieldEditorOptionLabelDrafts).forEach(idx => this.commitOptionLabelDraft(colId, Number(idx)));
+    }
+    this.setState({ fieldEditorColId: null, colorPickerOptIndex: null, fieldEditorLabelDraft: null, fieldEditorOptionLabelDrafts: {} });
+  };
+  commitFieldLabelDraft(colId) {
+    const draft = this.state.fieldEditorLabelDraft;
+    if (draft === null || draft === undefined) return;
+    this.setState({ fieldEditorLabelDraft: null });
+    const def = this.state.fieldDefs[colId];
+    if (def && draft !== (def.label || '')) this.setFieldLabel(colId, draft);
+  }
+  commitOptionLabelDraft(colId, idx) {
+    const drafts = this.state.fieldEditorOptionLabelDrafts;
+    if (!Object.prototype.hasOwnProperty.call(drafts, idx)) return;
+    const draft = drafts[idx];
+    this.setState(s => {
+      const next = { ...s.fieldEditorOptionLabelDrafts };
+      delete next[idx];
+      return { fieldEditorOptionLabelDrafts: next };
+    });
+    const def = this.state.fieldDefs[colId];
+    const current = def && def.options && def.options[idx] ? (def.options[idx].label || '') : '';
+    if (draft !== current) this.setOptionLabel(colId, idx, draft);
+  }
   // Every schema-mutating method below describes what changed via
   // appendProjectHistory instead of touching fieldDefs directly -- it logs
   // the field's WHOLE new definition (label/type/options/linkedSourceId/
@@ -12961,8 +13004,10 @@ class Component extends DCLogic {
       const def = fieldDefs[colId];
       if (def) {
         fieldEditor = {
-          label: def.label,
-          onLabelChange: e => this.setFieldLabel(colId, e.target.value),
+          label: s.fieldEditorLabelDraft !== null ? s.fieldEditorLabelDraft : (def.label || ''),
+          onLabelChange: e => this.setState({ fieldEditorLabelDraft: e.target.value }),
+          onLabelBlur: () => this.commitFieldLabelDraft(colId),
+          onLabelKeyDown: e => { if (e.key === 'Enter') e.target.blur(); },
           linkedSourceId: def.linkedSourceId || '',
           onLinkedSourceChange: e => this.setFieldLinkedSource(colId, e.target.value),
           sourceOptions: this.bindableSources(colId),
@@ -12985,8 +13030,12 @@ class Component extends DCLogic {
           onNewOptLabelChange: e => this.setState({ fieldEditorNewOptLabel: e.target.value }),
           onAddOpt: () => this.addFieldEditorOption(colId),
           options: (def.options || []).map((o, idx) => ({
-            index: idx, label: o.label, dotColor: col(o.color).dot,
-            onLabelChange: e => this.setOptionLabel(colId, idx, e.target.value),
+            index: idx,
+            label: Object.prototype.hasOwnProperty.call(s.fieldEditorOptionLabelDrafts, idx) ? s.fieldEditorOptionLabelDrafts[idx] : o.label,
+            dotColor: col(o.color).dot,
+            onLabelChange: e => { const v = e.target.value; this.setState(prev => ({ fieldEditorOptionLabelDrafts: { ...prev.fieldEditorOptionLabelDrafts, [idx]: v } })); },
+            onLabelBlur: () => this.commitOptionLabelDraft(colId, idx),
+            onLabelKeyDown: e => { if (e.key === 'Enter') e.target.blur(); },
             onMoveUp: () => this.moveOption(colId, idx, -1),
             onMoveDown: () => this.moveOption(colId, idx, 1),
             upOpacity: idx === 0 ? 0.3 : 1,

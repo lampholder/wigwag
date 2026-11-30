@@ -811,3 +811,69 @@ test.describe('Editable identity label', () => {
     expect(newComment.actor).toBe('tom@example.com');
   });
 });
+
+// Live-reported (Tom): the AI assistant's display name was derived from
+// the identity's label ("Element's Assistant" for an identity labeled
+// "Element") -- wrong, since the label is usually a context tag (an
+// employer/project bucket), not a person's name. This optional, separate
+// "name" field lets the assistant's name reflect the actual person
+// instead, without touching the label's own existing meaning/behavior.
+test.describe('Identity name (AI assistant display name)', () => {
+  test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
+
+  test('is blank by default, persists once set, and does not affect the label or comment authorship', async ({ page }) => {
+    await h.openSettings(page);
+    await expect(page.locator('[data-testid=settings-identity-name]')).toHaveValue('');
+    await page.locator('[data-testid=settings-identity-name]').fill('Tom');
+    await page.waitForTimeout(200);
+    await page.mouse.click(10, 10);
+    await page.waitForTimeout(150);
+
+    const idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
+    const ids = JSON.parse(idsRaw);
+    expect(ids.identities[0].name).toBe('Tom');
+    expect(ids.identities[0].label).toBe('Personal'); // unchanged
+
+    await page.reload({ waitUntil: 'networkidle' });
+    await h.waitForBootSplashGone(page);
+    await page.waitForTimeout(300);
+    await h.openSettings(page);
+    await expect(page.locator('[data-testid=settings-identity-name]')).toHaveValue('Tom');
+    await page.locator('[data-testid=settings-close-btn]').click();
+    await page.waitForTimeout(150);
+
+    const slideover = await h.openSlideover(page, 1);
+    await slideover.locator('[data-testid=new-comment-input]').fill('Another comment');
+    await slideover.getByText('Post', { exact: true }).click();
+    await page.waitForTimeout(300);
+    const doc = await h.readActiveMilestoneDoc(page);
+    const issue = doc.issues.find(i => i.id === 'i1');
+    const newComment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'Another comment');
+    expect(newComment.actor).toBe('tom@example.com'); // name doesn't change comment authorship either
+  });
+
+  test('when set, drives the AI assistant display name shown in the AI access panel; falls back to the old label-based name when blank', async ({ page }) => {
+    await h.stubAiAccessTauri(page);
+    await h.gotoTracker(page);
+    await page.waitForTimeout(300);
+
+    await h.openProjectPanel(page);
+    await h.selectProjectPanelSection(page, 'aiAccess');
+    await page.locator('[data-testid=ai-access-toggle]').click();
+    await page.waitForTimeout(200);
+    await expect(page.getByText("Personal's Assistant")).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(200);
+
+    await h.openSettings(page);
+    await page.locator('[data-testid=settings-identity-name]').fill('Priya');
+    await page.waitForTimeout(200);
+    await page.mouse.click(10, 10);
+    await page.waitForTimeout(150);
+
+    await h.openProjectPanel(page);
+    await h.selectProjectPanelSection(page, 'aiAccess');
+    await expect(page.getByText("Priya's Assistant")).toBeVisible();
+    await expect(page.getByText("Personal's Assistant")).toHaveCount(0);
+  });
+});

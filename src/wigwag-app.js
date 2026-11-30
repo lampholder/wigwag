@@ -277,7 +277,16 @@ function resolveProjectOwner(projectId, activeIdentityId) {
   const identity = identities.find(i => i.id === project.identityId) || identities.find(i => i.id === activeIdentityId) || identities[0];
   return identity ? { project, identity } : null;
 }
+// Live-reported (Tom): identity.label is a context tag (the employer/
+// project bucket an identity is namespaced under -- its own settings
+// help text says so explicitly), not a person's name, so deriving the
+// assistant's display name from it was wrong ("Element's Assistant" for
+// an identity labeled "Element"). Prefers the identity's own (optional)
+// name field when set; falls back to the old label-based name otherwise,
+// so an identity that's never set one keeps working exactly as before.
 function aiAssistantLabel(identity) {
+  const name = (identity.name || '').trim();
+  if (name) return name + "'s Assistant";
   return (identity.label || 'Personal') + "'s Assistant";
 }
 // Scans every signed entry's sortKey this doc already holds (issue field
@@ -13886,6 +13895,17 @@ class Component extends DCLogic {
       onGithubProxySecretChange: e => this.updateActiveIdentityField('githubProxySecret', e.target.value, 'githubProxySecret'),
       settingsIdentityLabel: (s.identities.find(i => i.id === s.activeIdentityId) || {}).label || '',
       onSettingsIdentityLabelChange: e => this.updateActiveIdentityField('label', e.target.value),
+      // Live-reported (Tom): the label is a context tag (e.g. the
+      // employer/project bucket an identity is namespaced under, per its
+      // own help text just above) -- aiAssistantLabel was wrongly deriving
+      // the AI assistant's display name from it ("Element's Assistant"),
+      // when what's actually wanted is the PERSON's name. This is a
+      // separate, optional field; aiAssistantLabel falls back to the old
+      // label-based name when it's blank, so nothing breaks for an
+      // identity that never sets one.
+      settingsIdentityName: (s.identities.find(i => i.id === s.activeIdentityId) || {}).name || '',
+      onSettingsIdentityNameChange: e => this.updateActiveIdentityField('name', e.target.value),
+      settingsIdentityAssistantPreview: aiAssistantLabel(s.identities.find(i => i.id === s.activeIdentityId) || {}),
       settingsSections: settingsSectionDefs.map(d => ({
         id: d.id, label: d.label, configured: d.configured, dotColor: 'var(--accent-fill)',
         weight: d.id === activeSettingsSectionId ? '600' : '450',

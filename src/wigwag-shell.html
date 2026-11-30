@@ -2828,6 +2828,26 @@ function applyComputedToField(values, colId, def, computed) {
     if (computed.length > 1) return values;
     computed = computed.length === 1 ? computed[0] : null;
   }
+  // Live-reported (Tom): any rule can accidentally return a plain object
+  // instead of a primitive -- for a text/date/other field this is always
+  // a genuine mistake (e.g. a typo'd `source.jira` where `source.jira.
+  // assignee` was meant); for an issue-type field it can ALSO be a real,
+  // reachable shape on purpose (`source.jira`/`source.github` alone,
+  // which computeBoundFieldRef separately reads as "copy this field's own
+  // bound-source ref" -- see its own isSourceContainer check). Either
+  // way, String(computed) on a plain object only ever produced the
+  // literal, meaningless text "[object Object]" here -- this function has
+  // no access to the richer context (issue/source) that could resolve the
+  // issue-type case into real title text the way the ref side does, so
+  // the safest answer for both is the same "can't confidently produce a
+  // value, stay plain" signal the array-of-2+ case above already uses.
+  // The ref itself (issue-type's copy-source-ref case) still attaches
+  // correctly via computeBoundFieldRef regardless, since that's a wholly
+  // separate function/evaluation -- this only stops the VALUE from being
+  // corrupted into useless text.
+  if (computed != null && typeof computed === 'object' && !Array.isArray(computed)) {
+    return values;
+  }
   const next = computed == null ? '' : String(computed);
   return next === values[colId] ? values : { ...values, [colId]: next };
 }

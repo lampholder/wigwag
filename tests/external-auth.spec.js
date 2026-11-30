@@ -20,6 +20,16 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
+async function addField(page, name, type) {
+  await page.locator('[data-testid=add-field-wrap] span').first().click();
+  await page.waitForTimeout(150);
+  await page.locator('input[placeholder="Field name"]').fill(name);
+  await page.locator('select').selectOption(type);
+  await page.locator('button', { hasText: 'Add field' }).click();
+  await page.waitForTimeout(200);
+  return page.locator('[data-testid=col-header]').last().getAttribute('data-col');
+}
+
 test.describe('GitHub built-in linking', () => {
   test('no credential configured -> the request carries no Authorization header (anonymous access still works)', async ({ page }) => {
     await h.seedBuiltinConfig(page, 'github', { rootUrl: 'https://api.github.com' });
@@ -802,6 +812,65 @@ test.describe('Jira linking: expanded field set', () => {
     await h.refreshRow(page, 3);
     await page.waitForTimeout(300);
     await expect(h.fieldCell(page, 3, 'type')).toHaveText(/Bug/);
+  });
+
+  // Live-reported (Tom): an issue-type field bound to a plain Jira
+  // attribute (not a whole-container copy, see the test right below this
+  // one) rendered the literal text "[object Object]" with a real Jira
+  // pill underneath once refreshed -- applyComputedToField's generic
+  // String(computed) fallback had no guard against computed ever being a
+  // plain object, which a mistyped or in-progress rule (e.g. `source.jira`
+  // before refining it to `source.jira.assignee`) can genuinely produce.
+  // Once that happens for ANY rule, the field's own bound ref gets
+  // attached via computeBoundFieldRef (a separate function, unaffected by
+  // this fix) and never automatically clears even after the rule is
+  // fixed -- but the VALUE itself must still resolve correctly on the
+  // next refresh, which this covers for the field's whole lifecycle:
+  // broken rule -> fixed rule -> refresh -> correct text, no stale
+  // "[object Object]" surviving the fix.
+  test('a bound issue-type field reading a plain Jira attribute (source.jira.assignee) shows the real value as text, not "[object Object]"', async ({ page }) => {
+    await h.clickFieldToEdit(page, 3, 'linked');
+    await h.pasteText(page, 'TRK-999');
+    await page.keyboard.press('Tab');
+    await h.waitForFieldResolved(page, 3, 'linked');
+
+    const colId = await addField(page, 'Assignee', 'issue');
+    await h.openFieldEditor(page, colId);
+    await h.setBoundSourceAndRule(page, 'Related', 'source.jira.assignee');
+    // This describe block's own beforeEach fixture already carries a real
+    // assignee (Priya Sharma) -- no override needed.
+    await h.refreshRow(page, 3);
+    await page.waitForTimeout(300);
+
+    const cell = h.fieldCell(page, 3, colId);
+    await expect(cell).toContainText('Priya Sharma');
+    await expect(cell).not.toContainText('[object Object]');
+    expect(await cell.locator('a').count()).toBe(0); // a plain attribute, not a copied link -- no pill
+  });
+
+  // Companion to the test above: the OTHER real, intentional meaning of a
+  // rule evaluating to a plain object for an issue-type field -- returning
+  // the whole `source.jira` container (not a sub-property) is
+  // computeBoundFieldRef's own documented shorthand for "copy this
+  // field's bound-source ref," and must still resolve to the linked
+  // issue's real title + working link, not get corrupted into
+  // "[object Object]" by this same fix.
+  test('a bound issue-type field copying the whole source container (source.jira) resolves to the linked issue\'s real title and link', async ({ page }) => {
+    await h.clickFieldToEdit(page, 3, 'linked');
+    await h.pasteText(page, 'TRK-999');
+    await page.keyboard.press('Tab');
+    await h.waitForFieldResolved(page, 3, 'linked');
+
+    const colId = await addField(page, 'Copy of related', 'issue');
+    await h.openFieldEditor(page, colId);
+    await h.setBoundSourceAndRule(page, 'Related', 'source.jira');
+    await h.refreshRow(page, 3);
+    await page.waitForTimeout(300);
+
+    const cell = h.fieldCell(page, 3, colId);
+    await expect(cell).toContainText('Rich Jira ticket'); // this describe block's own fixture summary
+    await expect(cell).not.toContainText('[object Object]');
+    await expect(cell.locator('a')).toHaveAttribute('href', JIRA_BROWSE_URL('TRK-999'));
   });
 
   // Tracker 7dd22899: this is now the OPPOSITE assertion from before --

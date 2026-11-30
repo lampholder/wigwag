@@ -2680,8 +2680,13 @@ class Component extends DCLogic {
     const isTauri = this.isTauriConnectorRuntime();
     const access = this.state.aiAccess;
     const enabled = !!(access && access.enabled);
-    const activeIdentity = this.state.identities.find(i => i.id === this.state.activeIdentityId) || null;
-    const assistantLabel = activeIdentity ? aiAssistantLabel(activeIdentity) : 'Assistant';
+    // The project's OWNING identity, not whichever one happens to be
+    // active right now -- same resolution the real write path
+    // (aiResolveAssistant) uses, so what this panel shows always matches
+    // who writes actually get attributed to, even if this project
+    // belongs to a different identity than the one currently switched to.
+    const owner = this.state.projectId ? resolveProjectOwner(this.state.projectId, this.state.activeIdentityId) : null;
+    const assistantLabel = owner ? aiAssistantLabel(owner.identity) : 'Assistant';
     const scopeDefs = [
       { id: 'comment', label: 'Comment on issues' },
       { id: 'edit', label: 'Create & edit issues' },
@@ -8701,21 +8706,32 @@ class Component extends DCLogic {
   // affordance (a single job's own "N ready, M failed" if there's only
   // one, else a plain count). The popover always lists every job
   // individually regardless.
-  // Design handoff ai_access.zip: unlike buildHeaderJobChip (which omits
-  // itself entirely when there's nothing to show), this ALWAYS renders a
-  // slot when Tauri is present -- a pulsing pill when access is on, plain
-  // muted "AI access off" text otherwise (per the handoff's own stated
-  // display for that state). It's fully absent (not just hidden) outside
-  // Tauri, since the feature can't exist there at all.
+  // Live-reported (Tom): the handoff's own "AI access off" muted text next
+  // to Project/Send/Receive read as visual clutter in practice -- this
+  // now follows buildHeaderJobChip's own "omit entirely when there's
+  // nothing to show" convention instead, same as every other header
+  // affordance. Still fully absent outside Tauri too, since the feature
+  // can't exist there at all.
   buildAiAccessChip() {
     if (!this.isTauriConnectorRuntime()) return null;
     const access = this.state.aiAccess;
-    const on = !!(access && access.enabled);
+    if (!access || !access.enabled) return null;
     return {
-      on,
-      expiryLabel: on ? this.aiAccessExpiryLabel(access.expiresAtMs) : '',
-      onClick: () => this.setState({ settingsOpen: true, settingsSection: 'aiAccess' })
+      expiryLabel: this.aiAccessExpiryLabel(access.expiresAtMs),
+      onClick: () => this.openProjectPanelSection('aiAccess')
     };
+  }
+  // Live-reported (Tom): AI access is scoped to the CURRENT PROJECT, not
+  // the active identity -- it belongs in the project panel (Notes/Sync/
+  // Media/Danger Zone, all per-project) alongside those, not the identity
+  // settings modal, whose own sidebar literally says "Everything here
+  // applies to this identity only." Mirrors toggleProjectNotes' own
+  // mount sequence (20ms-delayed visible flip so the slide-in transform
+  // actually animates), just landing on a specific section directly
+  // instead of always defaulting to Notes.
+  openProjectPanelSection(sectionId) {
+    this.setState(s => ({ projectNotesOpen: true, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: s.projectNotes, projectPanelSection: sectionId, switcherOpen: false, activeCell: null, activityTab: 'comments' }));
+    setTimeout(() => this.setState({ projectNotesVisible: true }), 20);
   }
   buildHeaderJobChip(s) {
     const entries = Object.keys(s.refreshJobs || {}).map(pid => s.refreshJobs[pid]).filter(Boolean);
@@ -12782,6 +12798,7 @@ class Component extends DCLogic {
       { id: 'sync', label: ROOM_MODE_CAPABILITIES ? 'Export' : 'Sync & Export', configured: !ROOM_MODE_CAPABILITIES && !!(s.githubRepo && s.githubRepo.trim()), dotColor: 'var(--accent-fill)' },
       { id: 'merge-history', label: 'Merge history', configured: mergeHistoryNeedsAttention, dotColor: 'var(--c31)' },
       { id: 'media', label: 'Media', configured: false, dotColor: 'var(--accent-fill)' },
+      { id: 'aiAccess', label: 'AI access', configured: !!(s.aiAccess && s.aiAccess.enabled), dotColor: 'var(--accent-fill)' },
       { id: 'danger', label: 'Danger Zone', configured: false, dotColor: 'var(--accent-fill)' }
     ];
     const activeProjectPanelSectionId = s.projectPanelSection || 'notes';
@@ -12829,6 +12846,8 @@ class Component extends DCLogic {
         onExportAllMedia: () => this.exportAllMediaZip(),
         onImportMediaZipClick: () => this.onImportMediaZipClick(),
         onImportMediaZipChange: e => this.onImportMediaZipChange(e),
+        isAiAccess: activeProjectPanelSectionId === 'aiAccess',
+        aiAccessPanel: activeProjectPanelSectionId === 'aiAccess' ? this.buildAiAccessPanel() : null,
         isDanger: activeProjectPanelSectionId === 'danger',
         mergeHistory: this.buildMergeHistoryViewModel(issuesByIdForMerge),
         projectName: meta ? meta.name : 'Untitled',
@@ -12969,8 +12988,7 @@ class Component extends DCLogic {
       // actually configured."
       { id: 'connectedDataSources', label: 'Context connectors', title: 'Context connectors', blurb: 'Other systems wigwag can reference and pull state from -- GitHub, Jira, Salesforce, or your own custom connector.', configured: (s.connectedSources || []).length > 0 },
       { id: 'remoteDataStores', label: 'Project sync', title: 'Project sync', blurb: 'Where your project data is persisted outside this device -- GitHub today, more stores later.', configured: !!(activeIdentity && activeIdentity.githubToken && activeIdentity.githubToken.trim()) },
-      { id: 'notifications', label: 'Notifications', title: 'Notifications', blurb: 'Get notified when someone @mentions you in a comment.', configured: !!s.mentionNotificationsEnabled },
-      { id: 'aiAccess', label: 'AI access', title: 'AI access', blurb: 'Lets an AI assistant read and act on this project only, through a project-scoped connection. Off by default, and never silent.', configured: !!(s.aiAccess && s.aiAccess.enabled) }
+      { id: 'notifications', label: 'Notifications', title: 'Notifications', blurb: 'Get notified when someone @mentions you in a comment.', configured: !!s.mentionNotificationsEnabled }
     ];
     const activeSettingsSectionId = s.settingsSection || 'identity';
     const currentSettingsSectionDef = settingsSectionDefs.find(d => d.id === activeSettingsSectionId) || settingsSectionDefs[0];
@@ -13859,8 +13877,6 @@ class Component extends DCLogic {
       settingsIsIdentity: activeSettingsSectionId === 'identity',
       settingsIsRemoteDataStores: activeSettingsSectionId === 'remoteDataStores',
       settingsIsConnectedDataSources: activeSettingsSectionId === 'connectedDataSources',
-      settingsIsAiAccess: activeSettingsSectionId === 'aiAccess',
-      aiAccessPanel: this.buildAiAccessPanel(),
       // Tracker: this caption used to be true of every field in every
       // section -- no longer, since the GitHub token (remoteDataStores)
       // got its own explicit Save/Cancel (033296ea). Leaving the old

@@ -9,11 +9,21 @@
 // event.listen/emit; window.__fireAiAccessCall simulates an incoming
 // tool call exactly as the Rust side would deliver one, so this covers
 // the frontend handler/UI logic this file is actually responsible for.
+//
+// Live-reported (Tom): this lives in the PROJECT panel (Notes/Sync/Media/
+// Danger Zone), not the identity settings modal -- access is scoped to
+// the current project, not the active identity, and that modal's own
+// sidebar says "Everything here applies to this identity only," which
+// read as a real contradiction. Also: the header chip now follows
+// buildHeaderJobChip's own "omit entirely, don't show a muted placeholder"
+// convention when access is off, instead of the handoff's original
+// always-visible "AI access off" text -- Tom found that cluttered.
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
 async function enableAiAccess(page) {
-  await h.openSettingsSection(page, 'aiAccess');
+  await h.openProjectPanel(page);
+  await h.selectProjectPanelSection(page, 'aiAccess');
   await page.locator('[data-testid=ai-access-toggle]').click();
   await page.waitForTimeout(200);
   return page.evaluate(() => Object.keys(window.__aiAccessFakeServer.projects)[0]);
@@ -26,10 +36,11 @@ async function fireCall(page, payload) {
 }
 
 test.describe('AI Access', () => {
-  test('outside Tauri, the header slot is absent and the settings section shows an explanatory note instead of controls', async ({ page }) => {
+  test('outside Tauri, the header slot is absent and the project panel section shows an explanatory note instead of controls', async ({ page }) => {
     await h.gotoTracker(page);
     expect(await page.locator('[data-testid=ai-access-chip]').count()).toBe(0);
-    await h.openSettingsSection(page, 'aiAccess');
+    await h.openProjectPanel(page);
+    await h.selectProjectPanelSection(page, 'aiAccess');
     await expect(page.locator('[data-testid=ai-access-no-tauri]')).toBeVisible();
     expect(await page.locator('[data-testid=ai-access-toggle]').count()).toBe(0);
   });
@@ -41,11 +52,15 @@ test.describe('AI Access', () => {
       await page.waitForTimeout(300);
     });
 
-    test('header chip shows "AI access off" by default, and clicking it opens straight into the AI access settings section', async ({ page }) => {
-      await expect(page.locator('[data-testid=ai-access-chip]')).toHaveText('AI access off');
+    test('header chip is absent by default (no "off" placeholder), and appears only once enabled, opening straight into the AI access project-panel section', async ({ page }) => {
+      expect(await page.locator('[data-testid=ai-access-chip]').count()).toBe(0);
+      await enableAiAccess(page);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+      await expect(page.locator('[data-testid=ai-access-chip]')).toBeVisible();
       await page.locator('[data-testid=ai-access-chip]').click();
       await page.waitForTimeout(200);
-      await expect(page.locator('[data-testid=settings-nav-item][data-section-id=aiAccess]')).toBeVisible();
+      await expect(page.locator('[data-testid=project-panel-nav-item][data-section-id=aiAccess]')).toBeVisible();
       await expect(page.locator('[data-testid=ai-access-toggle]')).toBeVisible();
     });
 
@@ -83,23 +98,24 @@ test.describe('AI Access', () => {
       await expect(page.locator('[data-testid=ai-access-copy]')).toHaveText('Copy');
     });
 
-    test('header chip pulses with an expiry label once enabled, and reverts to "off" after disabling', async ({ page }) => {
+    test('header chip pulses with an expiry label once enabled, and disappears entirely (not a muted "off" placeholder) after disabling', async ({ page }) => {
       await enableAiAccess(page);
       await page.keyboard.press('Escape');
       await page.waitForTimeout(200);
       await expect(page.locator('[data-testid=ai-access-chip]')).toContainText('AI access · expires');
 
-      await h.openSettingsSection(page, 'aiAccess');
+      await h.openProjectPanel(page);
+      await h.selectProjectPanelSection(page, 'aiAccess');
       await page.locator('[data-testid=ai-access-toggle]').click(); // toggle back off
       await page.waitForTimeout(200);
       await page.keyboard.press('Escape');
       await page.waitForTimeout(200);
-      await expect(page.locator('[data-testid=ai-access-chip]')).toHaveText('AI access off');
+      expect(await page.locator('[data-testid=ai-access-chip]').count()).toBe(0);
     });
 
     test('Renew updates the expiry label', async ({ page }) => {
       await enableAiAccess(page);
-      const expiryText = page.getByTestId('settings-body').getByText('EXPIRES');
+      const expiryText = page.getByTestId('notes-panel').getByText('EXPIRES');
       await expect(expiryText).toBeVisible();
       await page.locator('[data-testid=ai-access-renew]').click();
       await page.waitForTimeout(200);

@@ -34,6 +34,18 @@ async function shareProjectWith(page, clientName) {
   await page.waitForTimeout(150);
 }
 
+// Also grants 'status' -- needed for edit_field on a select/multiselect
+// field, which shareProjectWith's own default scopes leave off.
+async function shareProjectWithStatusScope(page, clientName) {
+  await h.openProjectPanel(page);
+  await h.selectProjectPanelSection(page, 'aiAccess');
+  await page.waitForTimeout(150);
+  await page.locator('[data-testid=ai-access-client-select]').selectOption({ label: clientName });
+  await page.locator('[data-testid=ai-access-scope-row][data-scope=status]').click();
+  await page.locator('[data-testid=ai-access-share-btn]').click();
+  await page.waitForTimeout(150);
+}
+
 async function fireMcp(page, payload) {
   await page.evaluate((p) => window.__fireMcpRequest(p), payload);
   await page.waitForTimeout(250);
@@ -317,6 +329,89 @@ test.describe('AI Access (wigwag-mcp-spec.md)', () => {
       const issueId = list.result.issues[0].id;
       const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'edit_field', arguments: { project_id: projectId, issue_id: issueId, field: 'Not A Real Field', value: 'x' } });
       expect(result.error.reason).toBe('not_found');
+    });
+
+    // Reported live: edit_field accepted ANY value for a select field,
+    // even one matching no defined option, and stored it -- the read
+    // side then disguised the orphaned value as real by copying it
+    // into both id and label. Fixed on both ends: the write is now
+    // rejected outright, and a genuinely orphaned stored value (from
+    // before this fix, or an option since deleted) reads back honestly
+    // instead of pretending to be valid.
+    test('edit_field rejects an unknown select value with invalid_arguments naming the real options, and writes nothing', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWithStatusScope(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const list = await fireMcp(page, { requestId: 'list', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      const issueId = list.result.issues[0].id;
+      const before = list.result.issues.find(i => i.id === issueId).fields.Priority;
+
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'edit_field', arguments: { project_id: projectId, issue_id: issueId, field: 'Priority', value: 'Vibing Aggressively' } });
+      expect(result.error.reason).toBe('invalid_arguments');
+      expect(result.error.message).toContain('P0');
+      expect(result.error.message).toContain('Vibing Aggressively');
+
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === issueId);
+      expect(h.issueFieldHistory(issue, 'priority').some(e => e.value === 'Vibing Aggressively')).toBe(false);
+      const after = await fireMcp(page, { requestId: 'list2', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      expect(after.result.issues.find(i => i.id === issueId).fields.Priority).toEqual(before);
+    });
+
+    test('edit_field accepts a select value by label (case-insensitively) or by id, both storing the real option id', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWithStatusScope(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const list = await fireMcp(page, { requestId: 'list', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      const issueId = list.result.issues[0].id;
+      const doc = await h.readActiveMilestoneDoc(page);
+      const p1Id = doc.fieldDefs.priority.options.find(o => o.label === 'P1').id;
+
+      const byLabel = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'edit_field', arguments: { project_id: projectId, issue_id: issueId, field: 'Priority', value: 'p1' } });
+      expect(byLabel.error).toBeNull();
+      expect(byLabel.result.fields.Priority).toEqual({ id: p1Id, label: 'P1' });
+
+      const byId = await fireMcp(page, { requestId: 'r2', kind: 'call', clientId, tool: 'edit_field', arguments: { project_id: projectId, issue_id: issueId, field: 'Priority', value: p1Id } });
+      expect(byId.error).toBeNull();
+      expect(byId.result.fields.Priority).toEqual({ id: p1Id, label: 'P1' });
+    });
+
+    test('create_issue with an unknown select value fails with invalid_arguments, and no issue is created', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const beforeCount = await page.locator('[data-testid=row]').count();
+
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'create_issue', arguments: { project_id: projectId, title: 'Should never exist', fields: { Priority: 'Vibing Aggressively' } } });
+      expect(result.error.reason).toBe('invalid_arguments');
+      await expect(page.getByText('Should never exist')).toHaveCount(0);
+      expect(await page.locator('[data-testid=row]').count()).toBe(beforeCount);
+    });
+
+    test('a pre-existing orphaned select value reads back honestly, not disguised as a real option', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+
+      let doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues[0];
+      h.pushFieldEntry(issue, 'priority', 'orphaned_option_from_before_this_fix');
+      await h.writeActiveMilestoneDoc(page, doc);
+      await page.reload({ waitUntil: 'networkidle' });
+      await h.waitForBootSplashGone(page);
+      await page.waitForTimeout(300);
+
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      const found = result.result.issues.find(i => i.id === issue.id);
+      expect(found.fields.Priority).toEqual({ id: 'orphaned_option_from_before_this_fix', label: null, unknown_option: true });
     });
 
     test('create_issue adds a new issue with a title, optional href, and optional extra fields', async ({ page }) => {

@@ -354,18 +354,25 @@ function mcpAuthorize(clients, grants, clientId, projectId, requiredScope, nowMs
 // {id,label}, never a bare option id. Returns null for an unset select
 // value (not an empty-shaped object) and [] for an unset multiselect,
 // matching how every other MCP output field represents "nothing here."
+// A stored value matching no option (orphaned -- the option was
+// deleted/renamed after the value was written, or predates
+// aiResolveWriteValue's own write-side validation) must never be
+// disguised as real by copying it into both id and label. Reported
+// live: that copy made a genuinely invalid MCP-written value LOOK
+// valid to anything reading through MCP, masking the write-side bug
+// this flagged in the first place.
 function mcpSelectRef(value, def) {
   if (!def || def.type !== 'select') return value;
   if (!value) return null;
   const opt = (def.options || []).find(o => o.id === value);
-  return opt ? { id: opt.id, label: opt.label } : { id: value, label: value };
+  return opt ? { id: opt.id, label: opt.label } : { id: value, label: null, unknown_option: true };
 }
 function mcpMultiSelectRefs(value, def) {
   if (!def || def.type !== 'multiselect') return value;
   const arr = Array.isArray(value) ? value : [];
   return arr.map(v => {
     const opt = (def.options || []).find(o => o.id === v);
-    return opt ? { id: opt.id, label: opt.label } : { id: v, label: v };
+    return opt ? { id: opt.id, label: opt.label } : { id: v, label: null, unknown_option: true };
   });
 }
 // Spec section 9.1: a title with a link is {text,href}; without one,
@@ -2911,25 +2918,66 @@ class Component extends DCLogic {
     const { values, fieldIds } = this.aiVisibleValues(fieldDefs, issue);
     return { id: issue.id, fields: values, field_ids: fieldIds };
   }
-  // A select/multiselect write may name an option by its real label OR
-  // its storage id (spec section 9.8) -- resolves to the id form every
-  // other write path in this app expects; an unrecognized label/id is
-  // passed through unchanged rather than silently dropped, so a bad
-  // value surfaces as a normal "no option matches" state instead of a
-  // confusing no-op.
+  // A select/multiselect write may name an option by its real label
+  // (case-insensitive) or its storage id (spec section 9.8) -- resolves
+  // to the id form every other write path in this app expects. Reported
+  // live: a value matching no option used to pass through unchanged
+  // instead of being rejected, permanently writing garbage into the
+  // signed history -- the read side then disguised it as real by
+  // copying the bad value into both id and label (mcpSelectRef/
+  // mcpMultiSelectRefs' own fix, below, addresses that half). Now a
+  // value matching nothing is a hard invalid_arguments, naming the
+  // field and listing its real options, thrown before any write
+  // happens -- callers (aiEditField, aiCreateIssue) must resolve every
+  // select/multiselect value before writing anything else so a bad
+  // value fails the whole call, not just that one field.
   aiResolveWriteValue(value, def) {
-    if (value === null || value === undefined) return value;
+    if (value === null || value === undefined) return null;
+    const options = def.options || [];
     const resolveOne = v => {
-      const byId = (def.options || []).find(o => o.id === v);
+      const byId = options.find(o => o.id === v);
       if (byId) return byId.id;
-      const byLabel = (def.options || []).find(o => o.label === v);
-      return byLabel ? byLabel.id : v;
+      const lower = String(v).toLowerCase();
+      const byLabel = options.find(o => String(o.label).toLowerCase() === lower);
+      return byLabel ? byLabel.id : undefined;
     };
-    return def.type === 'multiselect' && Array.isArray(value) ? value.map(resolveOne) : resolveOne(value);
+    const fail = badValue => {
+      const label = def.label || 'Field';
+      const valid = options.map(o => o.label).join(', ');
+      throw mcpError('invalid_arguments', label + ' must be one of: ' + valid + ' (got "' + badValue + '")');
+    };
+    if (def.type === 'multiselect') {
+      const arr = Array.isArray(value) ? value : [value];
+      return arr.map(v => {
+        const resolved = resolveOne(v);
+        if (resolved === undefined) fail(v);
+        return resolved;
+      });
+    }
+    const resolved = resolveOne(value);
+    if (resolved === undefined) fail(value);
+    return resolved;
   }
   async aiCreateIssue(projectId, live, clientId, title, href, fieldsMap) {
     const trimmed = (title || '').trim();
     if (!trimmed) throw mcpError('invalid_arguments', 'title is required');
+    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+    // Resolve + validate every explicit field value BEFORE creating
+    // anything. aiResolveWriteValue throws invalid_arguments on a
+    // select/multiselect value matching no option -- that has to fail
+    // the whole call with nothing written, not leave a half-created
+    // issue (title already set) behind a thrown error.
+    const resolvedFields = [];
+    const explicitKeys = new Set();
+    if (fieldsMap && typeof fieldsMap === 'object') {
+      for (const key in fieldsMap) {
+        const resolved = this.aiResolveFieldDef(fieldDefs, key);
+        if (!resolved || resolved.colId === 'title') continue;
+        const v = (resolved.def.type === 'select' || resolved.def.type === 'multiselect') ? this.aiResolveWriteValue(fieldsMap[key], resolved.def) : fieldsMap[key];
+        resolvedFields.push({ colId: resolved.colId, value: v });
+        explicitKeys.add(resolved.colId);
+      }
+    }
     const owner = await this.aiResolveAssistant(projectId);
     const via = { kind: 'ai', client_id: clientId, client_name: this.aiClientName(clientId) };
     const id = crypto.randomUUID();
@@ -2948,7 +2996,6 @@ class Component extends DCLogic {
     // uses (spec section 9.7's optional href).
     const titleValue = href ? { title: trimmed, href } : trimmed;
     await this.aiAppendFieldEntry(projectId, live, id, 'title', { value: titleValue }, owner, false, via);
-    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
     // Mirrors createIssueFromText's own defaulting loop (the human
     // "add item" path) -- without this, a configured field default
     // (e.g. Priority defaulting to P2) silently never applied to an
@@ -2956,26 +3003,14 @@ class Component extends DCLogic {
     // buildDefaultValues() (used for the live path's initial render)
     // only builds an empty-shape placeholder -- it has nothing to do
     // with a field's actual configured defaultValue.
-    const explicitKeys = new Set();
-    if (fieldsMap && typeof fieldsMap === 'object') {
-      for (const key in fieldsMap) {
-        const resolved = this.aiResolveFieldDef(fieldDefs, key);
-        if (resolved) explicitKeys.add(resolved.colId);
-      }
-    }
     for (const colId in fieldDefs) {
       if (colId === 'title' || explicitKeys.has(colId)) continue;
       const def = fieldDefs[colId];
       if (!def.defaultValue) continue;
       await this.aiAppendFieldEntry(projectId, live, id, colId, { value: def.defaultValue }, owner, false, via);
     }
-    if (fieldsMap && typeof fieldsMap === 'object') {
-      for (const key in fieldsMap) {
-        const resolved = this.aiResolveFieldDef(fieldDefs, key);
-        if (!resolved || resolved.colId === 'title') continue;
-        const v = (resolved.def.type === 'select' || resolved.def.type === 'multiselect') ? this.aiResolveWriteValue(fieldsMap[key], resolved.def) : fieldsMap[key];
-        await this.aiAppendFieldEntry(projectId, live, id, resolved.colId, { value: v }, owner, false, via);
-      }
+    for (const { colId, value } of resolvedFields) {
+      await this.aiAppendFieldEntry(projectId, live, id, colId, { value }, owner, false, via);
     }
     await this.aiLogAccessEvent(projectId, live, owner, '"' + this.aiClientName(clientId) + '" (via ' + aiAssistantLabel(owner.identity) + ') created a new issue');
     const { fieldDefs: finalDefs, issues } = await this.aiLoadProjectForRead(projectId, live);

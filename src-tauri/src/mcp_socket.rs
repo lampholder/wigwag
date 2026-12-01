@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex};
 use serde::Deserialize;
 use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager};
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::oneshot;
 
@@ -118,14 +120,15 @@ fn same_uid(peer_uid: u32, process_uid: u32) -> bool {
 // Lifecycle (spec section 7)
 // ---------------------------------------------------------------------
 
+#[cfg(unix)]
 fn short_app_id(app: &AppHandle) -> String {
     app.config().identifier.clone()
 }
 
+#[cfg(unix)]
 fn socket_path_for(app: &AppHandle) -> Result<PathBuf, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700));
@@ -138,6 +141,7 @@ fn socket_path_for(app: &AppHandle) -> Result<PathBuf, String> {
 // but only if no live listener answers on it") -- a real connect attempt
 // is the one reliable way to tell "stale" from "another instance is
 // already serving this socket" on a Unix domain socket.
+#[cfg(unix)]
 async fn remove_if_stale(path: &PathBuf) -> std::io::Result<()> {
     if !path.exists() {
         return Ok(());
@@ -151,6 +155,7 @@ async fn remove_if_stale(path: &PathBuf) -> std::io::Result<()> {
     std::fs::remove_file(path)
 }
 
+#[cfg(unix)]
 #[tauri::command]
 pub async fn mcp_set_enabled(
     app: AppHandle,
@@ -167,7 +172,6 @@ pub async fn mcp_set_enabled(
         }
         remove_if_stale(&path).await.map_err(|e| e.to_string())?;
         let listener = UnixListener::bind(&path).map_err(|e| e.to_string())?;
-        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
@@ -187,6 +191,25 @@ pub async fn mcp_set_enabled(
         teardown(&state);
         Ok(())
     }
+}
+
+// wigwag-mcp-spec.md section 15: only a Unix domain socket transport is
+// implemented for v1 -- Windows named-pipe support is explicitly deferred
+// (tracker bd56399f). AI access is a harmless no-op on this platform
+// rather than a hard failure: Settings/Share-with-AI still work (clients
+// and grants are just webview-local data either way), but nothing ever
+// actually listens, so a real AI client gets the sidecar's own clear
+// "Wigwag's AI access isn't supported on this platform yet" message the
+// moment it tries to call a tool, instead of this command erroring out
+// of a UI flow that doesn't otherwise need to know why.
+#[cfg(not(unix))]
+#[tauri::command]
+pub async fn mcp_set_enabled(
+    _app: AppHandle,
+    _state: tauri::State<'_, McpSocketState>,
+    _enabled: bool,
+) -> Result<(), String> {
+    Ok(())
 }
 
 // Spec section 7 "On teardown": fail pending requests with
@@ -289,6 +312,7 @@ pub fn mcp_respond(
 // Accept loop + per-connection handling
 // ---------------------------------------------------------------------
 
+#[cfg(unix)]
 async fn accept_loop(
     listener: UnixListener,
     app: AppHandle,
@@ -331,6 +355,7 @@ fn current_uid() -> u32 {
     0
 }
 
+#[cfg(unix)]
 async fn handle_connection(
     stream: UnixStream,
     app: AppHandle,
@@ -399,6 +424,7 @@ async fn handle_connection(
     }
 }
 
+#[cfg(unix)]
 async fn write_line(write_half: &mut (impl AsyncWriteExt + Unpin), line: &str) -> std::io::Result<()> {
     write_half.write_all(line.as_bytes()).await?;
     write_half.write_all(b"\n").await?;
@@ -409,6 +435,7 @@ async fn write_line(write_half: &mut (impl AsyncWriteExt + Unpin), line: &str) -
 // and awaits the correlated reply -- identical in shape to
 // ai_access.rs's own dispatch_to_webview this session, generalized to
 // carry client_id/kind instead of a project-scoped token+scopes.
+#[cfg(unix)]
 async fn relay(
     app: &AppHandle,
     enabled: &Arc<AtomicBool>,
@@ -543,6 +570,7 @@ mod tests {
     // accepted connection's peer_cred() reports a real uid, and that uid
     // matches the current process's own -- in this test client and
     // "server" are the same process, so it trivially must.
+    #[cfg(unix)]
     #[tokio::test]
     async fn a_real_unix_socket_connection_reports_the_connecting_process_own_uid() {
         let dir = std::env::temp_dir().join(format!("wigwag-mcp-test-{}", uuid_v4_like()));
@@ -564,6 +592,7 @@ mod tests {
     // The stale-socket-cleanup rule (spec section 7: remove it only if
     // nothing answers) exercised against a real bound listener and a
     // real leftover file, not just read for plausibility.
+    #[cfg(unix)]
     #[tokio::test]
     async fn remove_if_stale_leaves_a_socket_alone_while_something_is_listening_on_it() {
         let dir = std::env::temp_dir().join(format!("wigwag-mcp-test-{}", uuid_v4_like()));
@@ -577,6 +606,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(unix)]
     #[tokio::test]
     async fn remove_if_stale_cleans_up_a_genuinely_abandoned_socket_file() {
         let dir = std::env::temp_dir().join(format!("wigwag-mcp-test-{}", uuid_v4_like()));

@@ -15,24 +15,34 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler, ServiceExt};
+#[cfg(unix)]
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+#[cfg(unix)]
 use tokio::net::UnixStream;
 
-use wigwag_mcp_proto::{resolve_socket_path, tool_list, ErrorReason, PROTO_VERSION};
+#[cfg(unix)]
+use wigwag_mcp_proto::{resolve_socket_path, ErrorReason, PROTO_VERSION};
+use wigwag_mcp_proto::tool_list;
 
+#[cfg(unix)]
 const SIDECAR_VERSION: &str = env!("CARGO_PKG_VERSION");
 // Set by build.rs from ../tauri.conf.json's own "identifier" field --
 // single source of truth with the main app's real bundle id, so this
 // never silently drifts out of sync with it.
+#[cfg(unix)]
 const BUNDLE_ID: &str = env!("WIGWAG_BUNDLE_ID");
+#[cfg(unix)]
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 // A little past the app backend's own 30s relay timeout (spec section
 // 8.2), so a real app_unresponsive from the app always wins the race
 // against this client-side timeout firing first.
+#[cfg(unix)]
 const CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(35);
 
+#[cfg(unix)]
 const WIGWAG_NOT_OPEN_MESSAGE: &str = "Wigwag isn't open. Ask the user to open Wigwag, then try again.";
 
+#[cfg(unix)]
 fn socket_path() -> std::path::PathBuf {
     let data_dir = dirs::data_dir().expect("no data directory resolvable on this platform").join(BUNDLE_ID);
     resolve_socket_path(&data_dir, &std::env::temp_dir(), BUNDLE_ID)
@@ -81,6 +91,7 @@ impl ServerHandler for WigwagSidecar {
 /// line -- correct here because this connection only ever has one
 /// request in flight at a time (hello, then call, then the connection is
 /// dropped); no id-keyed demultiplexing needed for that shape.
+#[cfg(unix)]
 async fn send_and_read(
     write_half: &mut (impl tokio::io::AsyncWrite + Unpin),
     lines: &mut tokio::io::Lines<impl tokio::io::AsyncBufRead + Unpin>,
@@ -134,6 +145,7 @@ async fn send_and_read(
 /// error condition to log loudly) -- both this and every other failure
 /// mode surface as the same clear, actionable CallToolResult text, never
 /// a bare protocol error the model can't read.
+#[cfg(unix)]
 async fn forward_call(client_id: &str, tool: &str, arguments: serde_json::Value) -> CallToolResult {
     let path = socket_path();
     let stream = match tokio::time::timeout(CONNECT_TIMEOUT, UnixStream::connect(&path)).await {
@@ -159,6 +171,20 @@ async fn forward_call(client_id: &str, tool: &str, arguments: serde_json::Value)
         )]),
         Err((reason, message)) => CallToolResult::error(vec![ContentBlock::text(reason.message(&message))]),
     }
+}
+
+// wigwag-mcp-spec.md section 15: only a Unix domain socket transport is
+// implemented for v1 -- Windows named-pipe support is explicitly deferred
+// (tracker bd56399f). This still has to compile and run cleanly on
+// Windows (so `initialize`/`tools/list` work and the client sees the
+// tools), it just can't actually reach the app yet: every tools/call
+// fails with a clear, actionable message instead of attempting a
+// connection that could never succeed on this platform.
+#[cfg(not(unix))]
+async fn forward_call(_client_id: &str, _tool: &str, _arguments: serde_json::Value) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(
+        "Wigwag's AI access isn't supported on this platform yet.".to_string(),
+    )])
 }
 
 #[tokio::main]

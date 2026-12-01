@@ -96,6 +96,70 @@ test.describe('Global search: matching and results', () => {
     expect(html).toContain('--c4'); // the highlight fill token, same as the table filter's own match highlighting
   });
 
+  // Reported live: global search surfaced deleted issues -- not super
+  // helpful, since they're already filtered out of every other human-
+  // facing view (same tombstone model as issue-deletion.spec.js). Covers
+  // both the active project (s.issues, filtered directly) and another
+  // project (_projectSummaries[...].issues, which other features --
+  // cross-project link labels -- deliberately still want to find a
+  // deleted issue in, so that path carries its own `deleted` flag rather
+  // than being filtered at the summary's own build step).
+  test('a deleted issue in the active project no longer shows up in global search', async ({ page }) => {
+    await openGlobalSearch(page);
+    await page.locator('[data-testid=global-search-input]').fill('sidebar');
+    await page.waitForTimeout(250);
+    await expect(page.locator('[data-testid=global-search-result]')).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(150);
+
+    await h.clickTitleToPeek(page, 1);
+    await page.waitForTimeout(150);
+    await page.locator('[data-testid=slideover-delete-btn]').click();
+    await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
+    await page.waitForTimeout(200);
+
+    await openGlobalSearch(page);
+    await page.locator('[data-testid=global-search-input]').fill('sidebar');
+    await page.waitForTimeout(250);
+    await expect(page.locator('[data-testid=global-search-result]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=global-search-results]')).toContainText('Nothing matches');
+  });
+
+  // Same bug, the OTHER code path: a non-active project's issues come
+  // from _projectSummaries (built by buildProjectSummaryFromDoc), not
+  // s.issues directly -- a separate fix was needed there since that
+  // summary's own OTHER consumers (cross-project link labels) still
+  // want a deleted issue findable, so it carries a `deleted` flag
+  // instead of being filtered out of the summary itself.
+  test('a deleted issue in a DIFFERENT (non-active) project also no longer shows up in global search', async ({ page }) => {
+    await h.openTrackerSwitcher(page);
+    await h.createNamedBlankProject(page, 'Quonsetville Project');
+    await page.waitForTimeout(300);
+
+    let doc = await h.readActiveMilestoneDoc(page);
+    const liveIssue = { id: 'quonsetville-live', fieldRefs: {}, fieldLoading: {}, fields: {} };
+    h.pushFieldEntry(liveIssue, 'title', 'Quonsetville live issue');
+    const deadIssue = { id: 'quonsetville-dead', fieldRefs: {}, fieldLoading: {}, fields: {} };
+    h.pushFieldEntry(deadIssue, 'title', 'Quonsetville dead issue');
+    h.pushFieldEntry(deadIssue, '__deleted__', true);
+    doc.issues.push(liveIssue, deadIssue);
+    await h.writeActiveMilestoneDoc(page, doc);
+
+    await h.openTrackerSwitcher(page);
+    await h.milestoneRow(page, 'Delivery tracker').click();
+    await page.waitForTimeout(300);
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(400);
+
+    await openGlobalSearch(page);
+    await page.locator('[data-testid=global-search-input]').fill('quonsetville live');
+    await page.waitForTimeout(250);
+    await expect(page.locator('[data-testid=global-search-result]')).toHaveCount(1);
+    await page.locator('[data-testid=global-search-input]').fill('quonsetville dead');
+    await page.waitForTimeout(250);
+    await expect(page.locator('[data-testid=global-search-result]')).toHaveCount(0);
+  });
+
   test('an id-prefix query (>=2 hex/dash chars, optional leading #) matches by prefix, not substring', async ({ page }) => {
     // The demo fixture's own issue ids ("i1", "i2"...) aren't hex-shaped,
     // so they can never exercise the id-match branch -- seed one with a

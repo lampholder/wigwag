@@ -222,7 +222,12 @@ function buildProjectSummaryFromDoc(doc) {
         const opt = statusDef.type === 'select' ? (statusDef.options || []).find(o => o.id === raw) : null;
         status = { label: opt ? opt.label : String(raw), colorName: opt ? (opt.color || 'gray') : 'gray' };
       }
-      return { id: iss.id, title: String(title), refTexts, status };
+      // deleted rides along (not used by this summary's own existing
+      // consumers, which deliberately still resolve a cross-project link
+      // to a deleted issue's title rather than "(issue not found)") --
+      // added specifically so buildGlobalSearchIndex() can exclude
+      // deleted issues from universal search without changing that.
+      return { id: iss.id, title: String(title), refTexts, status, deleted: issueIsDeleted(iss) };
     })
   };
 }
@@ -11215,7 +11220,10 @@ class Component extends DCLogic {
     const s = this.state;
     return s.projects.map(p => {
       if (p.id === s.projectId) {
-        return { project: p, issues: s.issues.map(iss => {
+        // Reported live: global search surfaced deleted issues -- not
+        // filtered here (deliberately unlike summary.issues below, whose
+        // OWN other consumers still want a deleted issue findable).
+        return { project: p, issues: s.issues.filter(iss => !issueIsDeleted(iss)).map(iss => {
           let title = '';
           try { title = deriveIssueValues(iss, s.fieldDefs).title || ''; } catch (e) { title = (iss.values && iss.values.title) || ''; }
           const refTexts = Object.values(iss.fieldRefs || {}).flatMap(r => Array.isArray(r) ? r : [r]).map(fieldRefSearchText).filter(Boolean).map(t => t.toLowerCase());
@@ -11223,7 +11231,7 @@ class Component extends DCLogic {
         }) };
       }
       const summary = this._projectSummaries[p.id];
-      return { project: p, issues: summary ? summary.issues : [] };
+      return { project: p, issues: summary ? summary.issues.filter(iss => !iss.deleted) : [] };
     });
   }
   globalSearchMatches(q) {

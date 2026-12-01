@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -288,6 +288,137 @@ function aiAssistantLabel(identity) {
   const name = (identity.name || '').trim();
   if (name) return name + "'s Assistant";
   return (identity.label || 'Personal') + "'s Assistant";
+}
+
+// ---------------------------------------------------------------------
+// wigwag-mcp-spec.md: AI Clients + Grants. Plain module-level functions
+// (not class methods -- none of this needs `this`), matching
+// aiAssistantLabel's own convention immediately above, so the core
+// authorization logic stays a pure, directly-testable function the same
+// way the rest of this codebase keeps its own pure logic out of stateful
+// methods wherever it reasonably can.
+// ---------------------------------------------------------------------
+
+// Spec section 10 "Grant durations."
+const AI_GRANT_DEFAULT_MS = 4 * 60 * 60 * 1000;
+const AI_GRANT_MAX_MS = 7 * 24 * 60 * 60 * 1000;
+
+// Spec section 5's scope table, in display order.
+const AI_SCOPE_DEFS = [
+  { id: 'comment', label: 'Comment on issues' },
+  { id: 'edit', label: 'Create & edit issues' },
+  { id: 'status', label: 'Change status & labels' }
+];
+
+// Spec section 9: which scope (beyond the always-included `read`) each
+// tool needs. edit_field isn't listed here -- its required scope depends
+// on the TARGET FIELD's type (select/multiselect needs `status`, every
+// other type needs `edit`, spec section 9.8), which only the caller (who
+// already has the field def in hand) can resolve; this covers every
+// other tool, where the answer is fixed.
+const AI_TOOL_SCOPES = { add_comment: 'comment', create_issue: 'edit' };
+
+function mcpGenClientId() {
+  return 'cl_' + (crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random()));
+}
+
+function mcpActiveGrant(grants, clientId, projectId) {
+  return (grants || []).find(g => g.clientId === clientId && g.projectId === projectId) || null;
+}
+
+function mcpGrantIsLive(grant, nowMs) {
+  return !!grant && !grant.revokedAt && grant.expiresAt > nowMs;
+}
+
+// The full ordered check from spec section 10, as one pure function:
+// client_revoked -> not_in_scope -> grant_expired -> scope_insufficient.
+// `requiredScope` is null for a read-only tool (section 5: read is
+// implicit in any grant) or already resolved by the caller for
+// edit_field's own field-type-dependent split.
+function mcpAuthorize(clients, grants, clientId, projectId, requiredScope, nowMs) {
+  const client = (clients || []).find(c => c.id === clientId);
+  if (!client || client.revoked) return { ok: false, reason: 'client_revoked' };
+  const grant = mcpActiveGrant(grants, clientId, projectId);
+  if (!grant) return { ok: false, reason: 'not_in_scope' };
+  if (grant.revokedAt || grant.expiresAt <= nowMs) return { ok: false, reason: 'grant_expired' };
+  if (requiredScope && !grant.scopes[requiredScope]) return { ok: false, reason: 'scope_insufficient' };
+  return { ok: true, scopes: grant.scopes };
+}
+
+// Spec section 9.1 output conventions -- select/multiselect values are
+// {id,label}, never a bare option id. Returns null for an unset select
+// value (not an empty-shaped object) and [] for an unset multiselect,
+// matching how every other MCP output field represents "nothing here."
+function mcpSelectRef(value, def) {
+  if (!def || def.type !== 'select') return value;
+  if (!value) return null;
+  const opt = (def.options || []).find(o => o.id === value);
+  return opt ? { id: opt.id, label: opt.label } : { id: value, label: value };
+}
+function mcpMultiSelectRefs(value, def) {
+  if (!def || def.type !== 'multiselect') return value;
+  const arr = Array.isArray(value) ? value : [];
+  return arr.map(v => {
+    const opt = (def.options || []).find(o => o.id === v);
+    return opt ? { id: opt.id, label: opt.label } : { id: v, label: v };
+  });
+}
+// Spec section 9.1: a title with a link is {text,href}; without one,
+// {text,href:null} -- never just a bare string, so a model can't lose
+// the Jira/GitHub link silently the way the old design's plain-string
+// titles did (spec section 2's own "Jira links on titles are dropped").
+// `rawValue` (issue.values[colId]) is already the plain, unwrapped
+// display string by the time it gets here (deriveIssueValues' own job,
+// see its comment) -- the real href, if any, lives separately in
+// issue.fieldRefs[colId], passed in as `ref`.
+function mcpTitleRef(rawValue, ref) {
+  return { text: rawValue || '', href: (ref && ref.href) || null };
+}
+function mcpIsoTimestamp(ms) {
+  if (!ms && ms !== 0) return null;
+  try { return new Date(ms).toISOString(); } catch (e) { return null; }
+}
+// A thrown Error carrying a stable `reason` string (spec section 8.2's
+// table) alongside `message` -- which, for every reason whose sentence
+// template substitutes something in (not_in_scope/grant_expired/
+// scope_insufficient/not_found/invalid_arguments), is the raw DETAIL
+// (a project name, a scope id, a short noun phrase), not a pre-built
+// sentence: the sidecar is the one place that actually renders the final
+// human sentence (wigwag_mcp_proto::ErrorReason::message(detail)), so
+// every layer in between passes the detail through unformatted rather
+// than each reimplementing (and risking drifting from) the same English.
+function mcpError(reason, message) {
+  return Object.assign(new Error(message || reason), { reason });
+}
+// Spec section 9.4: a single value or array of allowed values, matched
+// against an option's label OR id for select/multiselect (a multiselect
+// field matches if ANY of its selected options matches), by exact value
+// otherwise. An unknown field name in `filters` is ignored rather than
+// erroring -- lenient on purpose, since filters is explicitly optional
+// and a model guessing at a field name shouldn't hard-fail the whole call.
+function mcpValueMatchesFilterTerm(rawValue, term, def) {
+  if (def && def.type === 'select') {
+    const opt = (def.options || []).find(o => o.id === rawValue);
+    return rawValue === term || (opt && opt.label === term);
+  }
+  if (def && def.type === 'multiselect') {
+    const arr = Array.isArray(rawValue) ? rawValue : [];
+    return arr.some(v => {
+      const opt = (def.options || []).find(o => o.id === v);
+      return v === term || (opt && opt.label === term);
+    });
+  }
+  return rawValue === term;
+}
+function mcpIssueMatchesFilters(issue, fieldDefs, filters, resolveFieldDef) {
+  for (const key in (filters || {})) {
+    const resolved = resolveFieldDef(fieldDefs, key);
+    if (!resolved) continue;
+    const wanted = Array.isArray(filters[key]) ? filters[key] : [filters[key]];
+    const raw = issue.values[resolved.colId];
+    if (!wanted.some(term => mcpValueMatchesFilterTerm(raw, term, resolved.def))) return false;
+  }
+  return true;
 }
 // Scans every signed entry's sortKey this doc already holds (issue field
 // history across every field, including comments, + project history) to
@@ -676,6 +807,7 @@ class Component extends DCLogic {
     this.bootstrapFirstProjectIfNeeded();
     this.ensureDefaultIdentityIfNeeded();
     this.loadIdentities();
+    this.loadAiClients();
     this.loadProjectIndex();
     this.reconcileActiveIdentityWithProject();
     this.state.commentReads = this.commentReadsFor(this.state.activeIdentityId);
@@ -1007,6 +1139,25 @@ class Component extends DCLogic {
       if (saved.activeIdentityId) this.state.activeIdentityId = saved.activeIdentityId;
       if (saved.lastActiveProjectByIdentity) this.state.lastActiveProjectByIdentity = saved.lastActiveProjectByIdentity;
     } catch (e) { console.warn('[tracker] failed to load identities:', e); }
+  }
+  // wigwag-mcp-spec.md: AI Clients + Grants, device-local app
+  // configuration like identities -- same direct this.state mutation at
+  // constructor time (pre-mount), never via setState, same "never part
+  // of the portable project doc" exclusion persist()/buildSourceText()
+  // already give IDENTITIES_KEY.
+  loadAiClients() {
+    try {
+      const raw = localStorage.getItem(AI_CLIENTS_KEY);
+      if (!raw) return;
+      const saved = JSON.parse(raw);
+      if (!saved || typeof saved !== 'object') return;
+      if (Array.isArray(saved.clients)) this.state.aiClients = saved.clients;
+      if (Array.isArray(saved.grants)) this.state.aiGrants = saved.grants;
+    } catch (e) { console.warn('[tracker] failed to load AI clients:', e); }
+  }
+  persistAiClients() {
+    try { localStorage.setItem(AI_CLIENTS_KEY, JSON.stringify({ clients: this.state.aiClients, grants: this.state.aiGrants })); }
+    catch (e) { console.warn('[tracker] failed to save AI clients:', e); }
   }
   commentReadsFor(id) {
     try {
@@ -2442,24 +2593,27 @@ class Component extends DCLogic {
     const el = document.querySelector('[data-testid="table-scroll-wrap"]');
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }
-  // ===== AI Access (design handoff ai_access.zip) =====
-  // One IPC listener, registered once at mount if real Tauri capability
-  // is present (the local MCP server and ai_access_* commands only exist
-  // there -- a plain browser or the Matrix widget bridge never receives
-  // this event at all). Every call is answered via ai_access_tool_result,
-  // keyed by the request_id the call carried, on both success and
-  // failure -- the Rust side's oneshot is waiting either way, and a
-  // thrown Error there is exactly how a tool call is meant to fail (an
-  // MCP tool-level error, not a protocol one -- see ai_access.rs's own
-  // CallToolResult::error comment).
-  initAiAccessBridge() {
+  // ===== AI Access (wigwag-mcp-spec.md) =====
+  // Replaces the old per-project HTTP server's ai-access:call listener --
+  // same "emit a Tauri event, await a correlated command reply" bridge,
+  // now carrying {kind:'hello'|'call', clientId, tool?, arguments?} from
+  // the Unix socket instead of a project-scoped token+scopes (spec
+  // section 6.1.1: "hello is also relayed, because the client registry
+  // lives in the webview"). A thrown mcpError (reason+message) maps
+  // straight onto mcp_respond's {reason,message} shape; anything else
+  // thrown (a real bug, not an expected auth/validation outcome) falls
+  // back to app_unresponsive rather than leaking a raw JS error reason
+  // the app/sidecar protocol doesn't know about.
+  mcpInitBridge() {
     if (!this.isTauriConnectorRuntime()) return;
-    window.__TAURI__.event.listen('ai-access:call', (event) => {
+    window.__TAURI__.event.listen('mcp:request', (event) => {
       const payload = event.payload || {};
-      this.handleAiAccessCall(payload).then(result => {
-        window.__TAURI__.core.invoke('ai_access_tool_result', { requestId: payload.requestId, result, error: null });
+      this.mcpHandleRequest(payload).then(result => {
+        window.__TAURI__.core.invoke('mcp_respond', { requestId: payload.requestId, result, error: null });
       }).catch(err => {
-        window.__TAURI__.core.invoke('ai_access_tool_result', { requestId: payload.requestId, result: null, error: (err && err.message) || String(err) });
+        const reason = (err && err.reason) || 'app_unresponsive';
+        const message = (err && err.message) || String(err);
+        window.__TAURI__.core.invoke('mcp_respond', { requestId: payload.requestId, result: null, error: { reason, message } });
       });
     });
   }
@@ -2471,33 +2625,90 @@ class Component extends DCLogic {
   // to instead. Only actually invokes when the project id genuinely
   // changed since the last call -- componentDidUpdate runs on every
   // state change, this shouldn't make a round trip on each one.
-  noteAiAccessActiveProject() {
+  mcpNoteActiveProject() {
     if (!this.isTauriConnectorRuntime()) return;
-    if (this._lastNotedAiAccessProjectId === this.state.projectId) return;
-    this._lastNotedAiAccessProjectId = this.state.projectId;
-    window.__TAURI__.core.invoke('ai_access_note_active_project', {
+    if (this._lastNotedMcpProjectId === this.state.projectId) return;
+    this._lastNotedMcpProjectId = this.state.projectId;
+    window.__TAURI__.core.invoke('mcp_note_active_project', {
       windowLabel: window.__TAURI__.window.getCurrentWindow().label,
       projectId: this.state.projectId || null
     }).catch(() => {});
-    this.refreshAiAccessState();
   }
-  async handleAiAccessCall({ projectId, scopes, tool, args }) {
+  // Spec section 7's own turn-on/off rule: the socket binds once at
+  // least one non-revoked AI Client exists, and unbinds once the last
+  // one is revoked -- checked on every render, but only actually
+  // invokes Rust when the answer genuinely changed.
+  mcpSyncEnabled() {
+    if (!this.isTauriConnectorRuntime()) return;
+    const shouldBeEnabled = this.state.aiClients.some(c => !c.revoked);
+    if (shouldBeEnabled === this._lastMcpEnabledSync) return;
+    this._lastMcpEnabledSync = shouldBeEnabled;
+    window.__TAURI__.core.invoke('mcp_set_enabled', { enabled: shouldBeEnabled }).then(() => {
+      this.setState({ mcpEnabled: shouldBeEnabled });
+    }).catch(() => {});
+  }
+  async mcpHandleRequest({ kind, clientId, tool, arguments: args }) {
+    if (kind === 'hello') return this.mcpHandleHello(clientId);
+    return this.mcpHandleCall(clientId, tool, args || {});
+  }
+  mcpHandleHello(clientId) {
+    const client = this.state.aiClients.find(c => c.id === clientId);
+    if (!client || client.revoked) throw mcpError('client_revoked', '');
+    return { client_name: client.name };
+  }
+  // tool dispatch + authorization (spec section 10's ordered checks, via
+  // mcpAuthorize). list_projects is the one tool scoped to the CLIENT
+  // rather than a specific project (section 10 step 2); edit_field's
+  // required scope depends on the target field's own type (section 9.8),
+  // resolved here before authorizing since mcpAuthorize takes one fixed
+  // scope per call.
+  async mcpHandleCall(clientId, tool, args) {
+    if (tool === 'list_projects') return this.aiListProjects(clientId);
+
+    const projectId = args.project_id;
+    if (!projectId) throw mcpError('invalid_arguments', 'project_id is required');
     const live = projectId === this.state.projectId;
-    args = args || {};
-    switch (tool) {
-      case 'list_issues': return this.aiListIssues(projectId, live);
-      case 'get_issue': return this.aiGetIssue(projectId, live, args.issueId);
-      case 'add_comment':
-        if (!scopes.comment) throw new Error("AI access scope 'Comment on issues' is not enabled for this project");
-        return this.aiAddComment(projectId, live, args.issueId, args.text);
-      case 'create_issue':
-        if (!scopes.edit) throw new Error("AI access scope 'Create & edit issues' is not enabled for this project");
-        return this.aiCreateIssue(projectId, live, args.title);
-      case 'edit_field':
-        return this.aiEditField(projectId, live, args.issueId, args.fieldId, args.value, scopes);
-      default:
-        throw new Error('Unknown tool: ' + tool);
+
+    let requiredScope = AI_TOOL_SCOPES[tool] || null;
+    let editFieldDef = null;
+    if (tool === 'edit_field') {
+      const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+      editFieldDef = this.aiResolveFieldDef(fieldDefs, args.field);
+      if (!editFieldDef) throw mcpError('not_found', 'field "' + args.field + '"');
+      requiredScope = (editFieldDef.def.type === 'select' || editFieldDef.def.type === 'multiselect') ? 'status' : 'edit';
     }
+
+    const auth = mcpAuthorize(this.state.aiClients, this.state.aiGrants, clientId, projectId, requiredScope, Date.now());
+    if (!auth.ok) {
+      const detail = auth.reason === 'scope_insufficient' ? requiredScope : this.aiProjectNameFor(projectId);
+      throw mcpError(auth.reason, detail);
+    }
+
+    switch (tool) {
+      case 'get_fields': return this.aiGetFields(projectId, live);
+      case 'list_issues': return this.aiListIssues(projectId, live, args.filters, !!args.include_comments);
+      case 'get_issue': return this.aiGetIssue(projectId, live, args.issue_id);
+      case 'add_comment': return this.aiAddComment(projectId, live, clientId, args.issue_id, args.text);
+      case 'create_issue': return this.aiCreateIssue(projectId, live, clientId, args.title, args.href, args.fields);
+      case 'edit_field': return this.aiEditField(projectId, live, clientId, args.issue_id, editFieldDef, args.value);
+      default: throw mcpError('invalid_arguments', 'Unknown tool: ' + tool);
+    }
+  }
+  aiProjectNameFor(projectId) {
+    const p = (this.state.projects || []).find(p => p.id === projectId);
+    return (p && p.name) || projectId;
+  }
+  // Resolves a field by its real label OR its storage id (spec: every
+  // write/filter input that names a field accepts either) -- label match
+  // first since that's what a model actually reads off list_issues'
+  // field_ids-keyed-by-label output; falls back to a direct id lookup.
+  aiResolveFieldDef(fieldDefs, labelOrId) {
+    if (!labelOrId) return null;
+    for (const colId in fieldDefs) {
+      if (fieldDefs[colId].label === labelOrId) return { colId, def: fieldDefs[colId] };
+    }
+    if (fieldDefs[labelOrId]) return { colId: labelOrId, def: fieldDefs[labelOrId] };
+    return null;
   }
   // Loads either this.state (live) or a fresh doc fetch + hydrate
   // (headless) into one uniform {fieldDefs, issues} shape every read-only
@@ -2506,34 +2717,84 @@ class Component extends DCLogic {
   async aiLoadProjectForRead(projectId, live) {
     if (live) return { fieldDefs: this.state.fieldDefs, issues: this.state.issues };
     const doc = await docStore.getDoc(projectId);
-    if (!doc) throw new Error('Project not found');
+    if (!doc) throw mcpError('not_found', 'project');
     const { fieldDefs } = hydrateProject(doc.fieldDefs, doc.projectHistory || [], doc.projectNotes || '');
     const issues = (doc.issues || []).map(iss => hydrateIssue(iss, fieldDefs));
     return { fieldDefs, issues };
   }
+  // Spec section 9.1's output conventions, applied uniformly regardless
+  // of field type -- this (not a per-type ad hoc guess at render time)
+  // is what actually fixes the "[object Object]" assignee bug class for
+  // MCP output specifically: a text-type field's raw value is always
+  // explicitly coerced to a string or null here, never passed through an
+  // object untouched.
   aiVisibleValues(fieldDefs, issue) {
-    const out = {};
+    const values = {};
+    const fieldIds = {};
     for (const colId in fieldDefs) {
-      if (fieldDefs[colId].type === 'commentStream') continue;
-      out[fieldDefs[colId].label || colId] = issue.values[colId];
+      const def = fieldDefs[colId];
+      if (def.type === 'commentStream') continue;
+      const label = def.label || colId;
+      fieldIds[label] = colId;
+      const raw = issue.values[colId];
+      if (def.type === 'select') values[label] = mcpSelectRef(raw, def);
+      else if (def.type === 'multiselect') values[label] = mcpMultiSelectRefs(raw, def);
+      else if (def.type === 'timestamp') values[label] = mcpIsoTimestamp(raw);
+      else if (colId === 'title' || def.type === 'issue') values[label] = mcpTitleRef(raw, issue.fieldRefs && issue.fieldRefs[colId]);
+      else values[label] = (raw === undefined || raw === null) ? null : String(raw);
     }
-    return out;
+    return { values, fieldIds };
   }
-  async aiListIssues(projectId, live) {
-    const { fieldDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
-    return { issues: issues.filter(iss => !issueIsDeleted(iss)).map(iss => ({ id: iss.id, values: this.aiVisibleValues(fieldDefs, iss) })) };
-  }
-  async aiGetIssue(projectId, live, issueId) {
-    if (!issueId) throw new Error('issue_id is required');
-    const { fieldDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
-    const issue = issues.find(i => i.id === issueId);
-    if (!issue || issueIsDeleted(issue)) throw new Error('Issue not found');
+  aiCommentsFor(issue) {
     const commentsField = issue.fields.comments;
-    const comments = latestCommentsById((commentsField && commentsField.history) || [])
+    return latestCommentsById((commentsField && commentsField.history) || [])
       .filter(c => !c.redacted)
       .sort((a, b) => a.sortKey > b.sortKey ? 1 : -1)
-      .map(c => ({ actor: c.actor, text: c.text }));
-    return { id: issue.id, values: this.aiVisibleValues(fieldDefs, issue), comments };
+      .map(c => ({ actor: c.actor, text: c.text, timestamp: mcpIsoTimestamp(c.sortKey) }));
+  }
+  async aiListProjects(clientId) {
+    const nowMs = Date.now();
+    const projects = (this.state.projects || [])
+      .map(p => {
+        const grant = mcpActiveGrant(this.state.aiGrants, clientId, p.id);
+        if (!mcpGrantIsLive(grant, nowMs)) return null;
+        const scopes = ['read'].concat(AI_SCOPE_DEFS.filter(d => grant.scopes[d.id]).map(d => d.id));
+        return { id: p.id, name: p.name, scopes, expires_at: mcpIsoTimestamp(grant.expiresAt) };
+      })
+      .filter(Boolean);
+    return { projects };
+  }
+  async aiGetFields(projectId, live) {
+    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+    const fields = [];
+    for (const colId in fieldDefs) {
+      const def = fieldDefs[colId];
+      if (def.type === 'commentStream') continue;
+      const field = { id: colId, label: def.label || colId, type: def.type };
+      if (def.type === 'select' || def.type === 'multiselect') field.options = (def.options || []).map(o => ({ id: o.id, label: o.label }));
+      fields.push(field);
+    }
+    return { fields };
+  }
+  async aiListIssues(projectId, live, filters, includeComments) {
+    const { fieldDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
+    const visible = issues.filter(iss => !issueIsDeleted(iss) && mcpIssueMatchesFilters(iss, fieldDefs, filters, this.aiResolveFieldDef.bind(this)));
+    return {
+      issues: visible.map(iss => {
+        const { values, fieldIds } = this.aiVisibleValues(fieldDefs, iss);
+        const out = { id: iss.id, fields: values, field_ids: fieldIds };
+        if (includeComments) out.comments = this.aiCommentsFor(iss);
+        return out;
+      })
+    };
+  }
+  async aiGetIssue(projectId, live, issueId) {
+    if (!issueId) throw mcpError('invalid_arguments', 'issue_id is required');
+    const { fieldDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
+    const issue = issues.find(i => i.id === issueId);
+    if (!issue || issueIsDeleted(issue)) throw mcpError('not_found', 'issue "' + issueId + '"');
+    const { values, fieldIds } = this.aiVisibleValues(fieldDefs, issue);
+    return { id: issue.id, fields: values, field_ids: fieldIds, comments: this.aiCommentsFor(issue) };
   }
   // The one write path every AI-access mutation funnels through --
   // resolves the identity that OWNS the project (not this.state's active
@@ -2560,14 +2821,25 @@ class Component extends DCLogic {
     const sig = owner.identity.signingPrivateKeyJwk ? await aiSignPayload(owner.identity.signingPrivateKeyJwk, payloadStr) : null;
     return { ...entryBase, sig, pubKey: sig ? (owner.identity.signingPublicKeyJwk || null) : null };
   }
+  // Resolves the client's own name for the `via` field (spec section 11:
+  // "New via field: {kind:'ai', client_id, client_name}") -- separate
+  // from `actor`, which stays the human identity that OWNS the grant
+  // (aiAssistantLabel(owner.identity), unchanged), since a write is
+  // attributed to the PERSON for every existing display purpose, with
+  // `via` as the new, additional "which AI client actually made this
+  // edit" provenance the UI can show distinctly.
+  aiClientName(clientId) {
+    const client = this.state.aiClients.find(c => c.id === clientId);
+    return (client && client.name) || clientId;
+  }
   // Appends a field-value entry (comments included, fieldId='comments')
   // to one issue, live or headless, re-deriving values/fieldRefs/deleted
   // for a real field but not for a comment (addCommentStreamEntry's own
   // insertUnsigned never re-derives either -- a comment isn't a value).
-  async aiAppendFieldEntry(projectId, live, issueId, colId, entryShape, owner, isComment) {
+  async aiAppendFieldEntry(projectId, live, issueId, colId, entryShape, owner, isComment, via) {
     const actor = aiAssistantLabel(owner.identity);
     if (live) {
-      const entryBase = { id: crypto.randomUUID(), actor, sortKey: this.nextSortKey(), ...entryShape };
+      const entryBase = { id: crypto.randomUUID(), actor, sortKey: this.nextSortKey(), via, ...entryShape };
       const payloadStr = isComment ? signableCommentEntryPayload(issueId, entryBase) : signableEntryPayload(issueId, entryBase);
       const entry = await this.aiSignEntry(entryBase, payloadStr, owner);
       this.setState(st => ({
@@ -2582,10 +2854,10 @@ class Component extends DCLogic {
       return entry;
     }
     const doc = await docStore.getDoc(projectId);
-    if (!doc) throw new Error('Project not found');
+    if (!doc) throw mcpError('not_found', 'project');
     const issue = (doc.issues || []).find(i => i.id === issueId);
-    if (!issue) throw new Error('Issue not found');
-    const entryBase = { id: crypto.randomUUID(), actor, sortKey: nextSortKeyForDoc(doc), ...entryShape };
+    if (!issue) throw mcpError('not_found', 'issue "' + issueId + '"');
+    const entryBase = { id: crypto.randomUUID(), actor, sortKey: nextSortKeyForDoc(doc), via, ...entryShape };
     const payloadStr = isComment ? signableCommentEntryPayload(issueId, entryBase) : signableEntryPayload(issueId, entryBase);
     const entry = await this.aiSignEntry(entryBase, payloadStr, owner);
     issue.fields = issue.fields || {};
@@ -2593,44 +2865,83 @@ class Component extends DCLogic {
     await docStore.putDoc(projectId, doc);
     return entry;
   }
-  async aiAddComment(projectId, live, issueId, text) {
-    if (!issueId) throw new Error('issue_id is required');
+  async aiAddComment(projectId, live, clientId, issueId, text) {
+    if (!issueId) throw mcpError('invalid_arguments', 'issue_id is required');
     const trimmed = (text || '').trim();
-    if (!trimmed) throw new Error('text is required');
+    if (!trimmed) throw mcpError('invalid_arguments', 'text is required');
     const owner = await this.aiResolveAssistant(projectId);
-    await this.aiAppendFieldEntry(projectId, live, issueId, 'comments', { text: trimmed }, owner, true);
-    await this.aiLogAccessEvent(projectId, live, owner, '"' + aiAssistantLabel(owner.identity) + '" commented on an issue');
+    const via = { kind: 'ai', client_id: clientId, client_name: this.aiClientName(clientId) };
+    await this.aiAppendFieldEntry(projectId, live, issueId, 'comments', { text: trimmed }, owner, true, via);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + this.aiClientName(clientId) + '" (via ' + aiAssistantLabel(owner.identity) + ') commented on an issue');
     return { ok: true };
   }
-  async aiEditField(projectId, live, issueId, fieldId, value, scopes) {
-    if (!issueId || !fieldId) throw new Error('issue_id and field_id are required');
-    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
-    const def = fieldDefs[fieldId];
-    if (!def) throw new Error('Unknown field: ' + fieldId);
-    const isStatusLike = def.type === 'select' || def.type === 'multiselect';
-    if (isStatusLike && !scopes.status) throw new Error("AI access scope 'Change status & labels' is not enabled for this project");
-    if (!isStatusLike && !scopes.edit) throw new Error("AI access scope 'Create & edit issues' is not enabled for this project");
+  // editFieldDef ({colId,def}) is already resolved and its scope already
+  // authorized by mcpHandleCall (the field's type decides status-vs-edit,
+  // spec section 9.8) -- this just performs the write.
+  async aiEditField(projectId, live, clientId, issueId, editFieldDef, value) {
+    if (!issueId) throw mcpError('invalid_arguments', 'issue_id is required');
+    const { colId, def } = editFieldDef;
+    const shapedValue = (def.type === 'select' || def.type === 'multiselect') ? this.aiResolveWriteValue(value, def) : value;
     const owner = await this.aiResolveAssistant(projectId);
-    await this.aiAppendFieldEntry(projectId, live, issueId, fieldId, { value }, owner, false);
-    await this.aiLogAccessEvent(projectId, live, owner, '"' + aiAssistantLabel(owner.identity) + '" edited "' + (def.label || fieldId) + '"');
-    return { ok: true };
+    const via = { kind: 'ai', client_id: clientId, client_name: this.aiClientName(clientId) };
+    await this.aiAppendFieldEntry(projectId, live, issueId, colId, { value: shapedValue }, owner, false, via);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + this.aiClientName(clientId) + '" (via ' + aiAssistantLabel(owner.identity) + ') edited "' + (def.label || colId) + '"');
+    const { fieldDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
+    const issue = issues.find(i => i.id === issueId);
+    const { values, fieldIds } = this.aiVisibleValues(fieldDefs, issue);
+    return { id: issue.id, fields: values, field_ids: fieldIds };
   }
-  async aiCreateIssue(projectId, live, title) {
+  // A select/multiselect write may name an option by its real label OR
+  // its storage id (spec section 9.8) -- resolves to the id form every
+  // other write path in this app expects; an unrecognized label/id is
+  // passed through unchanged rather than silently dropped, so a bad
+  // value surfaces as a normal "no option matches" state instead of a
+  // confusing no-op.
+  aiResolveWriteValue(value, def) {
+    if (value === null || value === undefined) return value;
+    const resolveOne = v => {
+      const byId = (def.options || []).find(o => o.id === v);
+      if (byId) return byId.id;
+      const byLabel = (def.options || []).find(o => o.label === v);
+      return byLabel ? byLabel.id : v;
+    };
+    return def.type === 'multiselect' && Array.isArray(value) ? value.map(resolveOne) : resolveOne(value);
+  }
+  async aiCreateIssue(projectId, live, clientId, title, href, fieldsMap) {
     const trimmed = (title || '').trim();
-    if (!trimmed) throw new Error('title is required');
+    if (!trimmed) throw mcpError('invalid_arguments', 'title is required');
     const owner = await this.aiResolveAssistant(projectId);
+    const via = { kind: 'ai', client_id: clientId, client_name: this.aiClientName(clientId) };
     const id = crypto.randomUUID();
     if (live) {
       this.setState(st => ({ issues: [...st.issues, { id, fieldRefs: {}, fieldLoading: {}, values: this.buildDefaultValues(), fields: {} }] }));
     } else {
       const doc = await docStore.getDoc(projectId);
-      if (!doc) throw new Error('Project not found');
+      if (!doc) throw mcpError('not_found', 'project');
       doc.issues = [...(doc.issues || []), { id, fieldRefs: {}, fieldLoading: {}, fields: {} }];
       await docStore.putDoc(projectId, doc);
     }
-    await this.aiAppendFieldEntry(projectId, live, id, 'title', { value: trimmed }, owner, false);
-    await this.aiLogAccessEvent(projectId, live, owner, '"' + aiAssistantLabel(owner.identity) + '" created a new issue');
-    return { id };
+    // A plain string title, or {title,href} when a link was given --
+    // deriveIssueValues/deriveIssueFieldRefs unwrap that into
+    // issue.values.title (plain string) + issue.fieldRefs.title ({href})
+    // on the next read, the same shape any other linked title already
+    // uses (spec section 9.7's optional href).
+    const titleValue = href ? { title: trimmed, href } : trimmed;
+    await this.aiAppendFieldEntry(projectId, live, id, 'title', { value: titleValue }, owner, false, via);
+    if (fieldsMap && typeof fieldsMap === 'object') {
+      const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+      for (const key in fieldsMap) {
+        const resolved = this.aiResolveFieldDef(fieldDefs, key);
+        if (!resolved || resolved.colId === 'title') continue;
+        const v = (resolved.def.type === 'select' || resolved.def.type === 'multiselect') ? this.aiResolveWriteValue(fieldsMap[key], resolved.def) : fieldsMap[key];
+        await this.aiAppendFieldEntry(projectId, live, id, resolved.colId, { value: v }, owner, false, via);
+      }
+    }
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + this.aiClientName(clientId) + '" (via ' + aiAssistantLabel(owner.identity) + ') created a new issue');
+    const { fieldDefs: finalDefs, issues } = await this.aiLoadProjectForRead(projectId, live);
+    const issue = issues.find(i => i.id === id);
+    const { values, fieldIds } = this.aiVisibleValues(finalDefs, issue);
+    return { id: issue.id, fields: values, field_ids: fieldIds };
   }
   // Project-level audit entry -- same appendProjectHistory shape/signing
   // every settings toggle already produces (e.g. setFieldColorGrade's own
@@ -2649,103 +2960,147 @@ class Component extends DCLogic {
     doc.projectHistory = [...(doc.projectHistory || []), entry];
     await docStore.putDoc(projectId, doc);
   }
-  // ----- Settings-panel-facing bits (fetch/enable/disable/renew/copy) -----
-  refreshAiAccessState() {
-    if (!this.isTauriConnectorRuntime() || !this.state.projectId) { this.setState({ aiAccess: null }); return; }
-    const projectId = this.state.projectId;
-    window.__TAURI__.core.invoke('ai_access_get_state', { projectId }).then(view => {
-      if (this.state.projectId !== projectId) return; // stale -- project switched while this was in flight
-      this.setState({ aiAccess: view });
-    }).catch(() => {});
+  // ----- Settings > AI Clients (spec section 12.1) -----
+  // Client/grant state lives entirely in this.state (loaded once at
+  // boot, loadAiClients()) -- no Rust round trip needed to know the
+  // current state, unlike the old per-project HTTP design's Rust-owned
+  // AiAccessState; mcpSyncEnabled() is the only thing that still talks to
+  // Rust, and only to bind/unbind the socket when the clients list
+  // itself changes.
+  addAiClient() {
+    const name = (this.state.aiClientNewName || '').trim();
+    if (!name) return;
+    const client = { id: mcpGenClientId(), name, createdAt: Date.now(), revoked: false };
+    this.setState(s => ({ aiClients: [...s.aiClients, client], aiClientNewName: '' }));
   }
-  aiAccessExpiryLabel(expiresAtMs) {
-    if (!expiresAtMs) return '';
-    return this.timeLabelFor({ sortKey: expiresAtMs });
+  renameAiClient(clientId, name) {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return;
+    this.setState(s => ({ aiClients: s.aiClients.map(c => c.id === clientId ? { ...c, name: trimmed } : c) }));
   }
-  toggleAiAccessEnabled() {
-    if (!this.isTauriConnectorRuntime() || !this.state.projectId) return;
-    const projectId = this.state.projectId;
-    if (this.state.aiAccess && this.state.aiAccess.enabled) {
-      window.__TAURI__.core.invoke('ai_access_disable', { projectId }).then(() => {
-        this.appendProjectHistory({ text: 'AI access disabled' });
-        this.refreshAiAccessState();
-      });
-      return;
-    }
-    // Comment + Create&edit on, Status&labels off -- matches the
-    // handoff's own stated default exactly.
-    window.__TAURI__.core.invoke('ai_access_enable', { projectId, comment: true, edit: true, status: false }).then(res => {
-      const scopesLabel = ['comment', 'edit'].join(', ');
-      this.appendProjectHistory({ text: 'AI access enabled — scope: ' + scopesLabel + ' · expires ' + this.aiAccessExpiryLabel(res.expiresAtMs) });
-      this.refreshAiAccessState();
-    }).catch(err => this.setState({ aiAccessError: (err && err.message) || String(err) }));
+  // Revoking also revokes every one of this client's grants immediately
+  // (spec section 12.1: "Revoking a client also revokes all its grants
+  // immediately") -- a client row disappearing from a project's "Share
+  // with AI" list is the user-visible confirmation that already happened.
+  revokeAiClient(clientId) {
+    const nowMs = Date.now();
+    this.setState(s => ({
+      aiClients: s.aiClients.map(c => c.id === clientId ? { ...c, revoked: true } : c),
+      aiGrants: s.aiGrants.map(g => g.clientId === clientId && !g.revokedAt ? { ...g, revokedAt: nowMs } : g)
+    }));
   }
-  toggleAiAccessScope(scope) {
-    if (!this.state.aiAccess || !this.state.aiAccess.enabled || !this.state.projectId) return;
-    const next = { comment: this.state.aiAccess.comment, edit: this.state.aiAccess.edit, status: this.state.aiAccess.status };
-    next[scope] = !next[scope];
-    window.__TAURI__.core.invoke('ai_access_set_scopes', { projectId: this.state.projectId, ...next }).then(() => this.refreshAiAccessState());
+  // Resolves the real, installed sidecar path once per app session (spec
+  // section 12.1: "Resolve the real sidecar path at runtime rather than
+  // hardcoding it.") via a dedicated Rust command (current_exe()'s own
+  // directory is where Tauri's externalBin convention installs it,
+  // alongside the main binary) -- fetched once at componentDidMount,
+  // same convention as installedAppVersion just above it, so every
+  // render reads a plain state value rather than juggling a promise.
+  fetchAiSidecarPath() {
+    if (!this.isTauriConnectorRuntime()) return;
+    window.__TAURI__.core.invoke('mcp_sidecar_path').then(path => this.setState({ aiSidecarPath: path })).catch(() => {});
   }
-  renewAiAccess() {
-    if (!this.state.projectId) return;
-    window.__TAURI__.core.invoke('ai_access_renew', { projectId: this.state.projectId }).then(expiresAtMs => {
-      this.appendProjectHistory({ text: 'AI access renewed — expires ' + this.aiAccessExpiryLabel(expiresAtMs) });
-      this.refreshAiAccessState();
+  aiClientConfigSnippet(client) {
+    return JSON.stringify({
+      mcpServers: { wigwag: { command: this.state.aiSidecarPath || '<wigwag-mcp path>', args: ['--client', client.id] } }
+    }, null, 2);
+  }
+  copyAiClientConfig(client) {
+    navigator.clipboard.writeText(this.aiClientConfigSnippet(client)).then(() => {
+      this.setState({ aiClientConfigCopyLabel: 'Copied' });
+      setTimeout(() => this.setState({ aiClientConfigCopyLabel: 'Copy' }), 1200);
     });
   }
-  copyAiAccessConnectionString() {
-    if (!this.state.projectId || !this.state.aiAccess) return;
-    const projectId = this.state.projectId;
-    window.__TAURI__.core.invoke('ai_access_get_token', { projectId }).then(token => {
-      if (!token) return;
-      const url = 'http://127.0.0.1:' + this.state.aiAccess.port + '/mcp/' + projectId + '?token=' + token;
-      navigator.clipboard.writeText(url).then(() => {
-        this.setState({ aiAccessCopyLabel: 'Copied' });
-        setTimeout(() => this.setState({ aiAccessCopyLabel: 'Copy' }), 1200);
-      });
-    });
-  }
-  // Render-props for the settings panel's AI access section -- gated
-  // on isTauriConnectorRuntime() the same way Connected Sources' own
+  // Render-props for Settings > AI Clients -- gated on
+  // isTauriConnectorRuntime() the same way Connected Sources' own
   // Tauri-only affordances are (nav entry always visible, controls
-  // replaced by an explanatory note outside the desktop app, since
-  // neither a plain browser nor the Matrix widget bridge ever has
-  // window.__TAURI__ at all).
-  buildAiAccessPanel() {
+  // replaced by an explanatory note outside the desktop app).
+  buildAiClientsSettingsPanel() {
+    const s = this.state;
     const isTauri = this.isTauriConnectorRuntime();
-    const access = this.state.aiAccess;
-    const enabled = !!(access && access.enabled);
-    // The project's OWNING identity, not whichever one happens to be
-    // active right now -- same resolution the real write path
-    // (aiResolveAssistant) uses, so what this panel shows always matches
-    // who writes actually get attributed to, even if this project
-    // belongs to a different identity than the one currently switched to.
-    const owner = this.state.projectId ? resolveProjectOwner(this.state.projectId, this.state.activeIdentityId) : null;
-    const assistantLabel = owner ? aiAssistantLabel(owner.identity) : 'Assistant';
-    const scopeDefs = [
-      { id: 'comment', label: 'Comment on issues' },
-      { id: 'edit', label: 'Create & edit issues' },
-      { id: 'status', label: 'Change status & labels' }
-    ];
+    const nowMs = Date.now();
     return {
       isTauri,
-      enabled,
-      toggleTrackBg: enabled ? 'var(--accent-fill)' : 'var(--n28)',
-      toggleThumbTransform: enabled ? 'translateX(13px)' : 'translateX(1px)',
-      onToggleEnabled: () => this.toggleAiAccessEnabled(),
-      scopeRows: enabled ? scopeDefs.map(d => ({
-        id: d.id, label: d.label, checked: !!access[d.id],
-        checkBg: access[d.id] ? 'var(--accent-fill)' : 'transparent',
-        onToggle: () => this.toggleAiAccessScope(d.id)
-      })) : [],
-      expiryLabel: enabled ? this.aiAccessExpiryLabel(access.expiresAtMs) : '',
-      onRenew: () => this.renewAiAccess(),
-      identityInitial: (assistantLabel[0] || 'A').toUpperCase(),
-      identityLabel: assistantLabel,
-      connectionString: enabled ? ('http://127.0.0.1:' + access.port + '/mcp/' + this.state.projectId + '?token=••••••••' + access.tokenLast4) : '',
-      onCopy: () => this.copyAiAccessConnectionString(),
-      copyLabel: this.state.aiAccessCopyLabel,
-      errorText: this.state.aiAccessError || ''
+      newName: s.aiClientNewName,
+      onNewNameChange: e => this.setState({ aiClientNewName: e.target.value }),
+      onAdd: () => this.addAiClient(),
+      // Revoked is permanent (no un-revoke/reactivate path, spec section
+      // 12.1) -- once revoked, a client row has nothing further anyone
+      // can do with it, so it drops out of the list entirely rather than
+      // sitting there inert forever.
+      clients: s.aiClients.filter(c => !c.revoked).map(c => {
+        const grantCount = s.aiGrants.filter(g => g.clientId === c.id && mcpGrantIsLive(g, nowMs)).length;
+        return {
+          id: c.id,
+          name: c.name,
+          projectCountLabel: grantCount + ' project' + (grantCount === 1 ? '' : 's') + ' shared',
+          configSnippet: this.aiClientConfigSnippet(c),
+          copyLabel: s.aiClientConfigCopyLabel,
+          onCopy: () => this.copyAiClientConfig(c),
+          onRename: e => this.renameAiClient(c.id, e.target.value),
+          onRevoke: () => this.revokeAiClient(c.id)
+        };
+      })
+    };
+  }
+  // ----- Project panel: Share with AI (spec section 12.2) -----
+  openShareWithAiDialog() {
+    const firstActive = this.state.aiClients.find(c => !c.revoked);
+    this.setState({
+      aiShareClientId: firstActive ? firstActive.id : '',
+      aiShareScopes: { comment: true, edit: true, status: false },
+      aiShareDurationMs: AI_GRANT_DEFAULT_MS
+    });
+  }
+  createAiGrant() {
+    const { projectId, aiShareClientId, aiShareScopes, aiShareDurationMs } = this.state;
+    if (!projectId || !aiShareClientId) return;
+    const durationMs = Math.min(Math.max(aiShareDurationMs || AI_GRANT_DEFAULT_MS, 60000), AI_GRANT_MAX_MS);
+    const grant = {
+      id: crypto.randomUUID(), clientId: aiShareClientId, projectId,
+      scopes: { ...aiShareScopes }, createdAt: Date.now(), expiresAt: Date.now() + durationMs, revokedAt: null
+    };
+    this.setState(s => ({
+      // One live grant per (client, project) -- creating a new one
+      // replaces rather than stacks, same "re-sharing overwrites" model
+      // the old per-project toggle already had.
+      aiGrants: [...s.aiGrants.filter(g => !(g.clientId === aiShareClientId && g.projectId === projectId)), grant]
+    }));
+    this.appendProjectHistory({ text: 'AI access granted to "' + this.aiClientName(aiShareClientId) + '" -- scope: ' + Object.keys(aiShareScopes).filter(k => aiShareScopes[k]).join(', ') + ' · expires ' + this.timeLabelFor({ sortKey: grant.expiresAt }) });
+  }
+  revokeAiGrant(grantId) {
+    const nowMs = Date.now();
+    const grant = this.state.aiGrants.find(g => g.id === grantId);
+    this.setState(s => ({ aiGrants: s.aiGrants.map(g => g.id === grantId ? { ...g, revokedAt: nowMs } : g) }));
+    if (grant) this.appendProjectHistory({ text: 'AI access revoked for "' + this.aiClientName(grant.clientId) + '"' });
+  }
+  buildShareWithAiPanel() {
+    const s = this.state;
+    const isTauri = this.isTauriConnectorRuntime();
+    const nowMs = Date.now();
+    const activeClients = s.aiClients.filter(c => !c.revoked);
+    const projectId = s.projectId;
+    const activeGrants = s.aiGrants.filter(g => g.projectId === projectId && mcpGrantIsLive(g, nowMs));
+    return {
+      isTauri,
+      hasClients: activeClients.length > 0,
+      clientOptions: activeClients.map(c => ({ id: c.id, label: c.name })),
+      selectedClientId: s.aiShareClientId,
+      onSelectClient: e => this.setState({ aiShareClientId: e.target.value }),
+      scopeRows: AI_SCOPE_DEFS.map(d => ({
+        id: d.id, label: d.label, checked: !!s.aiShareScopes[d.id],
+        checkBg: s.aiShareScopes[d.id] ? 'var(--accent-fill)' : 'transparent',
+        onToggle: () => this.setState(st => ({ aiShareScopes: { ...st.aiShareScopes, [d.id]: !st.aiShareScopes[d.id] } }))
+      })),
+      durationMs: s.aiShareDurationMs,
+      onDurationChange: e => this.setState({ aiShareDurationMs: Number(e.target.value) || AI_GRANT_DEFAULT_MS }),
+      onShare: () => this.createAiGrant(),
+      activeGrants: activeGrants.map(g => ({
+        id: g.id,
+        clientName: this.aiClientName(g.clientId),
+        expiryLabel: this.timeLabelFor({ sortKey: g.expiresAt }),
+        onRevoke: () => this.revokeAiGrant(g.id)
+      }))
     };
   }
   componentDidMount() {
@@ -2781,9 +3136,9 @@ class Component extends DCLogic {
       this.checkForUpdate();
     }
     this.refreshMediaStoreIndex();
-    this.initAiAccessBridge();
-    this.refreshAiAccessState();
-    if (this.isTauriConnectorRuntime()) this._aiAccessPollTimer = setInterval(() => this.refreshAiAccessState(), 30000);
+    this.mcpInitBridge();
+    this.fetchAiSidecarPath();
+    this.mcpSyncEnabled();
     this.setupNativeDragDrop();
     // file: origins can't register a service worker at all (same restriction
     // mentionNotificationsFileOrigin already surfaces for in-tab notifications)
@@ -4341,7 +4696,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.noteAiAccessActiveProject(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -4448,13 +4803,21 @@ class Component extends DCLogic {
     commentReads: {},
     issueSubscriptions: {},
     mentionNotificationsEnabled: (function () { try { return localStorage.getItem(MENTION_NOTIFICATIONS_KEY) === '1'; } catch (e) { return false; } })(),
-    // AI Access (design handoff ai_access.zip): not persisted here at all
-    // -- Rust's AiAccessState is the only source of truth (deliberately
-    // doesn't survive an app restart either), this is just a client-side
-    // cache of its last-fetched view for the CURRENT project, refreshed
-    // via refreshAiAccessState(). null until the first fetch resolves.
-    aiAccess: null,
-    aiAccessCopyLabel: 'Copy',
+    // wigwag-mcp-spec.md: AI Clients + Grants -- loaded for real in
+    // loadAiClients() (constructor-time, pre-mount, like loadIdentities);
+    // these []s are just the pre-load shape so every reader has
+    // something iterable even before that runs.
+    aiClients: [],
+    aiGrants: [],
+    aiClientNewName: '',
+    aiClientConfigCopyLabel: 'Copy',
+    mcpEnabled: false,
+    aiSidecarPath: null,
+    // Share-with-AI dialog drafts (project panel) -- reset each time the
+    // dialog opens, see openShareWithAiDialog().
+    aiShareClientId: '',
+    aiShareScopes: { comment: true, edit: true, status: false },
+    aiShareDurationMs: AI_GRANT_DEFAULT_MS,
     exportTrustStore: (function () { try { return JSON.parse(localStorage.getItem(EXPORT_TRUST_KEY) || '{}'); } catch (e) { return {}; } })(),
     lastIngestProvenance: null,
     // Tracker #124 (5c3051e9): the not-yet-applied result of previewMerge(),
@@ -8743,32 +9106,26 @@ class Component extends DCLogic {
   // affordance (a single job's own "N ready, M failed" if there's only
   // one, else a plain count). The popover always lists every job
   // individually regardless.
-  // Live-reported (Tom): the handoff's own "AI access off" muted text next
-  // to Project/Send/Receive read as visual clutter in practice -- this
-  // now follows buildHeaderJobChip's own "omit entirely when there's
-  // nothing to show" convention instead, same as every other header
-  // affordance. Still fully absent outside Tauri too, since the feature
-  // can't exist there at all.
+  // Live-reported (Tom): the old per-project toggle's "AI access off"
+  // muted text next to Project/Send/Receive read as visual clutter in
+  // practice -- follows buildHeaderJobChip's own "omit entirely when
+  // there's nothing to show" convention instead. wigwag-mcp-spec.md's own
+  // open question 5 (recommended): a visible indicator while any project
+  // is actually shared, since opening the window is now the thing that
+  // turns AI access on at all, globally, not per-project -- shows a live
+  // count of currently-shared projects rather than a single project's
+  // own expiry, since "shared with AI" is no longer a single-project
+  // concept. Clicking it opens Settings > AI Clients, where every client
+  // and its shared projects are visible together.
   buildAiAccessChip() {
-    if (!this.isTauriConnectorRuntime()) return null;
-    const access = this.state.aiAccess;
-    if (!access || !access.enabled) return null;
+    if (!this.isTauriConnectorRuntime() || !this.state.mcpEnabled) return null;
+    const nowMs = Date.now();
+    const activeProjectIds = new Set(this.state.aiGrants.filter(g => mcpGrantIsLive(g, nowMs)).map(g => g.projectId));
+    if (!activeProjectIds.size) return null;
     return {
-      expiryLabel: this.aiAccessExpiryLabel(access.expiresAtMs),
-      onClick: () => this.openProjectPanelSection('aiAccess')
+      countLabel: activeProjectIds.size + ' project' + (activeProjectIds.size === 1 ? '' : 's'),
+      onClick: () => this.setState({ settingsOpen: true, settingsSection: 'aiClients' })
     };
-  }
-  // Live-reported (Tom): AI access is scoped to the CURRENT PROJECT, not
-  // the active identity -- it belongs in the project panel (Notes/Sync/
-  // Media/Danger Zone, all per-project) alongside those, not the identity
-  // settings modal, whose own sidebar literally says "Everything here
-  // applies to this identity only." Mirrors toggleProjectNotes' own
-  // mount sequence (20ms-delayed visible flip so the slide-in transform
-  // actually animates), just landing on a specific section directly
-  // instead of always defaulting to Notes.
-  openProjectPanelSection(sectionId) {
-    this.setState(s => ({ projectNotesOpen: true, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: s.projectNotes, projectPanelSection: sectionId, switcherOpen: false, activeCell: null, activityTab: 'comments' }));
-    setTimeout(() => this.setState({ projectNotesVisible: true }), 20);
   }
   buildHeaderJobChip(s) {
     const entries = Object.keys(s.refreshJobs || {}).map(pid => s.refreshJobs[pid]).filter(Boolean);
@@ -12871,7 +13228,7 @@ class Component extends DCLogic {
       { id: 'sync', label: ROOM_MODE_CAPABILITIES ? 'Export' : 'Sync & Export', configured: !ROOM_MODE_CAPABILITIES && !!(s.githubRepo && s.githubRepo.trim()), dotColor: 'var(--accent-fill)' },
       { id: 'merge-history', label: 'Merge history', configured: mergeHistoryNeedsAttention, dotColor: 'var(--c31)' },
       { id: 'media', label: 'Media', configured: false, dotColor: 'var(--accent-fill)' },
-      { id: 'aiAccess', label: 'AI access', configured: !!(s.aiAccess && s.aiAccess.enabled), dotColor: 'var(--accent-fill)' },
+      { id: 'aiAccess', label: 'Share with AI', configured: s.aiGrants.some(g => g.projectId === s.projectId && mcpGrantIsLive(g, Date.now())), dotColor: 'var(--accent-fill)' },
       { id: 'danger', label: 'Danger Zone', configured: false, dotColor: 'var(--accent-fill)' }
     ];
     const activeProjectPanelSectionId = s.projectPanelSection || 'notes';
@@ -12920,7 +13277,7 @@ class Component extends DCLogic {
         onImportMediaZipClick: () => this.onImportMediaZipClick(),
         onImportMediaZipChange: e => this.onImportMediaZipChange(e),
         isAiAccess: activeProjectPanelSectionId === 'aiAccess',
-        aiAccessPanel: activeProjectPanelSectionId === 'aiAccess' ? this.buildAiAccessPanel() : null,
+        shareWithAiPanel: activeProjectPanelSectionId === 'aiAccess' ? this.buildShareWithAiPanel() : null,
         isDanger: activeProjectPanelSectionId === 'danger',
         mergeHistory: this.buildMergeHistoryViewModel(issuesByIdForMerge),
         projectName: meta ? meta.name : 'Untitled',
@@ -13067,7 +13424,18 @@ class Component extends DCLogic {
       // actually configured."
       { id: 'connectedDataSources', label: 'Context connectors', title: 'Context connectors', blurb: 'Other systems wigwag can reference and pull state from -- GitHub, Jira, Salesforce, or your own custom connector.', configured: (s.connectedSources || []).length > 0 },
       { id: 'remoteDataStores', label: 'Project sync', title: 'Project sync', blurb: 'Where your project data is persisted outside this device -- GitHub today, more stores later.', configured: !!(activeIdentity && activeIdentity.githubToken && activeIdentity.githubToken.trim()) },
-      { id: 'notifications', label: 'Notifications', title: 'Notifications', blurb: 'Get notified when someone @mentions you in a comment.', configured: !!s.mentionNotificationsEnabled }
+      { id: 'notifications', label: 'Notifications', title: 'Notifications', blurb: 'Get notified when someone @mentions you in a comment.', configured: !!s.mentionNotificationsEnabled },
+      // wigwag-mcp-spec.md: deliberately placed here despite this modal's
+      // own "applies to this identity only" framing -- AI Clients are
+      // genuinely neither identity- nor project-scoped (one client can
+      // reach projects across every identity on this device, per a
+      // grant naming a client+project pair with no identity dimension at
+      // all), and there's no third, truly app-wide settings surface to
+      // put them in instead. The section's own blurb says so explicitly
+      // rather than silently reproducing the exact "control lives
+      // somewhere its framing doesn't admit" confusion Tom already
+      // flagged once this session for the old per-project toggle.
+      { id: 'aiClients', label: 'AI Clients', title: 'AI Clients', blurb: 'Shared across every identity on this device -- not scoped to this one. Lets an AI assistant (e.g. Claude desktop) read and act on whichever projects you share with it, once you grant access per project.', configured: s.aiClients.some(c => !c.revoked) }
     ];
     const activeSettingsSectionId = s.settingsSection || 'identity';
     const currentSettingsSectionDef = settingsSectionDefs.find(d => d.id === activeSettingsSectionId) || settingsSectionDefs[0];
@@ -14222,6 +14590,8 @@ class Component extends DCLogic {
         };
       })(),
       settingsIsNotifications: activeSettingsSectionId === 'notifications',
+      settingsIsAiClients: activeSettingsSectionId === 'aiClients',
+      aiClientsPanel: activeSettingsSectionId === 'aiClients' ? this.buildAiClientsSettingsPanel() : null,
       mentionNotificationsEnabled: s.mentionNotificationsEnabled,
       onToggleMentionNotifications: () => this.toggleMentionNotifications(),
       mentionToggleBorder: s.mentionNotificationsEnabled ? 'none' : '1.5px solid var(--n30)',
@@ -14579,6 +14949,7 @@ class Component extends DCLogic {
       refreshProgress: this.buildRefreshProgressView(s.refreshJobs[s.projectId]),
       headerJobChip: this.buildHeaderJobChip(s),
       aiAccessChip: this.buildAiAccessChip(),
+      onGotoAiClientsSettings: () => { this.closeProjectNotes(); this.setState({ settingsOpen: true, settingsSection: 'aiClients' }); },
       statusBarOverflowOpen: s.statusBarOverflowOpen,
       onToggleStatusBarOverflow: () => this.setState(st => ({ statusBarOverflowOpen: !st.statusBarOverflowOpen })),
       statusBarRowFits: s.statusBarRowFits, statusBarRowOpacity: s.statusBarRowFits ? 1 : 0, statusBarRowPointerEvents: s.statusBarRowFits ? 'auto' : 'none',

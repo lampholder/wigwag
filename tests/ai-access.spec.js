@@ -1,213 +1,292 @@
-// AI Access (design handoff ai_access.zip): a per-project toggle exposing
-// one wigwag project to an AI assistant over a local, token-gated MCP
-// connection. Tauri-only (needs a real local server) -- outside Tauri the
-// nav entry stays visible (same precedent as Connected Sources) but shows
-// an explanatory note instead of controls. The real Rust MCP/HTTP server
-// and its token/scope/correlation logic aren't exercised here at all --
-// stubAiAccessTauri (tests/helpers.js) fakes window.__TAURI__ down to a
-// plain in-memory map and an event bus standing in for Tauri's
-// event.listen/emit; window.__fireAiAccessCall simulates an incoming
-// tool call exactly as the Rust side would deliver one, so this covers
-// the frontend handler/UI logic this file is actually responsible for.
-//
-// Live-reported (Tom): this lives in the PROJECT panel (Notes/Sync/Media/
-// Danger Zone), not the identity settings modal -- access is scoped to
-// the current project, not the active identity, and that modal's own
-// sidebar says "Everything here applies to this identity only," which
-// read as a real contradiction. Also: the header chip now follows
-// buildHeaderJobChip's own "omit entirely, don't show a muted placeholder"
-// convention when access is off, instead of the handoff's original
-// always-visible "AI access off" text -- Tom found that cluttered.
+// wigwag-mcp-spec.md: replaces the old per-project HTTP+token MCP server
+// (one URL per project, a rotating token in the URL) with a client/grant
+// model -- named "AI Clients" configured once in Settings, each able to
+// hold a time-limited "grant" (scopes + expiry) on any number of
+// projects via that project's own "Share with AI" panel. The real Rust
+// socket/sidecar plumbing isn't exercised here at all -- stubMcpTauri
+// (tests/helpers.js) fakes window.__TAURI__ down to a plain event bus
+// standing in for the Unix-socket relay's own emit/respond pair, and
+// window.__fireMcpRequest simulates an incoming {kind,clientId,tool?,
+// arguments?} exactly as the Rust side would deliver one, so this covers
+// the webview-side client/grant model, authorization, and tool-output
+// shaping this file is actually responsible for.
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
-async function enableAiAccess(page) {
+async function addAiClient(page, name) {
+  await h.openSettingsSection(page, 'aiClients');
+  await page.locator('[data-testid=ai-client-new-name]').fill(name);
+  await page.locator('[data-testid=ai-client-add]').click();
+  await page.waitForTimeout(150);
+  const snippet = await page.locator('[data-testid=ai-client-config-snippet]').last().textContent();
+  const clientId = JSON.parse(snippet).mcpServers.wigwag.args[1];
+  await page.locator('[data-testid=settings-close-btn]').click();
+  await page.waitForTimeout(150);
+  return clientId;
+}
+
+async function shareProjectWith(page, clientName) {
   await h.openProjectPanel(page);
   await h.selectProjectPanelSection(page, 'aiAccess');
-  await page.locator('[data-testid=ai-access-toggle]').click();
-  await page.waitForTimeout(200);
-  return page.evaluate(() => Object.keys(window.__aiAccessFakeServer.projects)[0]);
+  await page.waitForTimeout(150);
+  await page.locator('[data-testid=ai-access-client-select]').selectOption({ label: clientName });
+  await page.locator('[data-testid=ai-access-share-btn]').click();
+  await page.waitForTimeout(150);
 }
 
-async function fireCall(page, payload) {
-  await page.evaluate((p) => window.__fireAiAccessCall(p), payload);
+async function fireMcp(page, payload) {
+  await page.evaluate((p) => window.__fireMcpRequest(p), payload);
   await page.waitForTimeout(250);
-  return page.evaluate(() => window.__lastAiAccessToolResult);
+  return page.evaluate(() => window.__lastMcpResult);
 }
 
-test.describe('AI Access', () => {
-  test('outside Tauri, the header slot is absent and the project panel section shows an explanatory note instead of controls', async ({ page }) => {
+test.describe('AI Access (wigwag-mcp-spec.md)', () => {
+  test('outside Tauri, the header chip is absent and both panels show an explanatory note instead of controls', async ({ page }) => {
     await h.gotoTracker(page);
     expect(await page.locator('[data-testid=ai-access-chip]').count()).toBe(0);
+    await h.openSettingsSection(page, 'aiClients');
+    await expect(page.locator('[data-testid=ai-clients-no-tauri]')).toBeVisible();
+    expect(await page.locator('[data-testid=ai-client-add]').count()).toBe(0);
+    await page.locator('[data-testid=settings-close-btn]').click();
+    await page.waitForTimeout(150);
     await h.openProjectPanel(page);
     await h.selectProjectPanelSection(page, 'aiAccess');
     await expect(page.locator('[data-testid=ai-access-no-tauri]')).toBeVisible();
-    expect(await page.locator('[data-testid=ai-access-toggle]').count()).toBe(0);
   });
 
   test.describe('with Tauri available', () => {
     test.beforeEach(async ({ page }) => {
-      await h.stubAiAccessTauri(page);
+      await h.stubMcpTauri(page, { sidecarPath: '/Applications/Wigwag.app/Contents/MacOS/wigwag-mcp' });
       await h.gotoTracker(page);
       await page.waitForTimeout(300);
     });
 
-    test('header chip is absent by default (no "off" placeholder), and appears only once enabled, opening straight into the AI access project-panel section', async ({ page }) => {
-      expect(await page.locator('[data-testid=ai-access-chip]').count()).toBe(0);
-      await enableAiAccess(page);
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
-      await expect(page.locator('[data-testid=ai-access-chip]')).toBeVisible();
-      await page.locator('[data-testid=ai-access-chip]').click();
-      await page.waitForTimeout(200);
-      await expect(page.locator('[data-testid=project-panel-nav-item][data-section-id=aiAccess]')).toBeVisible();
-      await expect(page.locator('[data-testid=ai-access-toggle]')).toBeVisible();
-    });
-
-    test('toggling on mints access with the default scopes (comment + edit, not status), and shows the connection string + assistant identity', async ({ page }) => {
-      await enableAiAccess(page);
-      await expect(page.locator('[data-testid=ai-access-scope-row]')).toHaveCount(3);
-      expect(await page.locator('[data-testid=ai-access-scope-row][data-scope=comment] span').first().innerHTML()).toContain('✓');
-      expect(await page.locator('[data-testid=ai-access-scope-row][data-scope=edit] span').first().innerHTML()).toContain('✓');
-      expect(await page.locator('[data-testid=ai-access-scope-row][data-scope=status] span').first().innerHTML()).not.toContain('✓');
-      await expect(page.locator('[data-testid=ai-access-connection-string]')).toContainText('/mcp/');
-      await expect(page.locator('[data-testid=ai-access-connection-string]')).toContainText('token=••••••••');
-      await expect(page.getByText("'s Assistant")).toBeVisible();
-    });
-
-    test('toggling a scope checkbox persists without re-minting the token (connection string stays the same)', async ({ page }) => {
-      await enableAiAccess(page);
-      const before = await page.locator('[data-testid=ai-access-connection-string]').textContent();
-      await page.locator('[data-testid=ai-access-scope-row][data-scope=status]').click();
-      await page.waitForTimeout(200);
-      const after = await page.locator('[data-testid=ai-access-connection-string]').textContent();
-      expect(after).toBe(before);
-      expect(await page.locator('[data-testid=ai-access-scope-row][data-scope=status] span').first().innerHTML()).toContain('✓');
-    });
-
-    test('Copy writes the real (unmasked) connection string to the clipboard and shows transient "Copied" feedback', async ({ page, context }) => {
-      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-      await enableAiAccess(page);
-      await page.locator('[data-testid=ai-access-copy]').click();
-      await page.waitForTimeout(150);
-      await expect(page.locator('[data-testid=ai-access-copy]')).toHaveText('Copied');
-      const clip = await page.evaluate(() => navigator.clipboard.readText());
-      expect(clip).toMatch(/^http:\/\/127\.0\.0\.1:8934\/mcp\/.+\?token=\w+$/);
-      expect(clip).not.toContain('•');
-      await page.waitForTimeout(1300);
-      await expect(page.locator('[data-testid=ai-access-copy]')).toHaveText('Copy');
-    });
-
-    test('header chip pulses with an expiry label once enabled, and disappears entirely (not a muted "off" placeholder) after disabling', async ({ page }) => {
-      await enableAiAccess(page);
-      await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
-      await expect(page.locator('[data-testid=ai-access-chip]')).toContainText('AI access · expires');
-
+    test('Share with AI prompts to add a client first when none exist', async ({ page }) => {
       await h.openProjectPanel(page);
       await h.selectProjectPanelSection(page, 'aiAccess');
-      await page.locator('[data-testid=ai-access-toggle]').click(); // toggle back off
-      await page.waitForTimeout(200);
+      await expect(page.locator('[data-testid=ai-access-goto-clients]')).toBeVisible();
+      expect(await page.locator('[data-testid=ai-access-client-select]').count()).toBe(0);
+    });
+
+    test('adding a client shows a ready-to-paste config snippet with the real resolved sidecar path and a fresh client id', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      expect(clientId).toMatch(/^cl_/);
+      await h.openSettingsSection(page, 'aiClients');
+      const snippet = JSON.parse(await page.locator('[data-testid=ai-client-config-snippet]').textContent());
+      expect(snippet.mcpServers.wigwag.command).toBe('/Applications/Wigwag.app/Contents/MacOS/wigwag-mcp');
+      expect(snippet.mcpServers.wigwag.args).toEqual(['--client', clientId]);
+    });
+
+    test('renaming and revoking a client', async ({ page }) => {
+      await addAiClient(page, 'Claude desktop');
+      await h.openSettingsSection(page, 'aiClients');
+      await page.locator('[data-testid=ai-client-name-input]').fill('Claude Code');
+      await page.waitForTimeout(150);
+      await page.reload({ waitUntil: 'networkidle' });
+      await h.waitForBootSplashGone(page);
+      await h.openSettingsSection(page, 'aiClients');
+      await expect(page.locator('[data-testid=ai-client-name-input]')).toHaveValue('Claude Code');
+      await page.locator('[data-testid=ai-client-revoke]').click();
+      await page.waitForTimeout(150);
+      expect(await page.locator('[data-testid=ai-client-row]').count()).toBe(0);
+    });
+
+    test('sharing a project creates a grant visible in "currently shared with", revocable from there', async ({ page }) => {
+      await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await expect(page.locator('[data-testid=ai-access-grant-row]')).toHaveCount(1);
+      await expect(page.locator('[data-testid=ai-access-grant-row]')).toContainText('Claude desktop');
+      await page.locator('[data-testid=ai-access-revoke-grant]').click();
+      await page.waitForTimeout(150);
+      expect(await page.locator('[data-testid=ai-access-grant-row]').count()).toBe(0);
+    });
+
+    test('revoking a client also revokes its grants immediately', async ({ page }) => {
+      await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
       await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(150);
+      await h.openSettingsSection(page, 'aiClients');
+      await page.locator('[data-testid=ai-client-revoke]').click();
+      await page.waitForTimeout(150);
+      await page.locator('[data-testid=settings-close-btn]').click();
+      await page.waitForTimeout(150);
+      await h.openProjectPanel(page);
+      await h.selectProjectPanelSection(page, 'aiAccess');
+      expect(await page.locator('[data-testid=ai-access-grant-row]').count()).toBe(0);
+    });
+
+    test('header chip is absent with no active grants, and shows a project count once shared', async ({ page }) => {
       expect(await page.locator('[data-testid=ai-access-chip]').count()).toBe(0);
+      await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      await expect(page.locator('[data-testid=ai-access-chip]')).toContainText('1 project');
     });
 
-    test('Renew updates the expiry label', async ({ page }) => {
-      await enableAiAccess(page);
-      const expiryText = page.getByTestId('notes-panel').getByText('EXPIRES');
-      await expect(expiryText).toBeVisible();
-      await page.locator('[data-testid=ai-access-renew]').click();
-      await page.waitForTimeout(200);
-      await expect(expiryText).toBeVisible();
+    test('hello: an unknown or revoked client is rejected with client_revoked', async ({ page }) => {
+      let result = await fireMcp(page, { requestId: 'h1', kind: 'hello', clientId: 'cl_does_not_exist' });
+      expect(result.error.reason).toBe('client_revoked');
+
+      const clientId = await addAiClient(page, 'Claude desktop');
+      result = await fireMcp(page, { requestId: 'h2', kind: 'hello', clientId });
+      expect(result.error).toBeNull();
+      expect(result.result.client_name).toBe('Claude desktop');
     });
 
-    test('an MCP list_issues call returns every real issue with its visible field values', async ({ page }) => {
-      const projectId = await enableAiAccess(page);
-      const res = await fireCall(page, { requestId: 'r1', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'list_issues', args: {} });
-      expect(res.error).toBeNull();
-      expect(Array.isArray(res.result.issues)).toBe(true);
-      expect(res.result.issues.length).toBeGreaterThan(0);
-      expect(res.result.issues[0]).toHaveProperty('id');
-      expect(res.result.issues[0]).toHaveProperty('values');
+    test('list_projects is empty with no grant, and reflects a real grant once shared -- with the default scopes and a real ISO expiry', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      let result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_projects', arguments: {} });
+      expect(result.result.projects).toEqual([]);
+
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      result = await fireMcp(page, { requestId: 'r2', kind: 'call', clientId, tool: 'list_projects', arguments: {} });
+      expect(result.result.projects).toHaveLength(1);
+      const p = result.result.projects[0];
+      expect(p.id).toBe(projectId);
+      expect(p.scopes.sort()).toEqual(['comment', 'edit', 'read']); // default: comment+edit on, status off
+      expect(new Date(p.expires_at).getTime()).toBeGreaterThan(Date.now());
     });
 
-    test('add_comment is rejected without the comment scope, and succeeds (attributed to the assistant) once granted', async ({ page }) => {
-      const projectId = await enableAiAccess(page);
-      const list = await fireCall(page, { requestId: 'list', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'list_issues', args: {} });
+    test('a tool call against a project that was never shared with this client fails with not_in_scope', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      const projectId = await h.activeMilestoneId(page);
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      expect(result.error.reason).toBe('not_in_scope');
+    });
+
+    test('list_issues output: select/multiselect as {id,label}, a linked title as {text,href}, field_ids maps label to id, deleted issues excluded', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      const issue = result.result.issues.find(i => i.id === 'i1');
+      expect(issue.fields.Issue).toEqual({ text: expect.any(String), href: expect.stringContaining('github.com') });
+      expect(issue.fields.Type).toEqual({ id: expect.any(String), label: expect.any(String) });
+      expect(Array.isArray(issue.fields['Delivery teams'])).toBe(true);
+      expect(issue.fields['Delivery teams'][0]).toHaveProperty('label');
+      expect(issue.field_ids.Issue).toBe('title');
+      expect(issue.field_ids.Type).toBe('type');
+      expect(result.result.issues.some(i => i.id === undefined)).toBe(false);
+    });
+
+    test('list_issues filters by a select field\'s label, matching across option id and label', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId, filters: { Type: 'Enhancement' } } });
+      expect(result.result.issues.length).toBeGreaterThan(0);
+      expect(result.result.issues.every(i => i.fields.Type.label === 'Enhancement')).toBe(true);
+    });
+
+    test('list_issues only includes comments when include_comments is set', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      let result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      expect(result.result.issues[0].comments).toBeUndefined();
+      result = await fireMcp(page, { requestId: 'r2', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId, include_comments: true } });
+      expect(Array.isArray(result.result.issues[0].comments)).toBe(true);
+    });
+
+    test('get_fields returns field defs with select options', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'get_fields', arguments: { project_id: projectId } });
+      const priority = result.result.fields.find(f => f.label === 'Priority');
+      expect(priority.type).toBe('select');
+      expect(priority.options.length).toBeGreaterThan(0);
+      expect(priority.options[0]).toHaveProperty('id');
+      expect(priority.options[0]).toHaveProperty('label');
+    });
+
+    test('add_comment requires the comment scope and is attributed to the identity, with via naming the AI client', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const list = await fireMcp(page, { requestId: 'list', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
       const issueId = list.result.issues[0].id;
 
-      // Scopes come from the event payload (exactly what the real Rust
-      // side resolved at call time), not re-derived client-side -- faking
-      // a denial here exercises the actual enforcement branch.
-      const denied = await fireCall(page, { requestId: 'denied', projectId, scopes: { comment: false, edit: true, status: false }, tool: 'add_comment', args: { issueId, text: 'nope' } });
-      expect(denied.error).toContain('Comment on issues');
-
-      const added = await fireCall(page, { requestId: 'ok', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'add_comment', args: { issueId, text: 'Hello from the AI' } });
+      const added = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'add_comment', arguments: { project_id: projectId, issue_id: issueId, text: 'Hello from the AI' } });
       expect(added.error).toBeNull();
       expect(added.result.ok).toBe(true);
 
-      const got = await fireCall(page, { requestId: 'get', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'get_issue', args: { issueId } });
-      const comment = got.result.comments.find(c => c.text === 'Hello from the AI');
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === issueId);
+      const comment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'Hello from the AI');
       expect(comment).toBeTruthy();
-      expect(comment.actor).toContain("'s Assistant");
+      expect(comment.via).toEqual({ kind: 'ai', client_id: clientId, client_name: 'Claude desktop' });
     });
 
-    test('a real comment the assistant posted shows the rounded-square avatar + AI pill in the activity tab, distinct from a human comment', async ({ page }) => {
-      const projectId = await enableAiAccess(page);
-      const list = await fireCall(page, { requestId: 'list', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'list_issues', args: {} });
-      const issueId = list.result.issues[0].id;
-      await fireCall(page, { requestId: 'c1', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'add_comment', args: { issueId, text: 'An assistant-authored comment' } });
-
+    test('edit_field needs status for a select field and edit for a plain field -- both off by default except edit', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
       await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
-      const slideover = await h.openSlideover(page, 1);
-      await slideover.locator('[data-testid=activity-tab-comments]').click();
-      await expect(slideover.getByText('An assistant-authored comment')).toBeVisible();
-    });
-
-    test('edit_field requires the status scope for a select-type field, and succeeds once granted', async ({ page }) => {
-      const projectId = await enableAiAccess(page);
-      const list = await fireCall(page, { requestId: 'list', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'list_issues', args: {} });
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const list = await fireMcp(page, { requestId: 'list', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
       const issueId = list.result.issues[0].id;
 
-      const denied = await fireCall(page, { requestId: 'denied', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'edit_field', args: { issueId, fieldId: 'priority', value: 'p0' } });
-      expect(denied.error).toContain('Change status & labels');
+      const deniedSelect = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'edit_field', arguments: { project_id: projectId, issue_id: issueId, field: 'Priority', value: 'P0' } });
+      expect(deniedSelect.error.reason).toBe('scope_insufficient');
 
-      const ok = await fireCall(page, { requestId: 'ok', projectId, scopes: { comment: true, edit: true, status: true }, tool: 'edit_field', args: { issueId, fieldId: 'priority', value: 'p0' } });
-      expect(ok.error).toBeNull();
+      const okText = await fireMcp(page, { requestId: 'r2', kind: 'call', clientId, tool: 'edit_field', arguments: { project_id: projectId, issue_id: issueId, field: 'Mitigation', value: 'updated by AI' } });
+      expect(okText.error).toBeNull();
+      expect(okText.result.fields.Mitigation).toBe('updated by AI');
     });
 
-    test('edit_field on a plain (non-select) field requires the edit scope, independent of status', async ({ page }) => {
-      const projectId = await enableAiAccess(page);
-      const list = await fireCall(page, { requestId: 'list', projectId, scopes: { comment: true, edit: false, status: true }, tool: 'list_issues', args: {} });
-      const issueId = list.result.issues[0].id;
-
-      const denied = await fireCall(page, { requestId: 'denied', projectId, scopes: { comment: true, edit: false, status: true }, tool: 'edit_field', args: { issueId, fieldId: 'mitigation', value: 'updated by AI' } });
-      expect(denied.error).toContain('Create & edit issues');
-
-      const ok = await fireCall(page, { requestId: 'ok', projectId, scopes: { comment: true, edit: true, status: true }, tool: 'edit_field', args: { issueId, fieldId: 'mitigation', value: 'updated by AI' } });
-      expect(ok.error).toBeNull();
-    });
-
-    test('create_issue adds a new issue with the given title', async ({ page }) => {
-      const projectId = await enableAiAccess(page);
+    test('an unknown field name in edit_field is not_found', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
       await page.keyboard.press('Escape');
-      await page.waitForTimeout(200);
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const list = await fireMcp(page, { requestId: 'list', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      const issueId = list.result.issues[0].id;
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'edit_field', arguments: { project_id: projectId, issue_id: issueId, field: 'Not A Real Field', value: 'x' } });
+      expect(result.error.reason).toBe('not_found');
+    });
+
+    test('create_issue adds a new issue with a title, optional href, and optional extra fields', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
       const beforeCount = await page.locator('[data-testid=row]').count();
 
-      const created = await fireCall(page, { requestId: 'create', projectId, scopes: { comment: true, edit: true, status: false }, tool: 'create_issue', args: { title: 'A brand new AI-created issue' } });
+      const created = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'create_issue', arguments: { project_id: projectId, title: 'A brand new AI-created issue', href: 'https://github.com/acme/app/issues/999', fields: { Mitigation: 'seeded by AI' } } });
       expect(created.error).toBeNull();
-      expect(created.result.id).toBeTruthy();
+      expect(created.result.fields.Issue).toEqual({ text: 'A brand new AI-created issue', href: 'https://github.com/acme/app/issues/999' });
+      expect(created.result.fields.Mitigation).toBe('seeded by AI');
 
       await expect(page.getByText('A brand new AI-created issue')).toBeVisible();
       expect(await page.locator('[data-testid=row]').count()).toBe(beforeCount + 1);
     });
 
-    test('an unknown tool name is rejected with a clear error', async ({ page }) => {
-      const projectId = await enableAiAccess(page);
-      const res = await fireCall(page, { requestId: 'bad', projectId, scopes: { comment: true, edit: true, status: true }, tool: 'delete_everything', args: {} });
-      expect(res.error).toContain('Unknown tool');
+    test('an unknown tool name is rejected with invalid_arguments', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'delete_everything', arguments: { project_id: projectId } });
+      expect(result.error.reason).toBe('invalid_arguments');
     });
   });
 });

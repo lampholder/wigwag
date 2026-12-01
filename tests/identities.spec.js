@@ -852,18 +852,42 @@ test.describe('Identity name (AI assistant display name)', () => {
     expect(newComment.actor).toBe('tom@example.com'); // name doesn't change comment authorship either
   });
 
-  test('when set, drives the AI assistant display name shown in the AI access panel; falls back to the old label-based name when blank', async ({ page }) => {
-    await h.stubAiAccessTauri(page);
+  test('when set, drives the AI assistant display name attributed to AI-authored comments; falls back to the old label-based name when blank', async ({ page }) => {
+    await h.stubMcpTauri(page);
     await h.gotoTracker(page);
     await page.waitForTimeout(300);
 
+    await h.openSettingsSection(page, 'aiClients');
+    await page.locator('[data-testid=ai-client-new-name]').fill('Claude desktop');
+    await page.locator('[data-testid=ai-client-add]').click();
+    await page.waitForTimeout(150);
+    const snippet = await page.locator('[data-testid=ai-client-config-snippet]').textContent();
+    const clientId = JSON.parse(snippet).mcpServers.wigwag.args[1];
+    await page.locator('[data-testid=settings-close-btn]').click();
+    await page.waitForTimeout(150);
+
     await h.openProjectPanel(page);
     await h.selectProjectPanelSection(page, 'aiAccess');
-    await page.locator('[data-testid=ai-access-toggle]').click();
+    await page.locator('[data-testid=ai-access-client-select]').selectOption({ label: 'Claude desktop' });
+    await page.locator('[data-testid=ai-access-share-btn]').click();
     await page.waitForTimeout(200);
-    await expect(page.getByText("Personal's Assistant")).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
+    await page.waitForTimeout(150);
+
+    const projectId = await h.activeMilestoneId(page);
+    const fireMcp = async (payload) => {
+      await page.evaluate((p) => window.__fireMcpRequest(p), payload);
+      await page.waitForTimeout(250);
+      return page.evaluate(() => window.__lastMcpResult);
+    };
+    const list = await fireMcp({ requestId: 'list', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+    const issueId = list.result.issues[0].id;
+
+    await fireMcp({ requestId: 'c1', kind: 'call', clientId, tool: 'add_comment', arguments: { project_id: projectId, issue_id: issueId, text: 'Before the rename' } });
+    let doc = await h.readActiveMilestoneDoc(page);
+    let issue = doc.issues.find(i => i.id === issueId);
+    let comment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'Before the rename');
+    expect(comment.actor).toContain("Personal's Assistant");
 
     await h.openSettings(page);
     await page.locator('[data-testid=settings-identity-name]').fill('Priya');
@@ -871,9 +895,10 @@ test.describe('Identity name (AI assistant display name)', () => {
     await page.mouse.click(10, 10);
     await page.waitForTimeout(150);
 
-    await h.openProjectPanel(page);
-    await h.selectProjectPanelSection(page, 'aiAccess');
-    await expect(page.getByText("Priya's Assistant")).toBeVisible();
-    await expect(page.getByText("Personal's Assistant")).toHaveCount(0);
+    await fireMcp({ requestId: 'c2', kind: 'call', clientId, tool: 'add_comment', arguments: { project_id: projectId, issue_id: issueId, text: 'After the rename' } });
+    doc = await h.readActiveMilestoneDoc(page);
+    issue = doc.issues.find(i => i.id === issueId);
+    comment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'After the rename');
+    expect(comment.actor).toContain("Priya's Assistant");
   });
 });

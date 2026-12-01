@@ -11,7 +11,7 @@ use identity_credentials::{identity_credential_delete, identity_credential_get, 
 mod media_storage;
 use media_storage::{media_store_exists, media_store_list, media_store_materialize_friendly, media_store_read, media_store_reveal_path, media_store_write, read_external_file};
 mod mcp_socket;
-use mcp_socket::{mcp_note_active_project, mcp_respond, mcp_set_enabled, McpSocketState};
+use mcp_socket::{mcp_note_active_project, mcp_respond, mcp_set_enabled, mcp_sidecar_path, McpSocketState};
 use tauri::Manager;
 
 // Tracker: Connected Sources (Phase 1) risk-reduction spike. A trivial,
@@ -149,7 +149,8 @@ fn main() {
             open_project_window,
             mcp_set_enabled,
             mcp_note_active_project,
-            mcp_respond
+            mcp_respond,
+            mcp_sidecar_path
         ])
         .setup(|_app| {
             #[cfg(target_os = "macos")]

@@ -234,6 +234,18 @@ pub fn teardown_on_window_destroyed(state: &McpSocketState) {
     }
 }
 
+// Spec section 12.1: "Resolve the real sidecar path at runtime rather
+// than hardcoding it." Tauri's externalBin convention installs a sidecar
+// binary alongside the main executable, so the main binary's own
+// current_exe() directory is exactly where to look.
+#[tauri::command]
+pub fn mcp_sidecar_path() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or_else(|| "no parent directory for current_exe()".to_string())?;
+    let name = if cfg!(windows) { "wigwag-mcp.exe" } else { "wigwag-mcp" };
+    Ok(dir.join(name).to_string_lossy().into_owned())
+}
+
 #[tauri::command]
 pub fn mcp_note_active_project(
     state: tauri::State<'_, McpSocketState>,

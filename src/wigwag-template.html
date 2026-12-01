@@ -365,7 +365,7 @@
       <sc-if value="{{ aiAccessChip }}" hint-placeholder-val="{{ false }}">
         <span data-testid="ai-access-chip" sc-camel-on-click="{{ aiAccessChip.onClick }}" style="display:flex; align-items:center; gap:7px; padding:6px 12px; border-radius:20px; background: var(--c2); color: var(--c3); font-size:12px; font-weight:600; cursor:pointer;">
           <span style="width:6px; height:6px; border-radius:50%; background: var(--c3); animation: pendingPulse 2s ease-in-out infinite;"></span>
-          AI access · expires {{ aiAccessChip.expiryLabel }}
+          AI access · {{ aiAccessChip.countLabel }}
         </span>
       </sc-if>
       <button data-testid="btn-notes" sc-camel-on-click="{{ onToggleNotes }}" title="Project notes &amp; comments" style="display:flex; align-items:center; gap:6px; padding:7px 13px; border:1px solid var(--border); background:color-mix(in oklch, var(--surface) 80%, transparent); border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; color: {{ notesButtonColor }}; font-family:inherit;" style-hover="background: var(--surface-hover);">
@@ -2997,21 +2997,22 @@
 
       <sc-if value="{{ note.isAiAccess }}" hint-placeholder-val="{{ false }}">
       <div style="padding:16px 24px 28px;">
-        <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:9px;">AI ACCESS</div>
-        <div style="font-size:12px; color: var(--text-tertiary); line-height:1.4; max-width:440px; margin-bottom:14px;">Lets an AI assistant read and act on this project only, through a project-scoped connection. Off by default, and never silent.</div>
-        <sc-if value="{{ !note.aiAccessPanel.isTauri }}" hint-placeholder-val="{{ false }}">
+        <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:9px;">SHARE WITH AI</div>
+        <div style="font-size:12px; color: var(--text-tertiary); line-height:1.4; max-width:440px; margin-bottom:14px;">Lets an AI Client (configured once in Settings > AI Clients) read and act on this project, within scopes and a time limit you set here. Off by default, and never silent.</div>
+        <sc-if value="{{ !note.shareWithAiPanel.isTauri }}" hint-placeholder-val="{{ false }}">
           <div data-testid="ai-access-no-tauri" style="font-size:11.5px; color: var(--text-tertiary); line-height:1.4; max-width:440px;">AI access needs the desktop app — it runs a small local server that only the Tauri build can provide.</div>
         </sc-if>
-        <sc-if value="{{ note.aiAccessPanel.isTauri }}" hint-placeholder-val="{{ true }}">
-          <div data-testid="ai-access-toggle" sc-camel-on-click="{{ note.aiAccessPanel.onToggleEnabled }}" style="display:flex; align-items:center; gap:10px; cursor:pointer; padding:10px 12px; border:1px solid var(--border); border-radius:8px; background: var(--surface-page); max-width:440px; box-sizing:border-box; margin-bottom:14px;">
-            <span style="flex-shrink:0; width:34px; height:19px; border-radius:999px; background: {{ note.aiAccessPanel.toggleTrackBg }}; position:relative; transition:background 0.15s ease;">
-              <span style="display:block; width:15px; height:15px; border-radius:50%; background:#fff; position:absolute; top:2px; left:0; transform: {{ note.aiAccessPanel.toggleThumbTransform }}; transition:transform 0.15s ease; box-shadow:0 1px 2px var(--sh7);"></span>
-            </span>
-            <span style="font-size:13px; font-weight:600;">Enable AI access for this project</span>
-          </div>
-          <sc-if value="{{ note.aiAccessPanel.enabled }}" hint-placeholder-val="{{ false }}">
+        <sc-if value="{{ note.shareWithAiPanel.isTauri }}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{ !note.shareWithAiPanel.hasClients }}" hint-placeholder-val="{{ false }}">
+            <div style="font-size:11.5px; color: var(--text-tertiary); line-height:1.4; max-width:440px;">No AI Clients configured yet. Add one in <span data-testid="ai-access-goto-clients" sc-camel-on-click="{{ onGotoAiClientsSettings }}" style="color: var(--accent-ink); font-weight:600; cursor:pointer;">Settings > AI Clients</span> first, then come back here to share this project with it.</div>
+          </sc-if>
+          <sc-if value="{{ note.shareWithAiPanel.hasClients }}" hint-placeholder-val="{{ true }}">
+            <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:6px;">AI CLIENT</div>
+            <sc-raw-select data-testid="ai-access-client-select" value="{{ note.shareWithAiPanel.selectedClientId }}" sc-camel-on-change="{{ note.shareWithAiPanel.onSelectClient }}" style="width:100%; max-width:420px; box-sizing:border-box; padding:6px 8px; border:1px solid var(--border); border-radius:6px; font-size:13px; font-family:inherit; margin-bottom:14px;">
+              <sc-for list="{{ note.shareWithAiPanel.clientOptions }}" as="opt" hint-placeholder-count="1"><option value="{{ opt.id }}">{{ opt.label }}</option></sc-for>
+            </sc-raw-select>
             <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:8px;">SCOPE</div>
-            <sc-for list="{{ note.aiAccessPanel.scopeRows }}" as="sr" hint-placeholder-count="3">
+            <sc-for list="{{ note.shareWithAiPanel.scopeRows }}" as="sr" hint-placeholder-count="3">
               <div data-testid="ai-access-scope-row" data-scope="{{ sr.id }}" sc-camel-on-click="{{ sr.onToggle }}" style="display:flex; align-items:center; gap:8px; cursor:pointer; padding:4px 0; max-width:420px;">
                 <span style="width:15px; height:15px; border-radius:4px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; flex-shrink:0; border: 1.5px solid var(--n30); background: {{ sr.checkBg }};">
                   <sc-if value="{{ sr.checked }}" hint-placeholder-val="{{ false }}"><span style="color:var(--ink-on-accent); font-size:10px; line-height:1;">✓</span></sc-if>
@@ -3019,30 +3020,26 @@
                 <span style="font-size:13px;">{{ sr.label }}</span>
               </div>
             </sc-for>
-            <div style="display:flex; align-items:center; justify-content:space-between; max-width:420px; margin-top:16px; margin-bottom:4px;">
-              <span style="font-size:12.5px; color: var(--text-secondary);">EXPIRES {{ note.aiAccessPanel.expiryLabel }}</span>
-              <span data-testid="ai-access-renew" sc-camel-on-click="{{ note.aiAccessPanel.onRenew }}" style="font-size:12px; font-weight:600; color: var(--accent-ink); border:1px solid var(--accent-fill); border-radius:999px; padding:3px 11px; cursor:pointer;">Renew 4h</span>
-            </div>
-            <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-top:18px; margin-bottom:8px;">IDENTITY</div>
-            <div style="display:flex; align-items:center; gap:10px; max-width:420px;">
-              <span style="flex-shrink:0; width:26px; height:26px; border-radius:8px; background: var(--accent-fill); color:#fff; display:flex; align-items:center; justify-content:center; font-size:12px; font-weight:700;">{{ note.aiAccessPanel.identityInitial }}</span>
-              <div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                  <span style="font-size:12.5px; font-weight:600;">{{ note.aiAccessPanel.identityLabel }}</span>
-                  <span style="font-size:9.5px; font-weight:700; letter-spacing:0.04em; text-transform:uppercase; color: var(--c3); background: var(--c2); padding:2px 5px; border-radius:4px;">AI</span>
+            <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-top:16px; margin-bottom:6px;">DURATION</div>
+            <sc-raw-select data-testid="ai-access-duration-select" value="{{ note.shareWithAiPanel.durationMs }}" sc-camel-on-change="{{ note.shareWithAiPanel.onDurationChange }}" style="width:100%; max-width:420px; box-sizing:border-box; padding:6px 8px; border:1px solid var(--border); border-radius:6px; font-size:13px; font-family:inherit; margin-bottom:14px;">
+              <option value="3600000">1 hour</option>
+              <option value="14400000">4 hours (default)</option>
+              <option value="86400000">1 day</option>
+              <option value="604800000">7 days (maximum)</option>
+            </sc-raw-select>
+            <span data-testid="ai-access-share-btn" sc-camel-on-click="{{ note.shareWithAiPanel.onShare }}" style="display:inline-block; cursor:pointer; padding:8px 16px; border-radius:7px; background: var(--accent-fill); color: var(--ink-on-accent); font-size:13px; font-weight:600;">Share this project</span>
+            <sc-if value="{{ note.shareWithAiPanel.activeGrants.length }}" hint-placeholder-val="{{ false }}">
+              <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-top:20px; margin-bottom:8px;">CURRENTLY SHARED WITH</div>
+              <sc-for list="{{ note.shareWithAiPanel.activeGrants }}" as="g" hint-placeholder-count="1">
+                <div data-testid="ai-access-grant-row" style="display:flex; align-items:center; justify-content:space-between; gap:10px; max-width:440px; padding:8px 0; border-top:1px solid var(--border-subtle);">
+                  <div>
+                    <div style="font-size:12.5px; font-weight:600;">{{ g.clientName }}</div>
+                    <div style="font-size:10.5px; color: var(--text-tertiary);">Expires {{ g.expiryLabel }}</div>
+                  </div>
+                  <span data-testid="ai-access-revoke-grant" sc-camel-on-click="{{ g.onRevoke }}" style="font-size:12px; font-weight:600; color: var(--c17); cursor:pointer; flex-shrink:0;">Revoke</span>
                 </div>
-                <div style="font-size:10.5px; color: var(--text-tertiary);">Writes are attributed to this identity, never to you directly.</div>
-              </div>
-            </div>
-            <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-top:18px; margin-bottom:6px;">CONNECTION</div>
-            <div style="display:flex; align-items:center; gap:8px; max-width:440px;">
-              <div data-testid="ai-access-connection-string" style="flex:1; min-width:0; font-size:11.5px; font-family: ui-monospace, monospace; padding:7px 10px; border:1px solid var(--border); border-radius:6px; background: var(--n33); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ note.aiAccessPanel.connectionString }}</div>
-              <span data-testid="ai-access-copy" sc-camel-on-click="{{ note.aiAccessPanel.onCopy }}" style="flex-shrink:0; font-size:12px; font-weight:600; color: var(--accent-ink); cursor:pointer;">{{ note.aiAccessPanel.copyLabel }}</span>
-            </div>
-            <div style="font-size:10.5px; color: var(--text-tertiary); line-height:1.4; max-width:440px; margin-top:6px;">Scoped to this project only. Revoking here invalidates the token immediately.</div>
-          </sc-if>
-          <sc-if value="{{ note.aiAccessPanel.errorText }}" hint-placeholder-val="{{ false }}">
-            <div data-testid="ai-access-error" style="font-size:11px; color: var(--c17); margin-top:10px;">{{ note.aiAccessPanel.errorText }}</div>
+              </sc-for>
+            </sc-if>
           </sc-if>
         </sc-if>
       </div>
@@ -3249,6 +3246,32 @@
                     <div data-testid="settings-enable-push-notifications" sc-camel-on-click="{{ onEnablePushNotifications }}" style="display:inline-block; margin-top:6px; font-size:12px; font-weight:500; color: var(--accent-ink); cursor:pointer;">Enable push notifications on this device</div>
                     <sc-if value="{{ hasPushNotificationsMessage }}" hint-placeholder-val="{{ false }}">
                       <div data-testid="settings-push-notifications-result" style="font-size:10.5px; color: var(--text-tertiary); line-height:1.4; max-width:420px; margin-top:6px;">{{ pushNotificationsMessage }}</div>
+                    </sc-if>
+                  </sc-if>
+                  <sc-if value="{{ settingsIsAiClients }}" hint-placeholder-val="{{ false }}">
+                    <sc-if value="{{ !aiClientsPanel.isTauri }}" hint-placeholder-val="{{ false }}">
+                      <div data-testid="ai-clients-no-tauri" style="font-size:11.5px; color: var(--text-tertiary); line-height:1.4; max-width:440px;">AI Clients need the desktop app — the MCP sidecar they launch only ships with the Tauri build.</div>
+                    </sc-if>
+                    <sc-if value="{{ aiClientsPanel.isTauri }}" hint-placeholder-val="{{ true }}">
+                      <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:8px;">CLIENTS</div>
+                      <sc-for list="{{ aiClientsPanel.clients }}" as="c" hint-placeholder-count="1">
+                        <div data-testid="ai-client-row" data-client-id="{{ c.id }}" style="border:1px solid var(--border); border-radius:8px; padding:12px 14px; max-width:460px; margin-bottom:10px;">
+                          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+                            <input data-testid="ai-client-name-input" value="{{ c.name }}" sc-camel-on-change="{{ c.onRename }}" style="flex:1; min-width:0; font-size:13px; font-weight:600; font-family:inherit; border:none; background:transparent; padding:2px 0;">
+                            <span data-testid="ai-client-revoke" sc-camel-on-click="{{ c.onRevoke }}" style="flex-shrink:0; font-size:12px; font-weight:600; color: var(--c17); cursor:pointer;">Revoke</span>
+                          </div>
+                          <div style="font-size:10.5px; color: var(--text-tertiary); margin-top:2px;">{{ c.projectCountLabel }}</div>
+                          <div style="display:flex; align-items:center; gap:8px; margin-top:10px;">
+                            <pre data-testid="ai-client-config-snippet" style="flex:1; min-width:0; margin:0; font-size:10.5px; font-family: ui-monospace, monospace; padding:8px 10px; border:1px solid var(--border-subtle); border-radius:6px; background: var(--n33); overflow-x:auto; white-space:pre;">{{ c.configSnippet }}</pre>
+                            <span data-testid="ai-client-copy-config" sc-camel-on-click="{{ c.onCopy }}" style="flex-shrink:0; font-size:12px; font-weight:600; color: var(--accent-ink); cursor:pointer;">{{ c.copyLabel }}</span>
+                          </div>
+                          <div style="font-size:10.5px; color: var(--text-tertiary); line-height:1.4; margin-top:6px;">Add this to your AI client's own MCP config and restart it once.</div>
+                        </div>
+                      </sc-for>
+                      <div style="display:flex; gap:6px; margin-top:8px; max-width:460px;">
+                        <input data-testid="ai-client-new-name" placeholder="e.g. Claude desktop" value="{{ aiClientsPanel.newName }}" sc-camel-on-change="{{ aiClientsPanel.onNewNameChange }}" style="flex:1; box-sizing:border-box; padding:7px 9px; border:1px solid var(--border); border-radius:6px; font-size:13px; font-family:inherit; background:transparent;">
+                        <span data-testid="ai-client-add" sc-camel-on-click="{{ aiClientsPanel.onAdd }}" style="cursor:pointer; font-size:16px; color: var(--accent-ink); padding:4px 8px;">+</span>
+                      </div>
                     </sc-if>
                   </sc-if>
                   <sc-if value="{{ settingsIsConnectedDataSources }}" hint-placeholder-val="{{ false }}">

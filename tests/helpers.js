@@ -668,53 +668,41 @@ async function mockGithubApi(page) {
 // window.__fireAiAccessCall({projectId, scopes, tool, args}) from a test
 // to simulate an incoming MCP tool call arriving via the real IPC path;
 // read window.__lastAiAccessToolResult for what the handler replied.
-async function stubAiAccessTauri(page) {
-  await page.addInitScript(() => {
-    window.__aiAccessFakeServer = { projects: {} };
-    window.__aiAccessEventListeners = {};
+// wigwag-mcp-spec.md: stubs enough of window.__TAURI__ for the webview's
+// own mcp_socket.js-facing bridge (mcpInitBridge/mcpSyncEnabled/
+// fetchAiSidecarPath) to run without throwing, same "fake just the IPC
+// surface, exercise the app's own real handler logic" approach
+// stubAiAccessTauri (the old per-project HTTP design's own version of
+// this helper) used. window.__fireMcpRequest(payload) simulates an
+// incoming {kind:'hello'|'call', clientId, tool?, arguments?} exactly as
+// the Rust socket relay would deliver one; window.__lastMcpResult holds
+// whatever the app replied with via mcp_respond, for assertions.
+async function stubMcpTauri(page, { sidecarPath } = {}) {
+  await page.addInitScript((sidecarPath) => {
+    window.__mcpEventListeners = {};
+    window.__mcpEnabled = false;
     window.__TAURI__ = window.__TAURI__ || {};
     window.__TAURI__.core = window.__TAURI__.core || {
       invoke: (cmd, args) => {
-        const srv = window.__aiAccessFakeServer;
-        if (cmd === 'ai_access_enable') {
-          const token = 'tok_' + Math.random().toString(36).slice(2);
-          srv.projects[args.projectId] = { token, comment: args.comment, edit: args.edit, status: args.status, expiresAtMs: Date.now() + 4 * 60 * 60 * 1000 };
-          return Promise.resolve({ port: 8934, token, expiresAtMs: srv.projects[args.projectId].expiresAtMs });
-        }
-        if (cmd === 'ai_access_set_scopes') {
-          const p = srv.projects[args.projectId];
-          if (p) { p.comment = args.comment; p.edit = args.edit; p.status = args.status; }
-          return Promise.resolve(null);
-        }
-        if (cmd === 'ai_access_disable') { delete srv.projects[args.projectId]; return Promise.resolve(null); }
-        if (cmd === 'ai_access_renew') {
-          const p = srv.projects[args.projectId];
-          if (p) p.expiresAtMs = Date.now() + 4 * 60 * 60 * 1000;
-          return Promise.resolve(p ? p.expiresAtMs : 0);
-        }
-        if (cmd === 'ai_access_get_state') {
-          const p = srv.projects[args.projectId];
-          if (!p) return Promise.resolve({ enabled: false, comment: false, edit: false, status: false, expiresAtMs: 0, tokenLast4: '', port: 8934 });
-          return Promise.resolve({ enabled: true, comment: p.comment, edit: p.edit, status: p.status, expiresAtMs: p.expiresAtMs, tokenLast4: p.token.slice(-4), port: 8934 });
-        }
-        if (cmd === 'ai_access_get_token') { const p = srv.projects[args.projectId]; return Promise.resolve(p ? p.token : null); }
-        if (cmd === 'ai_access_note_active_project') return Promise.resolve(null);
-        if (cmd === 'ai_access_tool_result') { window.__lastAiAccessToolResult = args; return Promise.resolve(null); }
+        if (cmd === 'mcp_set_enabled') { window.__mcpEnabled = args.enabled; return Promise.resolve(null); }
+        if (cmd === 'mcp_note_active_project') return Promise.resolve(null);
+        if (cmd === 'mcp_sidecar_path') return Promise.resolve(sidecarPath || '/Applications/Wigwag.app/Contents/MacOS/wigwag-mcp');
+        if (cmd === 'mcp_respond') { window.__lastMcpResult = args; return Promise.resolve(null); }
         return Promise.resolve(null);
       }
     };
     window.__TAURI__.event = window.__TAURI__.event || {
       listen: (name, cb) => {
-        window.__aiAccessEventListeners[name] = window.__aiAccessEventListeners[name] || [];
-        window.__aiAccessEventListeners[name].push(cb);
+        window.__mcpEventListeners[name] = window.__mcpEventListeners[name] || [];
+        window.__mcpEventListeners[name].push(cb);
         return Promise.resolve(() => {});
       }
     };
     window.__TAURI__.window = window.__TAURI__.window || { getCurrentWindow: () => ({ label: 'main' }) };
-    window.__fireAiAccessCall = (payload) => {
-      (window.__aiAccessEventListeners['ai-access:call'] || []).forEach(cb => cb({ payload }));
+    window.__fireMcpRequest = (payload) => {
+      (window.__mcpEventListeners['mcp:request'] || []).forEach(cb => cb({ payload }));
     };
-  });
+  }, sidecarPath);
 }
 
 // GitHub/Jira/Salesforce built-in linking is now a real, hardcoded
@@ -1611,7 +1599,7 @@ module.exports = {
   createNamedBlankProject,
   milestoneRow,
   mockGithubApi,
-  stubAiAccessTauri,
+  stubMcpTauri,
   mockGithubContentsApi,
   mockGithubRepoAccessApi,
   mockMatrixClientApi,

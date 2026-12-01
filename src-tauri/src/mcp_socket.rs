@@ -368,7 +368,15 @@ async fn handle_connection(
     // Per spec section 8.1, hello must be the first message on every new
     // connection; proto_version is checked locally (no webview round
     // trip needed for a pure constant comparison) before anything else.
+    // `call` (spec section 8.2) carries no client_id of its own -- the
+    // wire protocol establishes it once, via hello, for the connection's
+    // whole lifetime, so it must be remembered here rather than
+    // re-extracted from each call's own params (which was never sent and
+    // silently defaulted to "", matching no client and misreporting
+    // every single call as client_revoked -- a real bug this comment
+    // replaces, found via live testing).
     let mut said_hello = false;
+    let mut established_client_id = String::new();
     while let Ok(Some(line)) = lines.next_line().await {
         if line.trim().is_empty() {
             continue;
@@ -394,6 +402,7 @@ async fn handle_connection(
                     match relay(&app, &enabled, &pending, &active_windows, "hello", &client_id, None, Value::Null).await {
                         Ok(result) => {
                             said_hello = true;
+                            established_client_id = client_id;
                             success_line(
                                 parsed.id,
                                 serde_json::json!({ "proto_version": PROTO_VERSION, "app_version": APP_VERSION, "client_name": result.get("client_name").cloned().unwrap_or(Value::Null) }),
@@ -404,13 +413,12 @@ async fn handle_connection(
                 }
             }
             "call" if said_hello => {
-                let client_id = parsed.params.get("client_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let tool = parsed.params.get("tool").and_then(|v| v.as_str()).unwrap_or("").to_string();
                 let arguments = parsed.params.get("arguments").cloned().unwrap_or(Value::Null);
                 // relay() re-derives the target-window project hint from
                 // `arguments.project_id` itself -- no need to extract it
                 // here too.
-                match relay(&app, &enabled, &pending, &active_windows, "call", &client_id, Some(&tool), arguments).await {
+                match relay(&app, &enabled, &pending, &active_windows, "call", &established_client_id, Some(&tool), arguments).await {
                     Ok(result) => success_line(parsed.id, result),
                     Err((reason, message)) => error_line(parsed.id, reason, &message),
                 }
@@ -522,6 +530,17 @@ mod tests {
         .unwrap();
         assert_eq!(call.method, "call");
         assert_eq!(call.params["tool"], "list_projects");
+        // This real sidecar payload carries no client_id (spec section
+        // 8.2's own wire format: it's established once via hello, not
+        // repeated per call) -- this fixture already proved that the
+        // day it was captured, but nothing asserted on it, so
+        // handle_connection's "call" branch spent a while quietly
+        // re-reading a field from here that was never sent, always
+        // getting an empty client_id and misreporting every call as
+        // client_revoked regardless of real client/grant state (found
+        // via live testing). Asserting it explicitly now so a future
+        // change can't silently reintroduce that assumption.
+        assert!(call.params.get("client_id").is_none());
     }
 
     #[test]

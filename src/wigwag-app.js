@@ -2943,8 +2943,28 @@ class Component extends DCLogic {
     // uses (spec section 9.7's optional href).
     const titleValue = href ? { title: trimmed, href } : trimmed;
     await this.aiAppendFieldEntry(projectId, live, id, 'title', { value: titleValue }, owner, false, via);
+    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+    // Mirrors createIssueFromText's own defaulting loop (the human
+    // "add item" path) -- without this, a configured field default
+    // (e.g. Priority defaulting to P2) silently never applied to an
+    // AI-created issue, unlike every other way of creating one.
+    // buildDefaultValues() (used for the live path's initial render)
+    // only builds an empty-shape placeholder -- it has nothing to do
+    // with a field's actual configured defaultValue.
+    const explicitKeys = new Set();
     if (fieldsMap && typeof fieldsMap === 'object') {
-      const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+      for (const key in fieldsMap) {
+        const resolved = this.aiResolveFieldDef(fieldDefs, key);
+        if (resolved) explicitKeys.add(resolved.colId);
+      }
+    }
+    for (const colId in fieldDefs) {
+      if (colId === 'title' || explicitKeys.has(colId)) continue;
+      const def = fieldDefs[colId];
+      if (!def.defaultValue) continue;
+      await this.aiAppendFieldEntry(projectId, live, id, colId, { value: def.defaultValue }, owner, false, via);
+    }
+    if (fieldsMap && typeof fieldsMap === 'object') {
       for (const key in fieldsMap) {
         const resolved = this.aiResolveFieldDef(fieldDefs, key);
         if (!resolved || resolved.colId === 'title') continue;

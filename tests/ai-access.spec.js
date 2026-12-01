@@ -336,6 +336,58 @@ test.describe('AI Access (wigwag-mcp-spec.md)', () => {
       expect(await page.locator('[data-testid=row]').count()).toBe(beforeCount + 1);
     });
 
+    // Reported live: a configured field default (Settings > field editor
+    // > Default value) silently never applied to an issue created via
+    // MCP, unlike every other way of creating one (the human "add item"
+    // flow, createIssueFromText, has its own dedicated defaulting loop
+    // that aiCreateIssue never had an equivalent of).
+    test('create_issue applies a field\'s configured default value, same as creating an issue by hand', async ({ page }) => {
+      await h.openFieldEditor(page, 'rag');
+      await page.waitForTimeout(200);
+      await page.locator('[data-testid=field-editor-default-value-select]').selectOption({ label: 'On track' });
+      await page.waitForTimeout(200);
+      await page.locator('[data-testid=field-editor] button', { hasText: 'Done' }).click();
+      await page.waitForTimeout(200);
+
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+
+      const created = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'create_issue', arguments: { project_id: projectId, title: 'An issue that should pick up the RAG default' } });
+      expect(created.error).toBeNull();
+      expect(created.result.fields.RAG).toEqual({ id: expect.any(String), label: 'On track' });
+
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === created.result.id);
+      const entry = h.latestFieldHistoryEntry(issue, 'rag');
+      expect(entry).toBeTruthy();
+      expect(entry.value).toBe(doc.fieldDefs.rag.options.find(o => o.label === 'On track').id);
+    });
+
+    // A default should apply only to a field the caller didn't already
+    // explicitly set -- an explicit value in `fields` must win, not get
+    // overwritten by the default.
+    test('an explicit field value in create_issue wins over that field\'s configured default', async ({ page }) => {
+      await h.openFieldEditor(page, 'rag');
+      await page.waitForTimeout(200);
+      await page.locator('[data-testid=field-editor-default-value-select]').selectOption({ label: 'On track' });
+      await page.waitForTimeout(200);
+      await page.locator('[data-testid=field-editor] button', { hasText: 'Done' }).click();
+      await page.waitForTimeout(200);
+
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+
+      const created = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'create_issue', arguments: { project_id: projectId, title: 'An issue with an explicit RAG value', fields: { RAG: 'Off track' } } });
+      expect(created.error).toBeNull();
+      expect(created.result.fields.RAG).toEqual({ id: expect.any(String), label: 'Off track' });
+    });
+
     test('an unknown tool name is rejected with invalid_arguments', async ({ page }) => {
       const clientId = await addAiClient(page, 'Claude desktop');
       await shareProjectWith(page, 'Claude desktop');

@@ -463,6 +463,28 @@ mod tests {
         assert_eq!(p.params["tool"], "list_issues");
     }
 
+    // The exact two lines captured from a real wigwag-mcp sidecar binary
+    // talking to a fake socket peer during Phase 3's own manual
+    // end-to-end smoke test (hello, then call for list_projects) -- not
+    // a shape I'm assuming the sidecar sends, but what it actually did.
+    #[test]
+    fn parses_the_real_hello_and_call_lines_a_live_sidecar_actually_sent() {
+        let hello = parse_request_line(
+            r#"{"jsonrpc":"2.0","id":1,"method":"hello","params":{"client_id":"cl_smoke_test","proto_version":1,"sidecar_version":"0.1.0"}}"#,
+        )
+        .unwrap();
+        assert_eq!(hello.method, "hello");
+        assert_eq!(hello.params["client_id"], "cl_smoke_test");
+        assert_eq!(hello.params["proto_version"], 1);
+
+        let call = parse_request_line(
+            r#"{"jsonrpc":"2.0","id":1,"method":"call","params":{"arguments":{},"tool":"list_projects"}}"#,
+        )
+        .unwrap();
+        assert_eq!(call.method, "call");
+        assert_eq!(call.params["tool"], "list_projects");
+    }
+
     #[test]
     fn missing_method_is_a_clear_error_not_a_panic() {
         let err = parse_request_line(r#"{"jsonrpc":"2.0","id":1,"params":{}}"#).unwrap_err();

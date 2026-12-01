@@ -5,7 +5,7 @@
 # while letting the MCP sidecar's own crates live as sibling directories
 # here instead of a separate, disconnected Cargo project.
 [workspace]
-members = [".", "wigwag-mcp-proto"]
+members = [".", "wigwag-mcp-proto", "wigwag-mcp"]
 resolver = "2"
 
 [package]

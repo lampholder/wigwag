@@ -3033,6 +3033,11 @@ class Component extends DCLogic {
         return {
           id: c.id,
           name: c.name,
+          // Spec 12.1 also asks for "whether currently connected" -- not
+          // meaningful under this architecture's own v1 simplification
+          // (the sidecar connects fresh per tool call, not a persistent
+          // session, so there's no live connection state to show here).
+          createdLabel: 'Added ' + new Date(c.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
           projectCountLabel: grantCount + ' project' + (grantCount === 1 ? '' : 's') + ' shared',
           configSnippet: this.aiClientConfigSnippet(c),
           copyLabel: s.aiClientConfigCopyLabel,

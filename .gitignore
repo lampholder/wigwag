@@ -4,6 +4,7 @@ playwright-report/
 src-tauri/target/
 src-tauri/dist/
 src-tauri/gen/
+src-tauri/binaries/
 .DS_Store
 
 # Repo-root junk drawer (personal data exports, one-off design-handoff

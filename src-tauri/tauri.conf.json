@@ -5,8 +5,8 @@
   "identifier": "uk.lant.wigwag",
   "build": {
     "frontendDist": "dist",
-    "beforeBuildCommand": "node src-tauri/copy-dist.js",
-    "beforeDevCommand": "node src-tauri/copy-dist.js"
+    "beforeBuildCommand": "node src-tauri/copy-dist.js && node src-tauri/build-sidecar.js",
+    "beforeDevCommand": "node src-tauri/copy-dist.js && node src-tauri/build-sidecar.js"
   },
   "app": {
     "withGlobalTauri": true,
@@ -27,6 +27,9 @@
     "active": true,
     "targets": "all",
     "createUpdaterArtifacts": true,
+    "externalBin": [
+      "binaries/wigwag-mcp"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

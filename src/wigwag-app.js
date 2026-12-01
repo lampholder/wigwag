@@ -2653,7 +2653,13 @@ class Component extends DCLogic {
   }
   mcpHandleHello(clientId) {
     const client = this.state.aiClients.find(c => c.id === clientId);
-    if (!client || client.revoked) throw mcpError('client_revoked', '');
+    // Spec section 8.1 distinguishes "no such client" from "revoked" for
+    // hello specifically (unlike `call`'s error table, section 8.2, which
+    // only has client_revoked) -- unknown_client's message template
+    // (wigwag-mcp-proto's ErrorReason::message) is unformatted, so the
+    // full sentence is supplied here, not a substitutable detail.
+    if (!client) throw mcpError('unknown_client', 'No AI client with this ID is configured in Wigwag.');
+    if (client.revoked) throw mcpError('client_revoked', '');
     return { client_name: client.name };
   }
   // tool dispatch + authorization (spec section 10's ordered checks, via
@@ -2753,6 +2759,15 @@ class Component extends DCLogic {
       .map(c => ({ actor: c.actor, text: c.text, timestamp: mcpIsoTimestamp(c.sortKey) }));
   }
   async aiListProjects(clientId) {
+    // Spec section 10: "Apply these checks on every call, in order: 1.
+    // The client exists and is not revoked... 2. list_projects takes no
+    // project; it returns the projects that have an active grant..." --
+    // step 1 still applies to list_projects, it's not exempt from it.
+    // Without this, a revoked client silently got an empty list instead
+    // of client_revoked, while every other tool correctly rejected it --
+    // reported live via Claude desktop testing.
+    const client = this.state.aiClients.find(c => c.id === clientId);
+    if (!client || client.revoked) throw mcpError('client_revoked', '');
     const nowMs = Date.now();
     const projects = (this.state.projects || [])
       .map(p => {
@@ -13269,7 +13284,14 @@ class Component extends DCLogic {
           weight: d.id === activeProjectPanelSectionId ? '600' : '450',
           color: d.id === 'danger' ? 'var(--c17)' : (d.id === activeProjectPanelSectionId ? 'var(--text-primary)' : 'var(--n23)'),
           bg: d.id === activeProjectPanelSectionId ? 'var(--surface-selected)' : 'transparent',
-          onPick: () => this.setState({ projectPanelSection: d.id })
+          // openShareWithAiDialog() seeds aiShareClientId/scopes/duration
+          // fresh -- without this, aiShareClientId stayed '' forever
+          // (its initial-state value) unless a user happened to manually
+          // re-touch the client dropdown, even though a lone client's
+          // <select> already visually showed it as chosen. createAiGrant()
+          // then silently no-ops on an empty aiShareClientId, which is
+          // exactly "clicking Share does nothing" -- reported live.
+          onPick: () => { if (d.id === 'aiAccess') this.openShareWithAiDialog(); this.setState({ projectPanelSection: d.id }); }
         })),
         isNotes: activeProjectPanelSectionId === 'notes',
         isSync: activeProjectPanelSectionId === 'sync',

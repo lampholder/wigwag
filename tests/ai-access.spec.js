@@ -101,6 +101,25 @@ test.describe('AI Access (wigwag-mcp-spec.md)', () => {
       expect(await page.locator('[data-testid=ai-access-grant-row]').count()).toBe(0);
     });
 
+    // Regression: openShareWithAiDialog() (seeds aiShareClientId with
+    // the lone client) was defined but never actually called when the
+    // panel opened, so clicking Share silently no-op'd on an empty
+    // aiShareClientId -- a real <select> with one option still shows it
+    // as chosen, so nothing in the UI itself hinted anything was wrong.
+    // Deliberately does NOT touch the client dropdown, unlike
+    // shareProjectWith() above, so this exercises exactly the path that
+    // broke: open the panel, click Share, nothing else.
+    test('clicking Share actually creates a grant without first touching the client dropdown', async ({ page }) => {
+      await addAiClient(page, 'Claude desktop');
+      await h.openProjectPanel(page);
+      await h.selectProjectPanelSection(page, 'aiAccess');
+      await page.waitForTimeout(150);
+      await page.locator('[data-testid=ai-access-share-btn]').click();
+      await page.waitForTimeout(200);
+      await expect(page.locator('[data-testid=ai-access-grant-row]')).toHaveCount(1);
+      await expect(page.locator('[data-testid=ai-access-grant-row]')).toContainText('Claude desktop');
+    });
+
     test('revoking a client also revokes its grants immediately', async ({ page }) => {
       await addAiClient(page, 'Claude desktop');
       await shareProjectWith(page, 'Claude desktop');
@@ -125,14 +144,52 @@ test.describe('AI Access (wigwag-mcp-spec.md)', () => {
       await expect(page.locator('[data-testid=ai-access-chip]')).toContainText('1 project');
     });
 
-    test('hello: an unknown or revoked client is rejected with client_revoked', async ({ page }) => {
+    test('hello: an unknown client id gets unknown_client, a real-but-revoked one gets client_revoked', async ({ page }) => {
       let result = await fireMcp(page, { requestId: 'h1', kind: 'hello', clientId: 'cl_does_not_exist' });
-      expect(result.error.reason).toBe('client_revoked');
+      expect(result.error.reason).toBe('unknown_client');
 
       const clientId = await addAiClient(page, 'Claude desktop');
       result = await fireMcp(page, { requestId: 'h2', kind: 'hello', clientId });
       expect(result.error).toBeNull();
       expect(result.result.client_name).toBe('Claude desktop');
+
+      await h.openSettingsSection(page, 'aiClients');
+      await page.locator('[data-testid=ai-client-revoke]').click();
+      await page.waitForTimeout(150);
+      result = await fireMcp(page, { requestId: 'h3', kind: 'hello', clientId });
+      expect(result.error.reason).toBe('client_revoked');
+    });
+
+    // Reported live via Claude desktop: list_projects silently skipped
+    // the client_revoked check every other tool goes through, returning
+    // an empty list for a revoked client instead of rejecting it --
+    // indistinguishable from "nothing shared yet".
+    test('a revoked client gets client_revoked from every tool, including list_projects (not just an empty list)', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      await shareProjectWith(page, 'Claude desktop');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(150);
+      const projectId = await h.activeMilestoneId(page);
+
+      await h.openSettingsSection(page, 'aiClients');
+      await page.locator('[data-testid=ai-client-revoke]').click();
+      await page.waitForTimeout(150);
+
+      let result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_projects', arguments: {} });
+      expect(result.error.reason).toBe('client_revoked');
+
+      result = await fireMcp(page, { requestId: 'r2', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      expect(result.error.reason).toBe('client_revoked');
+    });
+
+    // The flip side of the same report: an active (non-revoked) client
+    // with simply no grant for a project must get not_in_scope, not be
+    // conflated with client_revoked.
+    test('an active client with no grants gets not_in_scope from list_issues, not client_revoked', async ({ page }) => {
+      const clientId = await addAiClient(page, 'Claude desktop');
+      const projectId = await h.activeMilestoneId(page);
+      const result = await fireMcp(page, { requestId: 'r1', kind: 'call', clientId, tool: 'list_issues', arguments: { project_id: projectId } });
+      expect(result.error.reason).toBe('not_in_scope');
     });
 
     test('list_projects is empty with no grant, and reflects a real grant once shared -- with the default scopes and a real ISO expiry', async ({ page }) => {

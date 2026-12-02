@@ -243,6 +243,34 @@ pub struct EditFieldParams {
     pub value: Value,
 }
 
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct DeleteIssueParams {
+    pub project_id: String,
+    pub issue_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
+pub struct EditSchemaParams {
+    pub project_id: String,
+    /// "add_field" or "add_option".
+    pub operation: String,
+    /// add_field: the new field's label. add_option: the new option's label.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// add_field only: one of text, issue, date, select, multiselect.
+    #[serde(default)]
+    pub r#type: Option<String>,
+    /// add_field only, for select/multiselect: initial option labels.
+    #[serde(default)]
+    pub options: Option<Vec<String>>,
+    /// add_option only: the target field, by label or ID.
+    #[serde(default)]
+    pub field: Option<String>,
+    /// add_option only, optional.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
 /// The fixed tool list (spec section 9: "must not change based on
 /// grants. Projects are a parameter."). Order here is also the order
 /// `tools/list` advertises them in.
@@ -286,9 +314,21 @@ pub fn tool_list() -> Vec<ToolInfo> {
         },
         ToolInfo {
             name: "edit_field",
-            description: "Set one field on a Wigwag issue. For a select/multiselect field this needs the 'status' scope; every other field needs 'edit'.",
+            description: "Set one field on a Wigwag issue.",
             required_scope: Some("edit"),
             input_schema: schema_of::<EditFieldParams>,
+        },
+        ToolInfo {
+            name: "delete_issue",
+            description: "Delete a Wigwag issue.",
+            required_scope: Some("delete"),
+            input_schema: schema_of::<DeleteIssueParams>,
+        },
+        ToolInfo {
+            name: "edit_schema",
+            description: "Add a new field, or add a new option to an existing select/multiselect field, in a Wigwag project.",
+            required_scope: Some("schema"),
+            input_schema: schema_of::<EditSchemaParams>,
         },
     ]
 }
@@ -326,12 +366,17 @@ mod tests {
         let names: Vec<&str> = tool_list().iter().map(|t| t.name).collect();
         assert_eq!(
             names,
-            vec!["list_projects", "get_fields", "list_issues", "get_issue", "add_comment", "create_issue", "edit_field"]
+            vec![
+                "list_projects", "get_fields", "list_issues", "get_issue", "add_comment",
+                "create_issue", "edit_field", "delete_issue", "edit_schema"
+            ]
         );
         let scoped: Vec<(&str, Option<&str>)> = tool_list().iter().map(|t| (t.name, t.required_scope)).collect();
         assert_eq!(scoped[4], ("add_comment", Some("comment")));
         assert_eq!(scoped[5], ("create_issue", Some("edit")));
         assert_eq!(scoped[6], ("edit_field", Some("edit")));
+        assert_eq!(scoped[7], ("delete_issue", Some("delete")));
+        assert_eq!(scoped[8], ("edit_schema", Some("schema")));
         assert!(scoped[0..4].iter().all(|(_, s)| s.is_none()));
     }
 

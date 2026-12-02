@@ -240,6 +240,11 @@
           </sc-if>
         </div>
         </sc-if>
+        <sc-if value="{{ aiGlobalPill }}" hint-placeholder-val="{{ false }}">
+          <span data-testid="ai-global-pill" sc-camel-on-click="{{ aiGlobalPill.onClick }}" style="display:flex; align-items:center; gap:7px; padding:6px 12px; margin-right:10px; border-radius:20px; background: var(--accent-fill); color: var(--ink-on-accent); font-size:12px; font-weight:600; cursor:pointer;">
+            {{ aiGlobalPill.clientName }} · {{ aiGlobalPill.countLabel }} · {{ aiGlobalPill.expiryLabel }}
+          </span>
+        </sc-if>
         <button data-testid="btn-global-search" type="button" sc-camel-on-click="{{ globalSearch.onOpen }}" title="Search all projects ({{ globalSearch.shortcutLabel }})" style="width:28px; height:28px; display:flex; align-items:center; justify-content:center; border:1px solid var(--border); background:var(--surface); border-radius:6px; cursor:pointer; color: var(--text-tertiary); padding:0; font-family:inherit;" style-hover="color: var(--text-primary); border-color: var(--border-strong);">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="pointer-events:none;"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.2" y2="16.2"></line></svg>
         </button>
@@ -362,10 +367,9 @@
       </div>
     </div>
     <div style="position:relative; z-index:72; display:flex; align-items:center; gap:10px;">
-      <sc-if value="{{ aiAccessChip }}" hint-placeholder-val="{{ false }}">
-        <span data-testid="ai-access-chip" sc-camel-on-click="{{ aiAccessChip.onClick }}" style="display:flex; align-items:center; gap:7px; padding:6px 12px; border-radius:20px; background: var(--c2); color: var(--c3); font-size:12px; font-weight:600; cursor:pointer;">
-          <span style="width:6px; height:6px; border-radius:50%; background: var(--c3); animation: pendingPulse 2s ease-in-out infinite;"></span>
-          AI access · {{ aiAccessChip.countLabel }}
+      <sc-if value="{{ aiProjectPill }}" hint-placeholder-val="{{ false }}">
+        <span data-testid="ai-access-chip" sc-camel-on-click="{{ aiProjectPill.onClick }}" style="display:flex; align-items:center; gap:7px; padding:6px 12px; margin-right:14px; border-radius:20px; background: var(--accent-fill); color: var(--ink-on-accent); font-size:12px; font-weight:600; cursor:pointer;">
+          {{ aiProjectPill.clientName }} · {{ aiProjectPill.expiryLabel }}
         </span>
       </sc-if>
       <button data-testid="btn-notes" sc-camel-on-click="{{ onToggleNotes }}" title="Project notes &amp; comments" style="display:flex; align-items:center; gap:6px; padding:7px 13px; border:1px solid var(--border); background:color-mix(in oklch, var(--surface) 80%, transparent); border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; color: {{ notesButtonColor }}; font-family:inherit;" style-hover="background: var(--surface-hover);">
@@ -3012,12 +3016,12 @@
               <sc-for list="{{ note.shareWithAiPanel.clientOptions }}" as="opt" hint-placeholder-count="1"><option value="{{ opt.id }}">{{ opt.label }}</option></sc-for>
             </sc-raw-select>
             <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:8px;">SCOPE</div>
-            <sc-for list="{{ note.shareWithAiPanel.scopeRows }}" as="sr" hint-placeholder-count="3">
+            <sc-for list="{{ note.shareWithAiPanel.scopeRows }}" as="sr" hint-placeholder-count="4">
               <div data-testid="ai-access-scope-row" data-scope="{{ sr.id }}" sc-camel-on-click="{{ sr.onToggle }}" style="display:flex; align-items:center; gap:8px; cursor:pointer; padding:4px 0; max-width:420px;">
                 <span style="width:15px; height:15px; border-radius:4px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; flex-shrink:0; border: 1.5px solid var(--n30); background: {{ sr.checkBg }};">
                   <sc-if value="{{ sr.checked }}" hint-placeholder-val="{{ false }}"><span style="color:var(--ink-on-accent); font-size:10px; line-height:1;">✓</span></sc-if>
                 </span>
-                <span style="font-size:13px;">{{ sr.label }}</span>
+                <span style="font-size:13px;">{{ sr.label }}<sc-if value="{{ sr.hint }}" hint-placeholder-val="{{ false }}"><span style="color: var(--text-tertiary); font-size:11px;"> ({{ sr.hint }})</span></sc-if></span>
               </div>
             </sc-for>
             <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-top:16px; margin-bottom:6px;">DURATION</div>

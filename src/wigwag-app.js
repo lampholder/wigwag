@@ -308,20 +308,29 @@ function aiAssistantLabel(identity) {
 const AI_GRANT_DEFAULT_MS = 4 * 60 * 60 * 1000;
 const AI_GRANT_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 
-// Spec section 5's scope table, in display order.
+// Spec section 5's scope table, in display order. v2 (ai_access_improvements.zip):
+// reworked from 3 scopes to 4 -- the old 'edit'/'status' split is merged
+// into one 'edit' scope ("Create & edit issues" now explicitly includes
+// changing status and labels), and 'delete'/'schema' are new, each
+// gating a new tool (delete_issue, edit_schema).
 const AI_SCOPE_DEFS = [
   { id: 'comment', label: 'Comment on issues' },
-  { id: 'edit', label: 'Create & edit issues' },
-  { id: 'status', label: 'Change status & labels' }
+  { id: 'edit', label: 'Create & edit issues', hint: 'Includes changing status and labels' },
+  { id: 'delete', label: 'Delete issues' },
+  { id: 'schema', label: 'Edit project schema' }
 ];
 
 // Spec section 9: which scope (beyond the always-included `read`) each
-// tool needs. edit_field isn't listed here -- its required scope depends
-// on the TARGET FIELD's type (select/multiselect needs `status`, every
-// other type needs `edit`, spec section 9.8), which only the caller (who
-// already has the field def in hand) can resolve; this covers every
-// other tool, where the answer is fixed.
-const AI_TOOL_SCOPES = { add_comment: 'comment', create_issue: 'edit' };
+// tool needs. Every tool's required scope is now fixed (v2 dropped
+// edit_field's old type-dependent status-vs-edit split, folding it into
+// one 'edit' scope uniformly).
+const AI_TOOL_SCOPES = { add_comment: 'comment', create_issue: 'edit', edit_field: 'edit', delete_issue: 'delete', edit_schema: 'schema' };
+
+// edit_schema's add_field operation -- matches the human "Add field" UI's
+// own type dropdown (src/wigwag-template.html, add-field-type select)
+// minus commentStream (a second comment stream is an edge case not
+// worth exposing via AI in v1).
+const AI_SCHEMA_FIELD_TYPES = ['text', 'issue', 'date', 'select', 'multiselect'];
 
 function mcpGenClientId() {
   return 'cl_' + (crypto.randomUUID ? crypto.randomUUID() : (Date.now() + '-' + Math.random()));
@@ -2676,10 +2685,9 @@ class Component extends DCLogic {
   }
   // tool dispatch + authorization (spec section 10's ordered checks, via
   // mcpAuthorize). list_projects is the one tool scoped to the CLIENT
-  // rather than a specific project (section 10 step 2); edit_field's
-  // required scope depends on the target field's own type (section 9.8),
-  // resolved here before authorizing since mcpAuthorize takes one fixed
-  // scope per call.
+  // rather than a specific project (section 10 step 2). Every tool's
+  // required scope is now fixed (v2, ai_access_improvements.zip: dropped
+  // edit_field's old type-dependent status-vs-edit split).
   async mcpHandleCall(clientId, tool, args) {
     if (tool === 'list_projects') return this.aiListProjects(clientId);
 
@@ -2687,15 +2695,7 @@ class Component extends DCLogic {
     if (!projectId) throw mcpError('invalid_arguments', 'project_id is required');
     const live = projectId === this.state.projectId;
 
-    let requiredScope = AI_TOOL_SCOPES[tool] || null;
-    let editFieldDef = null;
-    if (tool === 'edit_field') {
-      const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
-      editFieldDef = this.aiResolveFieldDef(fieldDefs, args.field);
-      if (!editFieldDef) throw mcpError('not_found', 'field "' + args.field + '"');
-      requiredScope = (editFieldDef.def.type === 'select' || editFieldDef.def.type === 'multiselect') ? 'status' : 'edit';
-    }
-
+    const requiredScope = AI_TOOL_SCOPES[tool] || null;
     const auth = mcpAuthorize(this.state.aiClients, this.state.aiGrants, clientId, projectId, requiredScope, Date.now());
     if (!auth.ok) {
       const detail = auth.reason === 'scope_insufficient' ? requiredScope : this.aiProjectNameFor(projectId);
@@ -2708,7 +2708,14 @@ class Component extends DCLogic {
       case 'get_issue': return this.aiGetIssue(projectId, live, args.issue_id);
       case 'add_comment': return this.aiAddComment(projectId, live, clientId, args.issue_id, args.text);
       case 'create_issue': return this.aiCreateIssue(projectId, live, clientId, args.title, args.href, args.fields);
-      case 'edit_field': return this.aiEditField(projectId, live, clientId, args.issue_id, editFieldDef, args.value);
+      case 'edit_field': {
+        const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+        const editFieldDef = this.aiResolveFieldDef(fieldDefs, args.field);
+        if (!editFieldDef) throw mcpError('not_found', 'field "' + args.field + '"');
+        return this.aiEditField(projectId, live, clientId, args.issue_id, editFieldDef, args.value);
+      }
+      case 'delete_issue': return this.aiDeleteIssue(projectId, live, clientId, args.issue_id);
+      case 'edit_schema': return this.aiEditSchema(projectId, live, clientId, args.operation, args);
       default: throw mcpError('invalid_arguments', 'Unknown tool: ' + tool);
     }
   }
@@ -2918,6 +2925,20 @@ class Component extends DCLogic {
     const { values, fieldIds } = this.aiVisibleValues(fieldDefs, issue);
     return { id: issue.id, fields: values, field_ids: fieldIds };
   }
+  // v2 (ai_access_improvements.zip): the 'delete' scope's own tool.
+  // Writes the exact same tombstone the UI's own delete button writes
+  // (appendSignedHistory(id, {field: ISSUE_DELETED_FIELD_ID, value:
+  // true}), src/wigwag-app.js:9057) via aiAppendFieldEntry -- idempotent
+  // on an already-deleted issue, since appending another tombstone
+  // entry under the append-only "latest wins" model is harmless.
+  async aiDeleteIssue(projectId, live, clientId, issueId) {
+    if (!issueId) throw mcpError('invalid_arguments', 'issue_id is required');
+    const owner = await this.aiResolveAssistant(projectId);
+    const via = { kind: 'ai', client_id: clientId, client_name: this.aiClientName(clientId) };
+    await this.aiAppendFieldEntry(projectId, live, issueId, ISSUE_DELETED_FIELD_ID, { value: true }, owner, false, via);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + this.aiClientName(clientId) + '" (via ' + aiAssistantLabel(owner.identity) + ') deleted an issue');
+    return { ok: true };
+  }
   // A select/multiselect write may name an option by its real label
   // (case-insensitive) or its storage id (spec section 9.8) -- resolves
   // to the id form every other write path in this app expects. Reported
@@ -3035,6 +3056,90 @@ class Component extends DCLogic {
     doc.projectHistory = [...(doc.projectHistory || []), entry];
     await docStore.putDoc(projectId, doc);
   }
+  // v2 (ai_access_improvements.zip): the 'schema' scope's own writer.
+  // Schema lives in projectHistory (fieldDefs is DERIVED from it, see
+  // deriveFieldDefs/appendProjectHistory, src/wigwag-app.js:4493), not
+  // per-issue fields like every other AI write this session -- mirrors
+  // appendProjectHistory's own live-path mechanics (re-derive fieldDefs
+  // after inserting) and aiLogAccessEvent's headless pattern, but
+  // carries a real field/value (the new/updated field definition)
+  // instead of just a log line.
+  async aiAppendProjectFieldEntry(projectId, live, colId, value, owner, via) {
+    const actor = aiAssistantLabel(owner.identity);
+    if (live) {
+      const entryBase = { id: crypto.randomUUID(), actor, email: owner.identity.email || '', field: colId, value, origin: 'authored', via, sortKey: this.nextSortKey() };
+      const entry = await this.aiSignEntry(entryBase, signableProjectEntryPayload(projectId, entryBase), owner);
+      this.setState(st => {
+        const projectHistory = [...st.projectHistory, entry];
+        return { projectHistory, fieldDefs: deriveFieldDefs(projectHistory) };
+      });
+      return entry;
+    }
+    const doc = await docStore.getDoc(projectId);
+    if (!doc) throw mcpError('not_found', 'project');
+    const entryBase = { id: crypto.randomUUID(), actor, email: owner.identity.email || '', field: colId, value, origin: 'authored', via, sortKey: nextSortKeyForDoc(doc) };
+    const entry = await this.aiSignEntry(entryBase, signableProjectEntryPayload(projectId, entryBase), owner);
+    doc.projectHistory = [...(doc.projectHistory || []), entry];
+    await docStore.putDoc(projectId, doc);
+    return entry;
+  }
+  async aiEditSchema(projectId, live, clientId, operation, args) {
+    const owner = await this.aiResolveAssistant(projectId);
+    const via = { kind: 'ai', client_id: clientId, client_name: this.aiClientName(clientId) };
+    if (operation === 'add_field') return this.aiSchemaAddField(projectId, live, owner, via, args);
+    if (operation === 'add_option') return this.aiSchemaAddOption(projectId, live, owner, via, args);
+    throw mcpError('invalid_arguments', 'Unknown edit_schema operation "' + operation + '" -- must be "add_field" or "add_option"');
+  }
+  // v1 (ai_access_improvements.zip): edit_schema is deliberately scoped
+  // to these two additive operations only -- delete_field, remove_option,
+  // rename_field, rename_option and set_default_value are explicitly
+  // excluded for now (destructive or lower-value for the "let the AI
+  // extend my schema" use case this scope name suggests), not silently
+  // dropped; can be added as new operations later without restructuring
+  // this dispatch.
+  async aiSchemaAddField(projectId, live, owner, via, args) {
+    const label = String(args.label || '').trim();
+    if (!label) throw mcpError('invalid_arguments', 'label is required');
+    const type = args.type;
+    if (!AI_SCHEMA_FIELD_TYPES.includes(type)) {
+      throw mcpError('invalid_arguments', 'type must be one of: ' + AI_SCHEMA_FIELD_TYPES.join(', ') + ' (got "' + type + '")');
+    }
+    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+    const colId = newFieldId(type, label, Object.keys(fieldDefs));
+    let options;
+    if (type === 'select' || type === 'multiselect') {
+      options = [];
+      const usedIds = [];
+      for (const raw of (Array.isArray(args.options) ? args.options : [])) {
+        const optLabel = String(raw || '').trim();
+        if (!optLabel) continue;
+        const optId = newOptionId(optLabel, usedIds);
+        usedIds.push(optId);
+        options.push({ id: optId, label: optLabel, color: 'gray', emoji: '' });
+      }
+    }
+    const definition = { label, type, options };
+    await this.aiAppendProjectFieldEntry(projectId, live, colId, definition, owner, via);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + via.client_name + '" (via ' + aiAssistantLabel(owner.identity) + ') created field "' + label + '"');
+    const field = { id: colId, label, type };
+    if (options) field.options = options.map(o => ({ id: o.id, label: o.label }));
+    return field;
+  }
+  async aiSchemaAddOption(projectId, live, owner, via, args) {
+    const label = String(args.label || '').trim();
+    if (!label) throw mcpError('invalid_arguments', 'label is required');
+    const { fieldDefs } = await this.aiLoadProjectForRead(projectId, live);
+    const resolved = this.aiResolveFieldDef(fieldDefs, args.field);
+    if (!resolved || (resolved.def.type !== 'select' && resolved.def.type !== 'multiselect')) {
+      throw mcpError('not_found', 'select/multiselect field "' + args.field + '"');
+    }
+    const optId = newOptionId(label, (resolved.def.options || []).map(o => o.id));
+    const options = [...(resolved.def.options || []), { id: optId, label, color: args.color || 'gray', emoji: '' }];
+    const definition = { ...resolved.def, options };
+    await this.aiAppendProjectFieldEntry(projectId, live, resolved.colId, definition, owner, via);
+    await this.aiLogAccessEvent(projectId, live, owner, '"' + via.client_name + '" (via ' + aiAssistantLabel(owner.identity) + ') added option "' + label + '" to "' + (resolved.def.label || resolved.colId) + '"');
+    return { id: resolved.colId, label: resolved.def.label || resolved.colId, type: resolved.def.type, options: options.map(o => ({ id: o.id, label: o.label })) };
+  }
   // ----- Settings > AI Clients (spec section 12.1) -----
   // Client/grant state lives entirely in this.state (loaded once at
   // boot, loadAiClients()) -- no Rust round trip needed to know the
@@ -3128,7 +3233,7 @@ class Component extends DCLogic {
     const firstActive = this.state.aiClients.find(c => !c.revoked);
     this.setState({
       aiShareClientId: firstActive ? firstActive.id : '',
-      aiShareScopes: { comment: true, edit: true, status: false },
+      aiShareScopes: { comment: true, edit: true, delete: false, schema: false },
       aiShareDurationMs: AI_GRANT_DEFAULT_MS
     });
   }
@@ -3168,7 +3273,7 @@ class Component extends DCLogic {
       selectedClientId: s.aiShareClientId,
       onSelectClient: e => this.setState({ aiShareClientId: e.target.value }),
       scopeRows: AI_SCOPE_DEFS.map(d => ({
-        id: d.id, label: d.label, checked: !!s.aiShareScopes[d.id],
+        id: d.id, label: d.label, hint: d.hint || null, checked: !!s.aiShareScopes[d.id],
         checkBg: s.aiShareScopes[d.id] ? 'var(--accent-fill)' : 'transparent',
         onToggle: () => this.setState(st => ({ aiShareScopes: { ...st.aiShareScopes, [d.id]: !st.aiShareScopes[d.id] } }))
       })),
@@ -4896,7 +5001,7 @@ class Component extends DCLogic {
     // Share-with-AI dialog drafts (project panel) -- reset each time the
     // dialog opens, see openShareWithAiDialog().
     aiShareClientId: '',
-    aiShareScopes: { comment: true, edit: true, status: false },
+    aiShareScopes: { comment: true, edit: true, delete: false, schema: false },
     aiShareDurationMs: AI_GRANT_DEFAULT_MS,
     exportTrustStore: (function () { try { return JSON.parse(localStorage.getItem(EXPORT_TRUST_KEY) || '{}'); } catch (e) { return {}; } })(),
     lastIngestProvenance: null,
@@ -9197,16 +9302,52 @@ class Component extends DCLogic {
   // own expiry, since "shared with AI" is no longer a single-project
   // concept. Clicking it opens Settings > AI Clients, where every client
   // and its shared projects are visible together.
-  buildAiAccessChip() {
+  // v2 (ai_access_improvements.zip): one chip split into two --
+  // device-wide "global" pill (titlebar, next to global search) plus a
+  // project-specific pill (project header, next to Project/Send/Receive)
+  // that only appears when the CURRENTLY OPEN project is itself shared.
+  // Co-occurrence rule: when there's exactly one shared project and it's
+  // the one open right now, the global pill would say the exact same
+  // thing the project pill already does -- suppressed there, shown
+  // everywhere else (nothing shared and current shared but others too
+  // -> both are self-evidently non-redundant; current not shared but
+  // others are -> global only, since there's no project pill to show).
+  buildAiGlobalPill() {
     if (!this.isTauriConnectorRuntime() || !this.state.mcpEnabled) return null;
     const nowMs = Date.now();
-    const activeProjectIds = new Set(this.state.aiGrants.filter(g => mcpGrantIsLive(g, nowMs)).map(g => g.projectId));
-    if (!activeProjectIds.size) return null;
+    const liveGrants = this.state.aiGrants.filter(g => mcpGrantIsLive(g, nowMs));
+    if (!liveGrants.length) return null;
+    const projectIds = new Set(liveGrants.map(g => g.projectId));
+    if (projectIds.size === 1 && liveGrants[0].projectId === this.state.projectId) return null;
+    const soonest = liveGrants.slice().sort((a, b) => a.expiresAt - b.expiresAt)[0];
     return {
-      countLabel: activeProjectIds.size + ' project' + (activeProjectIds.size === 1 ? '' : 's'),
+      clientName: this.aiClientName(soonest.clientId),
+      countLabel: projectIds.size + ' project' + (projectIds.size === 1 ? '' : 's'),
+      expiryLabel: this.timeLabelFor({ sortKey: soonest.expiresAt }),
       onClick: () => this.setState({ settingsOpen: true, settingsSection: 'aiClients' })
     };
   }
+  buildAiProjectPill() {
+    if (!this.isTauriConnectorRuntime() || !this.state.mcpEnabled) return null;
+    const grant = this.state.aiGrants.find(g => g.projectId === this.state.projectId && mcpGrantIsLive(g, Date.now()));
+    if (!grant) return null;
+    return {
+      clientName: this.aiClientName(grant.clientId),
+      expiryLabel: this.timeLabelFor({ sortKey: grant.expiresAt }),
+      onClick: this.openProjectAiPanel
+    };
+  }
+  // Opens the project panel straight to its AI access section -- same
+  // mechanics as toggleProjectNotes (src/wigwag-app.js:10106), plus
+  // seeding the share dialog the same way the section's own nav-click
+  // handler does (openShareWithAiDialog -- without this, the dialog's
+  // client dropdown silently stays on its stale/empty previous value,
+  // the exact bug reported live earlier this session).
+  openProjectAiPanel = () => {
+    this.openShareWithAiDialog();
+    this.setState(s => ({ projectNotesOpen: true, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: s.projectNotes, projectPanelSection: 'aiAccess', switcherOpen: false, activeCell: null, activityTab: 'comments' }));
+    setTimeout(() => this.setState({ projectNotesVisible: true }), 20);
+  };
   buildHeaderJobChip(s) {
     const entries = Object.keys(s.refreshJobs || {}).map(pid => s.refreshJobs[pid]).filter(Boolean);
     if (!entries.length) return null;
@@ -15038,7 +15179,8 @@ class Component extends DCLogic {
       bulkBar: this.buildBulkBar(s, fieldDefs, isSelecting),
       refreshProgress: this.buildRefreshProgressView(s.refreshJobs[s.projectId]),
       headerJobChip: this.buildHeaderJobChip(s),
-      aiAccessChip: this.buildAiAccessChip(),
+      aiGlobalPill: this.buildAiGlobalPill(),
+      aiProjectPill: this.buildAiProjectPill(),
       onGotoAiClientsSettings: () => { this.closeProjectNotes(); this.setState({ settingsOpen: true, settingsSection: 'aiClients' }); },
       statusBarOverflowOpen: s.statusBarOverflowOpen,
       onToggleStatusBarOverflow: () => this.setState(st => ({ statusBarOverflowOpen: !st.statusBarOverflowOpen })),

@@ -11017,17 +11017,17 @@ class Component extends DCLogic {
     const def = this.effectiveDef(colId);
     if (!def) return [];
     const value = issue.values[colId];
-    const optLabel = o => (o.emoji ? o.emoji + ' ' : '') + o.label;
+    const optPill = o => ({ label: (o.emoji ? o.emoji + ' ' : '') + o.label, color: o.color || 'gray' });
     if (def.type === 'select') {
       const opt = (def.options || []).find(o => o.id === value);
-      return opt ? [optLabel(opt)] : [];
+      return opt ? [{ pills: [optPill(opt)] }] : [];
     }
     if (def.type === 'multiselect') {
       const ids = Array.isArray(value) ? value : (value ? [value] : []);
       const order = (def.options || []).map(o => o.id);
-      const labels = ids.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
-        .map(id => { const o = (def.options || []).find(x => x.id === id); return o ? optLabel(o) : id; });
-      return labels.length ? [labels.join(', ')] : [];
+      const pills = ids.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
+        .map(id => { const o = (def.options || []).find(x => x.id === id); return o ? optPill(o) : { label: id, color: 'gray' }; });
+      return pills.length ? [{ pills }] : [];
     }
     if (def.type === 'date') return value ? [formatDateDisplay(value, def)] : [];
     // Absolute, not the grid's relative "3d ago" -- a pasted table outlives
@@ -11065,6 +11065,7 @@ class Component extends DCLogic {
   markdownFromParts(parts) {
     return parts.map(p => {
       if (typeof p === 'string') return this.markdownTableEscape(p);
+      if (p.pills) return this.markdownTableEscape(p.pills.map(x => x.label).join(', '));
       const text = this.markdownTableEscape(p.label || p.url || '').replace(/([\[\]])/g, '\\$1');
       return p.url ? '[' + text + '](' + String(p.url).replace(/[()\s|]/g, c => encodeURIComponent(c)) + ')' : text;
     }).join('').trim();
@@ -11082,6 +11083,19 @@ class Component extends DCLogic {
     const line = cells => '| ' + cells.map((t, c) => t + ' '.repeat(widths[c] - len(t))).join(' | ') + ' |';
     return [line(head), '| ' + widths.map(w => '-'.repeat(w)).join(' | ') + ' |', ...body.map(line)].join('\n');
   }
+  // Select/multiselect pill colours for the HTML copy, as literal hex:
+  // Matrix's HTML subset strips style= (so no border-radius/padding), but
+  // Element keeps data-mx-bg-color / data-mx-color on <span>, which takes
+  // only #rrggbb -- not the oklch()/var() tokens COLORS holds. These are
+  // the light-theme --c26..--c42 / --surface-selected / --n59 values
+  // converted to sRGB; light bg + dark fg stays readable on Element's
+  // dark theme too. Non-breaking spaces stand in for the pill's padding.
+  static COPY_PILL_HEX = {
+    gray: { bg: '#eceff1', fg: '#4b4d50' }, blue: { bg: '#d9effd', fg: '#005589' },
+    red: { bg: '#ffe3df', fg: '#90101a' }, amber: { bg: '#fcedcd', fg: '#7e4b00' },
+    green: { bg: '#d5f5da', fg: '#0b5d2a' }, teal: { bg: '#d1f3f2', fg: '#005e60' },
+    pink: { bg: '#ffe2ee', fg: '#8a2b60' }, purple: { bg: '#efe6ff', fg: '#603b93' }
+  };
   // CommonMark HTML: a plain <table>/<thead>/<tbody> block in exactly the
   // shape Tom specified, prefixed with "/html " -- Element's slash command
   // for sending the rest of the message as raw HTML, so the copied text
@@ -11091,6 +11105,10 @@ class Component extends DCLogic {
     const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     return parts.map(p => {
       if (typeof p === 'string') return esc(p).replace(/\r?\n/g, '<br>');
+      if (p.pills) return p.pills.map(x => {
+        const c = this.constructor.COPY_PILL_HEX[x.color] || this.constructor.COPY_PILL_HEX.gray;
+        return '<span data-mx-bg-color="' + c.bg + '" data-mx-color="' + c.fg + '">&nbsp;' + esc(x.label) + '&nbsp;</span>';
+      }).join(' ');
       const label = esc(p.label || p.url || '');
       return p.url ? '<a href="' + esc(p.url) + '">' + label + '</a>' : label;
     }).join('').trim();

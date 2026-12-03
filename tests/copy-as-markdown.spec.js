@@ -189,6 +189,9 @@ test.describe('Copy as… (bulk action bar)', () => {
     expect(html).toContain('<td>&lt;b&gt; &amp; &quot;x&quot;<br>y</td>');
     expect(html).toContain('<td><a href="https://github.com/acme/tracker/issues/5">acme/tracker#5</a></td>');
     expect(html).toMatch(/<td>Sidebar sizing[^<]* \(<a href="https:\/\/github\.com\/acme\/app\/issues\/3298">acme\/app#3298<\/a>\)<\/td>/);
+    // Select options come out as Matrix-coloured pills (data-mx-*, since
+    // Matrix's HTML subset strips style=), padded with non-breaking spaces.
+    expect(html).toMatch(/<td><span data-mx-bg-color="#[0-9a-f]{6}" data-mx-color="#[0-9a-f]{6}">&nbsp;Enhancement&nbsp;<\/span><\/td>/);
   });
 
   test('the Copy as… menu closes on an outside click without copying', async ({ page }) => {

@@ -86,17 +86,20 @@ test.describe('Copy as Markdown (slideover)', () => {
 // Bulk action bar "Copy as Markdown": the selected rows as a GFM table,
 // limited to what's visible -- visible columns only, in on-screen order,
 // and only selected rows still shown under the current filter.
-test.describe('Copy as Markdown (bulk action bar)', () => {
+test.describe('Copy as… (bulk action bar)', () => {
   test.beforeEach(async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     await h.mockGithubApi(page);
     await h.gotoTracker(page);
   });
-  const copyTable = async page => {
-    await page.locator('[data-testid=bulk-copy-markdown-btn]').click();
-    await expect(page.locator('[data-testid=bulk-copy-markdown-btn]')).toHaveText('Copied ✓');
-    return (await page.evaluate(() => navigator.clipboard.readText())).split('\n');
+  const copyAs = async (page, format) => {
+    await page.locator('[data-testid=bulk-copy-btn]').click();
+    await page.locator(format === 'html' ? '[data-testid=bulk-copy-html]' : '[data-testid=bulk-copy-markdown]').click();
+    await expect(page.locator('[data-testid=bulk-copy-btn]')).toContainText('Copied ✓');
+    await expect(page.locator('[data-testid=bulk-copy-menu]')).toHaveCount(0);
+    return page.evaluate(() => navigator.clipboard.readText());
   };
+  const copyTable = async page => (await copyAs(page, 'markdown')).split('\n');
   const cellsOf = line => line.slice(2, -2).split(' | ').map(c => c.trim());
 
   test('copies visible columns of the selected rows, with refs as markdown links and option labels as text', async ({ page }) => {
@@ -152,5 +155,48 @@ test.describe('Copy as Markdown (bulk action bar)', () => {
     const lines = await copyTable(page);
     expect(lines).toHaveLength(3);
     expect(lines[2]).toContain('a \\| b<br>c');
+  });
+
+  test('CommonMark HTML: a "/html "-prefixed table in the exact thead/tbody shape, escaped, with refs as <a>', async ({ page }) => {
+    await h.clickFieldToEdit(page, 1, 'mitigation');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('<b> & "x"');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('y');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(200);
+    const boxes = page.locator('[data-testid=row-select-checkbox]');
+    await boxes.nth(0).click();
+    await boxes.nth(3).click({ modifiers: ['ControlOrMeta'] });
+    const html = await copyAs(page, 'html');
+    const lines = html.split('\n');
+
+    const headerLabels = (await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.innerText.trim().split('\n')[0])));
+    const nCols = headerLabels.length + 1;
+    expect(lines.slice(0, 3)).toEqual(['/html <table>', '  <thead>', '    <tr>']);
+    expect(lines.slice(3, 3 + nCols).every(l => /^      <th>.*<\/th>$/.test(l))).toBe(true);
+    expect(lines.slice(3 + nCols, 6 + nCols)).toEqual(['    </tr>', '  </thead>', '  <tbody>']);
+    const rowBlock = 2 + nCols;
+    for (let r = 0; r < 2; r++) {
+      const b = 6 + nCols + r * rowBlock;
+      expect(lines[b]).toBe('    <tr>');
+      expect(lines.slice(b + 1, b + 1 + nCols).every(l => /^      <td>.*<\/td>$/.test(l))).toBe(true);
+      expect(lines[b + 1 + nCols]).toBe('    </tr>');
+    }
+    expect(lines.slice(-2)).toEqual(['  </tbody>', '</table>']);
+    expect(lines).toHaveLength(6 + nCols + 2 * rowBlock + 2);
+
+    expect(html).toContain('<td>&lt;b&gt; &amp; &quot;x&quot;<br>y</td>');
+    expect(html).toContain('<td><a href="https://github.com/acme/tracker/issues/5">acme/tracker#5</a></td>');
+    expect(html).toMatch(/<td>Sidebar sizing[^<]* \(<a href="https:\/\/github\.com\/acme\/app\/issues\/3298">acme\/app#3298<\/a>\)<\/td>/);
+  });
+
+  test('the Copy as… menu closes on an outside click without copying', async ({ page }) => {
+    await page.locator('[data-testid=row-select-checkbox]').nth(0).click();
+    await page.locator('[data-testid=bulk-copy-btn]').click();
+    await expect(page.locator('[data-testid=bulk-copy-menu]')).toBeVisible();
+    await page.mouse.click(5, 5);
+    await expect(page.locator('[data-testid=bulk-copy-menu]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=bulk-copy-btn]')).not.toContainText('Copied');
   });
 });

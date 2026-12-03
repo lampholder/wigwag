@@ -1453,7 +1453,15 @@
           Refresh
           <sc-if value="{{ bulkBar.linkedSuffix }}" hint-placeholder-val="{{ false }}"><span style="opacity:0.65; font-size:11px;">{{ bulkBar.linkedSuffix }}</span></sc-if>
         </span>
-        <span data-testid="bulk-copy-markdown-btn" sc-camel-on-click="{{ bulkBar.onCopyMarkdown }}" title="Copy the selected rows' visible columns as a Markdown table" style="cursor:pointer; padding:5px 6px; border-radius:6px; white-space:nowrap;" style-hover="background: var(--n21);">{{ bulkBar.copyMarkdownLabel }}</span>
+        <div data-testid="bulk-copy-menu-wrap" style="position:relative;">
+          <span data-testid="bulk-copy-btn" sc-camel-on-click="{{ bulkBar.onToggleCopyMenu }}" title="Copy the selected rows' visible columns as a table" style="cursor:pointer; padding:5px 6px; border-radius:6px; white-space:nowrap; display:flex; align-items:center; gap:5px;" style-hover="background: var(--n21);">{{ bulkBar.copyLabel }} <span style="font-size:10px;">▾</span></span>
+          <sc-if value="{{ bulkBar.showCopyMenu }}" hint-placeholder-val="{{ false }}">
+            <div data-testid="bulk-copy-menu" style="{{ bulkBar.widgetCopyMenuStyle }} width:190px; background:var(--surface); color: var(--text-primary); border:1px solid var(--border); border-radius:10px; box-shadow:0 14px 34px var(--sh6); overflow:hidden; z-index:80; padding:4px 0;">
+              <div data-testid="bulk-copy-markdown" sc-camel-on-click="{{ bulkBar.onCopyMarkdown }}" style="padding:8px 14px; cursor:pointer; font-size:13px;" style-hover="background: var(--surface-hover);">Markdown</div>
+              <div data-testid="bulk-copy-html" sc-camel-on-click="{{ bulkBar.onCopyHtml }}" style="padding:8px 14px; cursor:pointer; font-size:13px;" style-hover="background: var(--surface-hover);">CommonMark HTML</div>
+            </div>
+          </sc-if>
+        </div>
         <span data-testid="bulk-delete-btn" sc-camel-on-click="{{ bulkBar.onDelete }}" style="cursor:pointer; color: var(--c19); padding:5px 6px; border-radius:6px; font-weight:500;" style-hover="background: var(--c27);">Delete</span>
         <div style="width:1px; align-self:stretch; background: var(--n21);"></div>
         <span data-testid="bulk-clear-btn" sc-camel-on-click="{{ bulkBar.onClear }}" title="Clear selection" style="cursor:pointer; display:flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; color: var(--n61);" style-hover="background: var(--n21); color: var(--surface);">✕</span>
@@ -1649,7 +1657,15 @@
           Refresh
           <sc-if value="{{ bulkBar.linkedSuffix }}" hint-placeholder-val="{{ false }}"><span style="opacity:0.65; font-size:11px;">{{ bulkBar.linkedSuffix }}</span></sc-if>
         </span>
-        <span data-testid="bulk-copy-markdown-btn" sc-camel-on-click="{{ bulkBar.onCopyMarkdown }}" title="Copy the selected rows' visible columns as a Markdown table" style="cursor:pointer; padding:5px 6px; border-radius:6px; white-space:nowrap;" style-hover="background: var(--n21);">{{ bulkBar.copyMarkdownLabel }}</span>
+        <div data-testid="bulk-copy-menu-wrap" style="position:relative;">
+          <span data-testid="bulk-copy-btn" sc-camel-on-click="{{ bulkBar.onToggleCopyMenu }}" title="Copy the selected rows' visible columns as a table" style="cursor:pointer; padding:5px 6px; border-radius:6px; white-space:nowrap; display:flex; align-items:center; gap:5px;" style-hover="background: var(--n21);">{{ bulkBar.copyLabel }} <span style="font-size:10px;">▾</span></span>
+          <sc-if value="{{ bulkBar.showCopyMenu }}" hint-placeholder-val="{{ false }}">
+            <div data-testid="bulk-copy-menu" style="position:absolute; bottom:calc(100% + 8px); left:0; width:190px; background:var(--surface); color: var(--text-primary); border:1px solid var(--border); border-radius:10px; box-shadow:0 14px 34px var(--sh6); overflow:hidden; z-index:80; padding:4px 0;">
+              <div data-testid="bulk-copy-markdown" sc-camel-on-click="{{ bulkBar.onCopyMarkdown }}" style="padding:8px 14px; cursor:pointer; font-size:13px;" style-hover="background: var(--surface-hover);">Markdown</div>
+              <div data-testid="bulk-copy-html" sc-camel-on-click="{{ bulkBar.onCopyHtml }}" style="padding:8px 14px; cursor:pointer; font-size:13px;" style-hover="background: var(--surface-hover);">CommonMark HTML</div>
+            </div>
+          </sc-if>
+        </div>
         <span data-testid="bulk-delete-btn" sc-camel-on-click="{{ bulkBar.onDelete }}" style="cursor:pointer; color: var(--c19); padding:5px 6px; border-radius:6px; font-weight:500;" style-hover="background: var(--c27);">Delete</span>
         <div style="width:1px; align-self:stretch; background: var(--n21);"></div>
         <span data-testid="bulk-clear-btn" sc-camel-on-click="{{ bulkBar.onClear }}" title="Clear selection" style="cursor:pointer; display:flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; color: var(--n61);" style-hover="background: var(--n21); color: var(--surface);">✕</span>

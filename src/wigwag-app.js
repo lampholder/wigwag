@@ -3341,6 +3341,9 @@ class Component extends DCLogic {
       if (s.addFieldOpen && !e.target.closest('[data-testid="add-field-wrap"]')) {
         patch = Object.assign(patch || {}, { addFieldOpen: false });
       }
+      if (s.bulkCopyMenuOpen && !e.target.closest('[data-testid="bulk-copy-menu-wrap"]')) {
+        patch = Object.assign(patch || {}, { bulkCopyMenuOpen: false });
+      }
       if (s.exportMenuOpen && !e.target.closest('[data-testid="export-menu-wrap"]')) {
         // Clear the copy-success auto-close timer too -- otherwise a stale
         // sendCopied:true can flash on the NEXT time this menu opens if
@@ -5196,6 +5199,7 @@ class Component extends DCLogic {
     selectedIssueIds: [],
     focusAnchorId: null,
     bulkFieldMenuOpen: false,
+    bulkCopyMenuOpen: false,
     bulkFieldMenuColId: null,
     bulkTextDraft: '',
     bulkMultiDraft: {},
@@ -10979,96 +10983,136 @@ class Component extends DCLogic {
     }).join(','));
     return [header, ...rows].join('\r\n');
   }
-  // Bulk bar "Copy as Markdown": the selected rows as a GFM table, limited
-  // to what's actually on screen -- only selected rows still visible under
-  // the current filter (effectiveSelectedIds), in the table's current row
-  // order, and only the visible columns (Title + columnOrder, which
-  // already excludes hidden fields), in their on-screen order. Cell text
-  // comes from the same readOnly cell view-models the table renders, so a
-  // value reads the way it does in the grid (option labels, formatted
-  // dates, a resolved ref's own label/title) -- with links as real
-  // markdown links instead of pills.
-  markdownTableEscape(text) {
-    return String(text == null ? '' : text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>').trim();
-  }
-  markdownLink(label, url) {
-    const text = String(label || url || '').replace(/([\[\]])/g, '\\$1');
-    return url ? '[' + text + '](' + String(url).replace(/[()\s]/g, c => encodeURIComponent(c)) + ')' : text;
-  }
-  refUrlForMarkdown(ref) {
+  // Bulk bar "Copy as…" (Markdown / CommonMark HTML): the selected rows
+  // as a table, limited to what's actually on screen -- only selected rows
+  // still visible under the current filter (effectiveSelectedIds), in the
+  // table's current row order, and only the visible columns (Title +
+  // columnOrder, which already excludes hidden fields), in on-screen
+  // order. Each cell is first reduced to format-neutral "parts" (plain
+  // strings and { label, url } links) from the same readOnly cell
+  // view-models the grid renders, so a value reads the way it does on
+  // screen (option labels, formatted dates, a resolved ref's label/title);
+  // each output format then renders those parts its own way.
+  refUrlForCopy(ref) {
     if (!ref) return null;
     if (ref.system === 'wigwag') return this.editValueForRef(ref, '');
     const n = normalizeRef(ref);
     return (n && n.href) || null;
   }
-  markdownForTextCell(cell, ref) {
+  copyPartsForTextCell(cell, ref) {
     const text = cell.displayText && cell.displayText !== '—' ? cell.displayText : '';
-    if (cell.isMarkdownText) return cell.rawText || '';
-    if (cell.isRef) return this.markdownLink(cell.refLabel, cell.hasHref ? cell.refHref : null);
-    if (!cell.hasRef) return text;
-    const url = cell.isWigwagRef ? this.refUrlForMarkdown(ref) : (cell.hasHref ? cell.refHref : null);
+    if (cell.isMarkdownText) return cell.rawText ? [cell.rawText] : [];
+    if (cell.isRef) return [{ label: cell.refLabel, url: cell.hasHref ? cell.refHref : null }];
+    if (!cell.hasRef) return text ? [text] : [];
+    const url = cell.isWigwagRef ? this.refUrlForCopy(ref) : (cell.hasHref ? cell.refHref : null);
     const label = cell.refLabel || '';
-    if (!text || text === label) return this.markdownLink(label || text, url);
-    return text + ' (' + this.markdownLink(label, url) + ')';
+    if (!text || text === label) return [{ label: label || text, url }];
+    return [text + ' (', { label, url }, ')'];
   }
-  markdownCellValue(issue, colId) {
-    const s = this.state;
+  copyCellParts(issue, colId) {
     if (colId === 'title') {
       const cell = this.buildTextCell(issue, 'title', issue.values.title, '', true, true);
-      return this.markdownForTextCell(cell, issue.fieldRefs && issue.fieldRefs.title);
+      return this.copyPartsForTextCell(cell, issue.fieldRefs && issue.fieldRefs.title);
     }
     const def = this.effectiveDef(colId);
-    if (!def) return '';
+    if (!def) return [];
     const value = issue.values[colId];
+    const optLabel = o => (o.emoji ? o.emoji + ' ' : '') + o.label;
     if (def.type === 'select') {
       const opt = (def.options || []).find(o => o.id === value);
-      return opt ? ((opt.emoji ? opt.emoji + ' ' : '') + opt.label) : '';
+      return opt ? [optLabel(opt)] : [];
     }
     if (def.type === 'multiselect') {
       const ids = Array.isArray(value) ? value : (value ? [value] : []);
       const order = (def.options || []).map(o => o.id);
-      return ids.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
-        .map(id => { const o = (def.options || []).find(x => x.id === id); return o ? ((o.emoji ? o.emoji + ' ' : '') + o.label) : id; }).join(', ');
+      const labels = ids.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
+        .map(id => { const o = (def.options || []).find(x => x.id === id); return o ? optLabel(o) : id; });
+      return labels.length ? [labels.join(', ')] : [];
     }
-    if (def.type === 'date') return value ? formatDateDisplay(value, def) : '';
+    if (def.type === 'date') return value ? [formatDateDisplay(value, def)] : [];
     // Absolute, not the grid's relative "3d ago" -- a pasted table outlives
     // the moment it was copied in, and a relative age would silently rot.
     if (def.type === 'timestamp') {
-      if (!value) return '';
+      if (!value) return [];
       const d = new Date(value), pad = n => String(n).padStart(2, '0');
-      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+      return [d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())];
     }
-    if (def.type === 'commentStream') return this.commentStreamLatestText(issue, colId);
+    if (def.type === 'commentStream') { const t = this.commentStreamLatestText(issue, colId); return t ? [t] : []; }
     if (def.type === 'issue' && Array.isArray(value)) {
       const refs = Array.isArray(issue.fieldRefs && issue.fieldRefs[colId]) ? issue.fieldRefs[colId] : [];
-      return value.map((text, i) => {
+      const parts = [];
+      value.forEach((text, i) => {
+        if (i > 0) parts.push(', ');
         const ref = refs[i] || null;
-        if (!ref) return text;
-        return this.markdownLink(this.resolveIssuePillLabel(ref, text) || text, this.refUrlForMarkdown(ref));
-      }).join(', ');
+        parts.push(ref ? { label: this.resolveIssuePillLabel(ref, text) || text, url: this.refUrlForCopy(ref) } : text);
+      });
+      return parts;
     }
     const cell = this.buildTextCell(issue, colId, value, '', true, false);
-    return this.markdownForTextCell(cell, issue.fieldRefs && issue.fieldRefs[colId]);
+    return this.copyPartsForTextCell(cell, issue.fieldRefs && issue.fieldRefs[colId]);
   }
-  buildSelectionMarkdownTable() {
+  selectionCopyGrid() {
     const s = this.state;
     const colIds = ['title', ...realColumnOrder(s.columnOrder).filter(id => s.fieldDefs[id])];
     const issues = this.effectiveSelectedIds().map(id => this.findIssue(id)).filter(Boolean);
-    const header = colIds.map(id => this.markdownTableEscape(id === 'title' ? ((s.fieldDefs.title && s.fieldDefs.title.label) || 'Title') : s.fieldDefs[id].label));
-    const body = issues.map(iss => colIds.map(id => this.markdownTableEscape(this.markdownCellValue(iss, id))));
+    const header = colIds.map(id => id === 'title' ? ((s.fieldDefs.title && s.fieldDefs.title.label) || 'Title') : s.fieldDefs[id].label);
+    const rows = issues.map(iss => colIds.map(id => this.copyCellParts(iss, id)));
+    return { header, rows };
+  }
+  markdownTableEscape(text) {
+    return String(text == null ? '' : text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+  }
+  markdownFromParts(parts) {
+    return parts.map(p => {
+      if (typeof p === 'string') return this.markdownTableEscape(p);
+      const text = this.markdownTableEscape(p.label || p.url || '').replace(/([\[\]])/g, '\\$1');
+      return p.url ? '[' + text + '](' + String(p.url).replace(/[()\s|]/g, c => encodeURIComponent(c)) + ')' : text;
+    }).join('').trim();
+  }
+  buildSelectionMarkdownTable() {
+    const { header, rows } = this.selectionCopyGrid();
+    const head = header.map(h => this.markdownTableEscape(h).trim());
+    const body = rows.map(r => r.map(parts => this.markdownFromParts(parts)));
     // Padded to a common width per column so the raw text reads as a
     // table too, not just once rendered. Array.from counts code points,
     // close enough for alignment (wide CJK/emoji can still drift by a
     // column, harmless -- any GFM renderer ignores padding entirely).
     const len = t => Array.from(t).length;
-    const widths = colIds.map((_, c) => Math.max(3, ...[header, ...body].map(r => len(r[c]))));
+    const widths = head.map((_, c) => Math.max(3, ...[head, ...body].map(r => len(r[c]))));
     const line = cells => '| ' + cells.map((t, c) => t + ' '.repeat(widths[c] - len(t))).join(' | ') + ' |';
-    return [line(header), '| ' + widths.map(w => '-'.repeat(w)).join(' | ') + ' |', ...body.map(line)].join('\n');
+    return [line(head), '| ' + widths.map(w => '-'.repeat(w)).join(' | ') + ' |', ...body.map(line)].join('\n');
   }
-  copySelectionAsMarkdown = () => {
-    const text = this.buildSelectionMarkdownTable();
+  // CommonMark HTML: a plain <table>/<thead>/<tbody> block in exactly the
+  // shape Tom specified, prefixed with "/html " -- Element's slash command
+  // for sending the rest of the message as raw HTML, so the copied text
+  // can be pasted straight into a Matrix composer and arrive as a real
+  // table. Text is HTML-escaped, newlines become <br>, refs become <a>.
+  htmlFromParts(parts) {
+    const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    return parts.map(p => {
+      if (typeof p === 'string') return esc(p).replace(/\r?\n/g, '<br>');
+      const label = esc(p.label || p.url || '');
+      return p.url ? '<a href="' + esc(p.url) + '">' + label + '</a>' : label;
+    }).join('').trim();
+  }
+  buildSelectionHtmlTable() {
+    const { header, rows } = this.selectionCopyGrid();
+    const esc = t => this.htmlFromParts([t]);
+    const out = ['/html <table>', '  <thead>', '    <tr>'];
+    header.forEach(h => out.push('      <th>' + esc(h) + '</th>'));
+    out.push('    </tr>', '  </thead>', '  <tbody>');
+    rows.forEach(r => {
+      out.push('    <tr>');
+      r.forEach(parts => out.push('      <td>' + this.htmlFromParts(parts) + '</td>'));
+      out.push('    </tr>');
+    });
+    out.push('  </tbody>', '</table>');
+    return out.join('\n');
+  }
+  copySelectionAs = format => {
+    const text = format === 'html' ? this.buildSelectionHtmlTable() : this.buildSelectionMarkdownTable();
     this.writeToClipboard(text).catch(() => {});
-    this.setState({ markdownCopiedKey: 'bulk-table' });
+    this.setState({ markdownCopiedKey: 'bulk-table', bulkCopyMenuOpen: false });
     clearTimeout(this._markdownCopyTimer);
     this._markdownCopyTimer = setTimeout(() => {
       this.setState(st => st.markdownCopiedKey === 'bulk-table' ? { markdownCopiedKey: null } : {});
@@ -12858,9 +12902,22 @@ class Component extends DCLogic {
       refreshCursor: canRefresh ? 'pointer' : 'default',
       refreshHoverStyle: canRefresh ? 'background: var(--n21);' : '',
       onRefresh: canRefresh ? (() => this.bulkRefreshSelected()) : undefined,
-      onCopyMarkdown: () => this.copySelectionAsMarkdown(),
-      markdownCopied: s.markdownCopiedKey === 'bulk-table',
-      copyMarkdownLabel: s.markdownCopiedKey === 'bulk-table' ? 'Copied ✓' : 'Copy as Markdown',
+      copyLabel: s.markdownCopiedKey === 'bulk-table' ? 'Copied ✓' : 'Copy as…',
+      showCopyMenu: !!s.bulkCopyMenuOpen,
+      onToggleCopyMenu: e => {
+        let left = 0, bottomPx = 0;
+        if (!s.bulkCopyMenuOpen && e && e.currentTarget && e.currentTarget.getBoundingClientRect) {
+          const a = this.computeAnchor(e.currentTarget, 190);
+          left = a.left; bottomPx = a.upwardOffsetPx;
+        }
+        this.setState(st => ({ bulkCopyMenuOpen: !st.bulkCopyMenuOpen, bulkCopyMenuAnchorLeft: left, bulkCopyMenuAnchorBottomPx: bottomPx, bulkFieldMenuOpen: false, bulkFieldMenuColId: null }));
+      },
+      // The widget bar scrolls horizontally (overflow-x:auto), which would
+      // clip an absolutely-positioned menu -- same fixed-anchor approach
+      // as its Set field menu (widgetMenuAnchorStyle).
+      widgetCopyMenuStyle: 'position:fixed; bottom:' + (s.bulkCopyMenuAnchorBottomPx || 0) + 'px; left:' + (s.bulkCopyMenuAnchorLeft || 0) + 'px;',
+      onCopyMarkdown: () => this.copySelectionAs('markdown'),
+      onCopyHtml: () => this.copySelectionAs('html'),
       onDelete: () => this.bulkDeleteSelected(),
       onClear: () => this.setState({ selectedIssueIds: [] }),
       onToggleMenu: e => {

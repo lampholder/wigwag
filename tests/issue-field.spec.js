@@ -155,3 +155,30 @@ test.describe('Issue field is genuinely type:\'issue\'', () => {
     expect(options.filter(o => o === 'Issue').length).toBe(1);
   });
 });
+
+// Live-reported (Tom): a connected issue link's source glyph shrank when
+// the link text was long -- the ref pill is inline-flex and the glyph
+// lacked flex-shrink:0, so flexbox squeezed it (2.9px wide at HEAD).
+test.describe('Ref link glyph never shrinks', () => {
+  test.beforeEach(async ({ page }) => { await h.mockGithubApi(page); await h.gotoTracker(page); });
+
+  test('a GitHub link with a very long label keeps its 10px glyph', async ({ page }) => {
+    await page.locator('[data-testid=add-field-wrap] span').first().click();
+    await page.waitForTimeout(150);
+    await page.locator('input[placeholder="Field name"]').fill('Link');
+    await page.locator('select').selectOption('issue');
+    await page.locator('button', { hasText: 'Add field' }).click();
+    await page.waitForTimeout(200);
+    const colId = await page.locator('[data-testid=col-header]').last().getAttribute('data-col');
+    await h.clickFieldToEdit(page, 1, colId);
+    await h.pasteText(page, 'https://github.com/octocat/an-extremely-long-repository-name-for-testing-glyphs/issues/1');
+    await page.keyboard.press('Tab');
+    await h.waitForFieldResolved(page, 1, colId);
+
+    const glyph = h.fieldCell(page, 1, colId).locator('a svg').first();
+    await expect(glyph).toBeVisible();
+    const box = await glyph.boundingBox();
+    expect(box.width).toBeCloseTo(10, 0);
+    expect(box.height).toBeCloseTo(10, 0);
+  });
+});

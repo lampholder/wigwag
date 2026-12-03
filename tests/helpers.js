@@ -532,6 +532,7 @@ const GITHUB_FIXTURES = {
   'octocat/Hello-World/issues/1': { title: 'Edited README via GitHub', state: 'closed', pull_request: {}, labels: [] },
   'octocat/Hello-World/issues/2': { title: 'README file modified ', state: 'closed', pull_request: {}, labels: [] },
   'octocat/Hello-World/issues/3': { title: 'Test issue for the tracker suite', state: 'open', labels: [{ name: 'bug' }] },
+  'octocat/an-extremely-long-repository-name-for-testing-glyphs/issues/1': { title: 'Long one', state: 'open', labels: [] },
 };
 
 // GitHub built-in linking now routes through the Tauri IPC

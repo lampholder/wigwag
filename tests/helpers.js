@@ -564,6 +564,22 @@ async function mockGithubApi(page) {
   await page.addInitScript((fixtures) => {
     window.__invokeCalls = window.__invokeCalls || [];
     window.__TAURI__ = window.__TAURI__ || {};
+    // The app treats a present __TAURI__.core as "running in Tauri", and
+    // componentDidMount/componentDidUpdate then reach for event.listen
+    // (mcpInitBridge) and window.getCurrentWindow (mcpNoteActiveProject)
+    // too -- without these, mcpInitBridge threw inside componentDidMount
+    // and silently skipped everything registered after it (the outside-
+    // click handler, global shortcuts, ...) in every test using this
+    // helper. Same listener registry shape as stubMcpTauri, so either
+    // helper's stub works whichever one installs first.
+    window.__TAURI__.event = window.__TAURI__.event || {
+      listen: (name, cb) => {
+        window.__mcpEventListeners = window.__mcpEventListeners || {};
+        (window.__mcpEventListeners[name] = window.__mcpEventListeners[name] || []).push(cb);
+        return Promise.resolve(() => {});
+      }
+    };
+    window.__TAURI__.window = window.__TAURI__.window || { getCurrentWindow: () => ({ label: 'main', setTitle: () => Promise.resolve(), minimize: () => Promise.resolve(), toggleMaximize: () => Promise.resolve(), close: () => Promise.resolve() }) };
     window.__TAURI__.core = window.__TAURI__.core || {
       invoke: (cmd, args) => {
         window.__invokeCalls.push({ cmd, args });

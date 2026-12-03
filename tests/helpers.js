@@ -565,13 +565,15 @@ async function mockGithubApi(page) {
     window.__invokeCalls = window.__invokeCalls || [];
     window.__TAURI__ = window.__TAURI__ || {};
     // The app treats a present __TAURI__.core as "running in Tauri", and
-    // componentDidMount/componentDidUpdate then reach for event.listen
-    // (mcpInitBridge) and window.getCurrentWindow (mcpNoteActiveProject)
-    // too -- without these, mcpInitBridge threw inside componentDidMount
-    // and silently skipped everything registered after it (the outside-
-    // click handler, global shortcuts, ...) in every test using this
-    // helper. Same listener registry shape as stubMcpTauri, so either
-    // helper's stub works whichever one installs first.
+    // componentDidMount then reaches for event.listen (mcpInitBridge) --
+    // without it, mcpInitBridge threw inside componentDidMount and
+    // silently skipped everything registered after it (the outside-click
+    // handler, global shortcuts, ...) in every test using this helper.
+    // Same listener registry shape as stubMcpTauri, so either helper's
+    // stub works whichever one installs first. Deliberately NOT stubbing
+    // __TAURI__.window: its mere presence flips isTauriWindowedRuntime,
+    // which swaps in the desktop window chrome (and hides the footer)
+    // for every test using this helper.
     window.__TAURI__.event = window.__TAURI__.event || {
       listen: (name, cb) => {
         window.__mcpEventListeners = window.__mcpEventListeners || {};
@@ -579,7 +581,6 @@ async function mockGithubApi(page) {
         return Promise.resolve(() => {});
       }
     };
-    window.__TAURI__.window = window.__TAURI__.window || { getCurrentWindow: () => ({ label: 'main', setTitle: () => Promise.resolve(), minimize: () => Promise.resolve(), toggleMaximize: () => Promise.resolve(), close: () => Promise.resolve() }) };
     window.__TAURI__.core = window.__TAURI__.core || {
       invoke: (cmd, args) => {
         window.__invokeCalls.push({ cmd, args });

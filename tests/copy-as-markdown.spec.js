@@ -82,3 +82,75 @@ test.describe('Copy as Markdown (slideover)', () => {
     await expect(titleBtn.locator(CHECK_PATH)).toHaveCount(0);
   });
 });
+
+// Bulk action bar "Copy as Markdown": the selected rows as a GFM table,
+// limited to what's visible -- visible columns only, in on-screen order,
+// and only selected rows still shown under the current filter.
+test.describe('Copy as Markdown (bulk action bar)', () => {
+  test.beforeEach(async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    await h.mockGithubApi(page);
+    await h.gotoTracker(page);
+  });
+  const copyTable = async page => {
+    await page.locator('[data-testid=bulk-copy-markdown-btn]').click();
+    await expect(page.locator('[data-testid=bulk-copy-markdown-btn]')).toHaveText('Copied ✓');
+    return (await page.evaluate(() => navigator.clipboard.readText())).split('\n');
+  };
+  const cellsOf = line => line.slice(2, -2).split(' | ').map(c => c.trim());
+
+  test('copies visible columns of the selected rows, with refs as markdown links and option labels as text', async ({ page }) => {
+    const boxes = page.locator('[data-testid=row-select-checkbox]');
+    await boxes.nth(0).click();
+    await boxes.nth(3).click({ modifiers: ['ControlOrMeta'] });
+    const lines = await copyTable(page);
+    expect(lines).toHaveLength(4);
+
+    const headerLabels = await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.innerText.trim()));
+    const header = cellsOf(lines[0]);
+    expect(header.slice(1)).toEqual(headerLabels.map(l => l.split('\n')[0]));
+    expect(lines[1]).toMatch(/^\| -{3,}( \| -{3,})+ \|$/);
+    // Every line padded to the same width so the raw text reads as a table.
+    expect(new Set(lines.map(l => Array.from(l).length)).size).toBeLessThanOrEqual(2);
+
+    const row1 = cellsOf(lines[2]), row4 = cellsOf(lines[3]);
+    expect(row1[0]).toMatch(/\(\[acme\/app#3298\]\(https:\/\/github\.com\/acme\/app\/issues\/3298\)\)$/);
+    expect(row1).toContain('Enhancement');
+    expect(row4[header.indexOf('Related')]).toBe('[acme/tracker#5](https://github.com/acme/tracker/issues/5)');
+  });
+
+  test('a hidden field is left out', async ({ page }) => {
+    await h.openColumnMenu(page, 'mitigation');
+    await page.getByText('Hide field', { exact: true }).click();
+    await page.waitForTimeout(150);
+    await page.locator('[data-testid=row-select-checkbox]').nth(1).click();
+    const lines = await copyTable(page);
+    expect(cellsOf(lines[0])).not.toContain('Mitigation');
+    expect(lines[2]).not.toContain('Manual refresh workaround');
+  });
+
+  test('a selected row hidden by the filter is left out', async ({ page }) => {
+    const boxes = page.locator('[data-testid=row-select-checkbox]');
+    await boxes.nth(0).click();
+    await boxes.nth(1).click({ modifiers: ['ControlOrMeta'] });
+    await page.locator('[data-testid=filter-input]').fill('Sidebar sizing');
+    await page.waitForTimeout(300);
+    const lines = await copyTable(page);
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toContain('Sidebar sizing');
+  });
+
+  test('pipes and newlines in a value cannot break the table', async ({ page }) => {
+    await h.clickFieldToEdit(page, 1, 'mitigation');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('a | b');
+    await page.keyboard.press('Shift+Enter');
+    await page.keyboard.type('c');
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(200);
+    await page.locator('[data-testid=row-select-checkbox]').nth(0).click();
+    const lines = await copyTable(page);
+    expect(lines).toHaveLength(3);
+    expect(lines[2]).toContain('a \\| b<br>c');
+  });
+});

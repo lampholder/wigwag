@@ -1453,6 +1453,7 @@
           Refresh
           <sc-if value="{{ bulkBar.linkedSuffix }}" hint-placeholder-val="{{ false }}"><span style="opacity:0.65; font-size:11px;">{{ bulkBar.linkedSuffix }}</span></sc-if>
         </span>
+        <span data-testid="bulk-copy-markdown-btn" sc-camel-on-click="{{ bulkBar.onCopyMarkdown }}" title="Copy the selected rows' visible columns as a Markdown table" style="cursor:pointer; padding:5px 6px; border-radius:6px; white-space:nowrap;" style-hover="background: var(--n21);">{{ bulkBar.copyMarkdownLabel }}</span>
         <span data-testid="bulk-delete-btn" sc-camel-on-click="{{ bulkBar.onDelete }}" style="cursor:pointer; color: var(--c19); padding:5px 6px; border-radius:6px; font-weight:500;" style-hover="background: var(--c27);">Delete</span>
         <div style="width:1px; align-self:stretch; background: var(--n21);"></div>
         <span data-testid="bulk-clear-btn" sc-camel-on-click="{{ bulkBar.onClear }}" title="Clear selection" style="cursor:pointer; display:flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; color: var(--n61);" style-hover="background: var(--n21); color: var(--surface);">✕</span>
@@ -1648,6 +1649,7 @@
           Refresh
           <sc-if value="{{ bulkBar.linkedSuffix }}" hint-placeholder-val="{{ false }}"><span style="opacity:0.65; font-size:11px;">{{ bulkBar.linkedSuffix }}</span></sc-if>
         </span>
+        <span data-testid="bulk-copy-markdown-btn" sc-camel-on-click="{{ bulkBar.onCopyMarkdown }}" title="Copy the selected rows' visible columns as a Markdown table" style="cursor:pointer; padding:5px 6px; border-radius:6px; white-space:nowrap;" style-hover="background: var(--n21);">{{ bulkBar.copyMarkdownLabel }}</span>
         <span data-testid="bulk-delete-btn" sc-camel-on-click="{{ bulkBar.onDelete }}" style="cursor:pointer; color: var(--c19); padding:5px 6px; border-radius:6px; font-weight:500;" style-hover="background: var(--c27);">Delete</span>
         <div style="width:1px; align-self:stretch; background: var(--n21);"></div>
         <span data-testid="bulk-clear-btn" sc-camel-on-click="{{ bulkBar.onClear }}" title="Clear selection" style="cursor:pointer; display:flex; align-items:center; justify-content:center; width:24px; height:24px; border-radius:6px; color: var(--n61);" style-hover="background: var(--n21); color: var(--surface);">✕</span>

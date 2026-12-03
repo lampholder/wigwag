@@ -4960,6 +4960,22 @@ class Component extends DCLogic {
     const MAX_HEIGHT = 300;
     document.querySelectorAll('[data-testid="new-comment-input"], [data-testid="comment-edit-input"], [data-testid="text-field-edit-textarea"]').forEach(el => {
       if (el.__grownFor === el.value) return;
+      // The table's in-place edit textarea must FILL its cell (align-self:
+      // stretch to the row's height) while still growing the row when its
+      // own content is taller -- an explicit height would defeat the
+      // stretch, so it gets its content height as a min-height instead.
+      // Measured at height:0 so a stretched textarea's scrollHeight
+      // (never less than its clientHeight) can't ratchet min-height up.
+      if (el.closest('[data-testid="field-cell"]')) {
+        el.style.minHeight = '0';
+        el.style.height = '0';
+        const contentHeight = el.scrollHeight + (el.offsetHeight - el.clientHeight);
+        el.style.height = '';
+        el.style.minHeight = Math.max(34, Math.min(contentHeight, MAX_HEIGHT)) + 'px';
+        el.style.overflowY = contentHeight > MAX_HEIGHT ? 'auto' : 'hidden';
+        el.__grownFor = el.value;
+        return;
+      }
       el.style.height = 'auto';
       el.style.height = Math.min(el.scrollHeight, MAX_HEIGHT) + 'px';
       el.style.overflowY = el.scrollHeight > MAX_HEIGHT ? 'auto' : 'hidden';
@@ -13311,7 +13327,19 @@ class Component extends DCLogic {
       const title = { ...this.withEmbeddedWigwagLinks(this.buildTextCell(issue, 'title', issue.values.title, 'var(--text-placeholder)', rowReadOnly), issue.values.title || '', s.filterQuery, !!s.columnWrap.title),
         textWrapStyle: this.wrapStyleFor('title'),
         highlightSegments: splitHighlightSegments(issue.values.title || '', s.filterQuery) };
-      const cells = realColumnOrder(s.columnOrder).map(colId => { const w = s.columnWidths[colId] || WIDTHS[colId] || 160; return { ...this.buildCell(issue, colId, fieldDefs[colId], rowReadOnly, w, true), width: w, padding: cellPaddingForWidth(w), colId, textWrapStyle: this.wrapStyleFor(colId) }; });
+      // Live-reported (Tom): the in-place multiline edit textarea sat
+      // INSIDE field-cell's own padding (an in-flow flex child since
+      // 37d3585), so it rendered visibly smaller than the cell it edits.
+      // While that textarea is showing, the cell drops its padding and
+      // the textarea carries it instead (editPadding) -- same text
+      // position, but the textarea's border now meets the cell's edges.
+      const cells = realColumnOrder(s.columnOrder).map(colId => {
+        const w = s.columnWidths[colId] || WIDTHS[colId] || 160;
+        const cell = this.buildCell(issue, colId, fieldDefs[colId], rowReadOnly, w, true);
+        const editPadding = cellPaddingForWidth(w);
+        const padding = cell.isEditing && cell.isMultiline ? '0' : editPadding;
+        return { ...cell, width: w, padding, editPadding, colId, textWrapStyle: this.wrapStyleFor(colId) };
+      });
       const cellsById = {};
       cells.forEach(c => { cellsById[c.colId] = c; });
       const rowIsSelected = selectedSet.has(issue.id);

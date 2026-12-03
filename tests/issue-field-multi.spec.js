@@ -505,3 +505,46 @@ test.describe('Multi-issue linking: a non-Title issue field holding 2+ entries',
     expect(title).not.toBe('octocat/Hello-World#1');
   });
 });
+
+// Live-reported (Tom): editing a linked issue field in place showed a
+// textarea visibly smaller than its cell -- it sat inside field-cell's
+// own padding and only sized to its content, not the row.
+test.describe('In-place edit textarea fills its cell', () => {
+  test.beforeEach(async ({ page }) => { await h.mockGithubApi(page); await h.gotoTracker(page); });
+
+  test('a resolved linked-issue cell\'s edit textarea covers the whole cell, and still grows/shrinks the row with its content', async ({ page }) => {
+    const colId = await addField(page, 'Issues', 'issue');
+    await h.clickFieldToEdit(page, 1, colId);
+    await h.pasteText(page, 'https://github.com/octocat/Hello-World/issues/1');
+    await page.keyboard.press('Tab');
+    await h.waitForFieldResolved(page, 1, colId);
+
+    const cell = h.fieldCell(page, 1, colId);
+    const display = await cell.boundingBox();
+    // Click clear of the ref link so it edits rather than navigates.
+    const corner = { x: display.width - 6, y: display.height - 4 };
+    await cell.click({ position: corner });
+    await page.waitForTimeout(150);
+    await cell.click({ position: corner });
+    const ta = cell.locator('[data-testid=text-field-edit-textarea]');
+    await expect(ta).toBeVisible();
+    await page.waitForTimeout(150);
+
+    const fits = async () => {
+      const c = await cell.boundingBox(), t = await ta.boundingBox();
+      expect(Math.abs(t.y - c.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs((t.y + t.height) - (c.y + c.height))).toBeLessThanOrEqual(1);
+      expect(Math.abs((t.x + t.width) - (c.x + c.width))).toBeLessThanOrEqual(1);
+      expect(t.x - c.x).toBeLessThanOrEqual(2);
+      return c.height;
+    };
+    const base = await fits();
+    for (let i = 0; i < 5; i++) { await page.keyboard.press('Control+Enter'); await page.keyboard.type('line ' + i); }
+    await page.waitForTimeout(150);
+    expect(await fits()).toBeGreaterThan(base + 40);
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('x');
+    await page.waitForTimeout(150);
+    expect(await fits()).toBeLessThanOrEqual(base);
+  });
+});

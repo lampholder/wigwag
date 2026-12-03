@@ -1279,7 +1279,12 @@ test.describe('Activity history', () => {
     const sortKeys = allEntries.map(e => e.sortKey);
     expect(new Set(sortKeys).size).toBe(sortKeys.length); // every sortKey distinct, never tied
     const title = h.latestFieldHistoryEntry(issue, 'title');
-    expect(Math.min(...sortKeys)).toBe(title.sortKey); // title fetch is the oldest -- everything else derives from it
+    // title fetch is the oldest activity -- everything else derives from
+    // it. The up-front __rank__ entry (manual row order, written at
+    // creation) is older still, but by design isn't activity: it never
+    // counts towards Created/Updated (issueActivitySortKeys).
+    const activityKeys = allEntries.filter(e => !(issue.fields.__rank__ && issue.fields.__rank__.history.includes(e))).map(e => e.sortKey);
+    expect(Math.min(...activityKeys)).toBe(title.sortKey);
   });
 
   test('select/multiselect field changes show a coloured pill in the activity timeline, not plain text', async ({ page }) => {

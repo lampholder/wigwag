@@ -1695,6 +1695,9 @@ function issueFieldHistory(issue, colId) {
 function issueActivitySortKeys(issue) {
   const keys = [];
   for (const colId in (issue.fields || {})) {
+    // A manual reorder is not "activity" (see RANK_FIELD_ID below) --
+    // moving a row must not bump Updated or re-sort an Updated column.
+    if (colId === '__rank__') continue;
     for (const h of (issue.fields[colId].history || [])) {
       if (typeof h.sortKey === 'number') keys.push(h.sortKey);
     }
@@ -1853,6 +1856,124 @@ const ISSUE_DELETED_FIELD_ID = '__deleted__';
 function issueIsDeleted(issue) {
   const latest = latestFieldEntry(issue, ISSUE_DELETED_FIELD_ID);
   return !!(latest && latest.value === true);
+}
+// --- Manual row order (tracker 1e575643, design_handoff_row_reorder) --
+// An issue's manual position is one more reserved field, same idea as
+// the deletion tombstone above: an ordinary signed history entry under
+// a non-schema field id, so it syncs/merges/squashes like any other
+// field with no new structural machinery, last writer wins. Its value
+// is a fractional-index string key (base-62 digits, compared as plain
+// strings, so never localeCompare): a move writes ONE entry on ONE
+// issue -- a fresh key between its new neighbours' keys -- and nothing
+// else is ever renumbered.
+//
+// A rank move is deliberately silent (Tom's call): it never counts as
+// activity for Updated/Created (issueActivitySortKeys), never raises a
+// merge notice (mergeIssuePair), never shows in an issue's activity log
+// or fires an update notification (wigwag.html's own loops skip it via
+// isRankFieldId).
+//
+// Migration is implicit: an issue with no rank entry at all gets an
+// implicit key derived from its creation time (issueCreatedAt), so the
+// pre-existing "no sort" order (creation order, give or take merge
+// reshuffles) is what every existing project starts from, and a brand-
+// new issue lands at the bottom automatically -- its creation time is
+// later than everyone else's -- with nothing written for it.
+const RANK_FIELD_ID = '__rank__';
+function isRankFieldId(colId) { return colId === RANK_FIELD_ID; }
+const RANK_DIGITS = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+// 8 base-62 digits covers ms epochs until roughly year 8900; the trailing
+// 'V' (a mid digit) keeps implicit keys from ending in '0', which the
+// midpoint arithmetic below relies on (a trailing zero would make two
+// different strings the same fraction).
+function implicitRankKey(createdAtMs) {
+  let n = Math.max(0, Math.floor(Number(createdAtMs) || 0)), out = '';
+  for (let i = 0; i < 8; i++) { out = RANK_DIGITS[n % 62] + out; n = Math.floor(n / 62); }
+  return out + 'V';
+}
+function isValidRankKey(k) {
+  return typeof k === 'string' && k.length > 0 && k.length <= 4096 && /^[0-9A-Za-z]+$/.test(k) && k[k.length - 1] !== '0';
+}
+function issueRank(issue) {
+  const latest = latestFieldEntry(issue, RANK_FIELD_ID);
+  if (latest && isValidRankKey(latest.value)) return latest.value;
+  // No history at all yet (a row created a moment ago whose first entry
+  // hasn't been written): the bottom, not creation-time 0 (the top).
+  const createdAt = issueCreatedAt(issue);
+  return createdAt ? implicitRankKey(createdAt) : 'zzzzzzzzzV';
+}
+// The rank a newly created issue is given up front, written as its own
+// first entry: an implicit-style creation-time key from the session's
+// strictly increasing sortKey counter, plus a random suffix. Needed
+// because an issue's "creation time" (its earliest non-rank entry) is
+// not always its creation order -- a linked paste's first entry is only
+// written once its fetch resolves, so a bulk paste of [link, link,
+// plain text] would otherwise list the plain-text row first. Same key
+// space as implicitRankKey, so it still sorts among never-moved issues
+// by creation, and new issues still land at the bottom.
+function newIssueRankKey(sortKey, random) {
+  const rnd = random || Math.random;
+  let suffix = '';
+  for (let i = 0; i < 3; i++) suffix += RANK_DIGITS[1 + Math.floor(rnd() * 61)];
+  return implicitRankKey(sortKey) + suffix;
+}
+// The fractional-indexing midpoint (same scheme as the npm
+// `fractional-indexing` package's midpoint, base 62): a key strictly
+// between a and b, read as base-62 fractions 0.a / 0.b. a may be ''
+// (= the very start), b may be null (= the very end). Neither may end in
+// '0'; the result never does either.
+function rankMidpoint(a, b) {
+  if (b !== null && a >= b) throw new Error('rankMidpoint: ' + a + ' >= ' + b);
+  if (b) {
+    let n = 0;
+    while ((a[n] || '0') === b[n]) n++;
+    if (n > 0) return b.slice(0, n) + rankMidpoint(a.slice(n), b.slice(n));
+  }
+  const da = a ? RANK_DIGITS.indexOf(a[0]) : 0;
+  const db = b !== null ? RANK_DIGITS.indexOf(b[0]) : RANK_DIGITS.length;
+  if (db - da > 1) return RANK_DIGITS[Math.round((da + db) / 2)];
+  if (b && b.length > 1) return b.slice(0, 1);
+  return RANK_DIGITS[da] + rankMidpoint(a.slice(1), null);
+}
+// A key strictly between `before` and `after` (either may be null: null
+// before = move to the very top, null after = the very bottom), with a
+// random suffix so two people who independently drop an issue between
+// the same two neighbours while offline still end up with DIFFERENT
+// keys -- every replica then settles on the same deterministic order
+// after a merge instead of an arbitrary tie.
+//
+// "After the last row" appends to the last key rather than taking the
+// midpoint towards the end of the key space: a midpoint there would be
+// a single high digit, above every creation-time implicit key forever,
+// so every issue created afterwards would land ABOVE the moved one --
+// breaking "new issues go to the bottom".
+function rankKeyBetween(before, after, random) {
+  const rnd = random || Math.random;
+  const a = before || '', b = after || null;
+  if (b !== null && a >= b) throw new Error('rankKeyBetween: ' + a + ' >= ' + b);
+  let suffix = '';
+  for (let i = 0; i < 3; i++) suffix += RANK_DIGITS[1 + Math.floor(rnd() * 61)];
+  let m = b === null && a ? a : rankMidpoint(a, b);
+  let key = m + suffix;
+  // m + suffix can overshoot b when b itself starts with m (e.g. a='',
+  // b='V5' gives m='V', and 'V' + 'zz1' > 'V5'): narrow towards b and
+  // retry, which terminates since each step pins one more digit of b.
+  while (b !== null && key >= b) { m = rankMidpoint(m, b); key = m + suffix; }
+  return key;
+}
+// Manual order comparator: rank, then issue id (two keys can only be
+// identical if something wrote one without the random suffix -- the id
+// fallback just keeps every replica's order deterministic regardless).
+function compareByRank(ra, rb, ida, idb) {
+  if (ra !== rb) return ra < rb ? -1 : 1;
+  return ida < idb ? -1 : ida > idb ? 1 : 0;
+}
+// The full manual order of a list of issues, as ids (deleted issues
+// included if present -- callers filter first, as for every other view).
+function manualOrderIds(issues) {
+  return issues.map(iss => ({ id: iss.id, rank: issueRank(iss) }))
+    .sort((x, y) => compareByRank(x.rank, y.rank, x.id, y.id))
+    .map(x => x.id);
 }
 // Shared load-time preparation for an issue coming from anywhere other
 // than this session's own live edits (localStorage, an imported/
@@ -3118,13 +3239,17 @@ function issueCreatedAt(issue) {
 // callers for where this gets (re)computed and why -- never on every
 // render, so there's no per-tick mechanism that could misbehave.
 // Ties (including two issues with no set value at all) fall back to
-// creation date, not sort stability -- Array.sort's stability reflects
-// current array position, which a merge can reorder independently of
-// true creation order.
+// manual order (issueRank, then id), not sort stability --
+// Array.sort's stability reflects current array position, which a
+// merge can reorder independently. Manual order is always ascending,
+// whichever way the field itself is sorted (handoff: "(field value,
+// rank)"), so a row's place within its group is the same either way.
+// An issue that was never moved has a creation-time implicit rank, so
+// for those this is the same creation-date tie-break as before.
 function computeSortSnapshot(sort, issues, fieldDefs) {
   if (!sort.colId) return null;
   const def = sort.colId === 'title' ? null : fieldDefs[sort.colId];
-  const withValues = issues.map(iss => ({ id: iss.id, values: deriveIssueValues(iss, fieldDefs), createdAt: issueCreatedAt(iss) }));
+  const withValues = issues.map(iss => ({ id: iss.id, values: deriveIssueValues(iss, fieldDefs), rank: issueRank(iss) }));
   withValues.sort((a, b) => {
     const av = sortValue(a, sort.colId, def), bv = sortValue(b, sort.colId, def);
     // numeric:true makes embedded digit runs compare by value ("2" < "10")
@@ -3134,7 +3259,7 @@ function computeSortSnapshot(sort, issues, fieldDefs) {
     // contain) numbers.
     const cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
     if (cmp !== 0) return sort.dir === 'asc' ? cmp : -cmp;
-    return a.createdAt - b.createdAt;
+    return compareByRank(a.rank, b.rank, a.id, b.id);
   });
   return withValues.map(i => i.id);
 }
@@ -3324,7 +3449,7 @@ function squashIssueFields(fields, fieldDefs) {
     const isCommentStream = history.some(h => h.text !== undefined);
     if (isCommentStream) { squashed[colId] = { history }; continue; }
     const latest = history.reduce((a, b) => (b.sortKey > a.sortKey ? b : a));
-    const fieldDeleted = fieldDefs && colId !== ISSUE_DELETED_FIELD_ID && !(colId in fieldDefs);
+    const fieldDeleted = fieldDefs && colId !== ISSUE_DELETED_FIELD_ID && colId !== RANK_FIELD_ID && !(colId in fieldDefs);
     squashed[colId] = { history: history.map(h => (!fieldDeleted && h.id === latest.id) ? h : redactEntry(h)) };
   }
   return squashed;
@@ -3958,6 +4083,8 @@ function mergeIssuePair(localIssue, incomingIssue, fieldDefs) {
     // (see docs/FORMAT.md) -- a new comment shouldn't surface as a
     // touched/overlapping field the way a real field edit does.
     if (fieldDefs[colId] && fieldDefs[colId].type === 'commentStream') continue;
+    // A manual reorder is silent on merge too (see RANK_FIELD_ID).
+    if (colId === RANK_FIELD_ID) continue;
     if (localOnly && incomingOnly) overlappingFields.push(colId);
     if (incomingOnly) touchedFields.push(colId);
   }
@@ -5851,7 +5978,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

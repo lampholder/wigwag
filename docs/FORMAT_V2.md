@@ -402,6 +402,43 @@ once the one-time migration has run, every field gets a real slug id;
 the opaque-id-plus-comment-fallback shape is what a field looks like
 *before* migration, not a permanent second tier that coexists forever.
 
+## Reserved field: `__rank__` (manual row order)
+
+Manual row order (tracker 1e575643) is stored the same way as the
+`__deleted__` tombstone: an ordinary signed history entry under a
+reserved, non-schema field id, so it syncs, merges (last `sortKey`
+wins) and signs with no new machinery.
+
+```jsonc
+"__rank__": { "history": [
+  { "id": "...", "actor": "...", "value": "0TvcolzMVXwk", "sortKey": 1764770000000, "sig": { ... } }
+] }
+```
+
+- `value` is a fractional-index key: base-62 digits
+  (`0-9A-Za-z`), compared as **plain strings** (byte order, never
+  `localeCompare`), never ending in `0`. A move writes one new key
+  between its new neighbours' keys (`rankKeyBetween` in
+  wigwag-core.js); nothing else is renumbered. Every generated key
+  carries a 3-digit random suffix, so two people who independently drop
+  an issue between the same neighbours still get different keys.
+- **No entry means "never moved"**: the issue's implicit rank is its
+  creation time (`issueCreatedAt`) as 8 base-62 digits plus `V`
+  (`implicitRankKey`). Existing projects keep their creation order with
+  nothing written. An issue created in the app gets one `__rank__`
+  entry up front (`newIssueRankKey`: the same creation-time key shape
+  plus a random suffix), because a linked issue's first real entry is
+  only written once its fetch resolves, which isn't paste order. New
+  issues still land at the bottom. An issue with no history at all yet
+  sorts last.
+- Manual order is the table's no-sort order; every field sort uses it
+  as the tie-break, always ascending: `(field value, rank, issue id)`.
+- It is deliberately silent: excluded from `created`/`updated`
+  (`issueActivitySortKeys`), from merge notices (`mergeIssuePair`'s
+  touched/overlapping fields), from the activity log and update
+  notifications. A squashed export keeps its latest entry, like the
+  tombstone.
+
 ## Merge semantics (clarified during design, not just "same as v1 minus origin")
 
 A bound/derived field's value is just an ordinary write, authored by

@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -3899,6 +3899,8 @@ class Component extends DCLogic {
     for (const colId in (issue.fields || {})) {
       const def = fieldDefs[colId];
       if (def && def.type === 'commentStream') continue;
+      // Manual reorders are silent (see RANK_FIELD_ID in wigwag-core.js).
+      if (isRankFieldId(colId)) continue;
       const history = issue.fields[colId].history || [];
       let prevValue = [], hasPrev = false;
       for (const h of history) {
@@ -9586,6 +9588,10 @@ class Component extends DCLogic {
     // min/max sortKey across every field's own history, so whichever
     // entry gets written first below (the title set, or a fresh link)
     // IS the issue's creation marker, with nothing extra to log.
+    // Manual row order (tracker 1e575643): rank it at the bottom NOW, in
+    // creation order -- see newIssueRankKey for why the first real entry
+    // (written only after a linked fetch resolves) can't stand in for it.
+    this.appendSignedHistory(id, { field: RANK_FIELD_ID, value: newIssueRankKey(this.nextSortKey()) });
     if (match) this.applyLinkToField(id, 'title', match);
     else if (wg) this.applyWigwagLinkToField(id, 'title', wg);
     else this.appendSignedHistory(id, { text: 'Title set to "' + truncate(trimmed, 60) + '"', field: 'title', value: trimmed });
@@ -10047,6 +10053,8 @@ class Component extends DCLogic {
         // a plain value field whenever its oldest comment happened to be
         // deleted.
         if (fieldHistory.some(h => h.text !== undefined)) continue;
+        // A manual reorder never notifies (see RANK_FIELD_ID).
+        if (isRankFieldId(colId)) continue;
         for (const h of fieldHistory) {
           const key = entryKey(h);
           if (alreadyNotified.has(key) || newlyNotified.includes(key)) continue;
@@ -10208,6 +10216,44 @@ class Component extends DCLogic {
     });
   }
   clearSort() { this.setState({ sort: { colId: null, dir: 'asc' }, sortSnapshot: null, openColMenuId: null }); }
+  // Manual row order (tracker 1e575643): puts one issue between the two
+  // rows it was dropped/moved between -- the VISIBLE neighbours at that
+  // point (either null for the very top/bottom), so in a filtered view it
+  // may land between issues the user can't see, which the handoff
+  // accepts. Writes exactly one signed __rank__ entry on that one issue;
+  // nothing else is renumbered.
+  //
+  // While a field sort is on, the row order on screen is a frozen
+  // snapshot (computeSortSnapshot) that a rank change alone wouldn't
+  // touch until the next re-sort -- so an own move also splices the
+  // issue straight into the snapshot at its new spot. (Someone ELSE's
+  // move only shows once the sort is re-applied or the page reloads, the
+  // same as their field edits.)
+  moveIssueBetween(issueId, beforeId, afterId) {
+    const s = this.state;
+    const find = id => (id ? s.issues.find(i => i.id === id) : null) || null;
+    const issue = find(issueId);
+    if (!issue || beforeId === issueId || afterId === issueId) return null;
+    const before = find(beforeId), after = find(afterId);
+    const a = before ? issueRank(before) : null;
+    let b = after ? issueRank(after) : null;
+    // Neighbours sharing one identical key (only possible from a
+    // suffix-less write elsewhere) -- land just after `before`.
+    if (a !== null && b !== null && a >= b) b = null;
+    const key = rankKeyBetween(a, b);
+    this.appendSignedHistory(issueId, { field: RANK_FIELD_ID, value: key });
+    if (s.sort.colId && s.sortSnapshot) {
+      this.setState(st => {
+        if (!st.sortSnapshot) return {};
+        const snap = st.sortSnapshot.filter(id => id !== issueId);
+        let at = beforeId ? snap.indexOf(beforeId) + 1 : 0;
+        if (beforeId && at === 0) at = afterId && snap.includes(afterId) ? snap.indexOf(afterId) : snap.length;
+        snap.splice(at, 0, issueId);
+        return { sortSnapshot: snap };
+      });
+    }
+    return key;
+  }
   setGroupBy(colId) { this.setState({ kanbanColId: colId, openColMenuId: null, selectedIssueIds: [] }); }
   clearGroupBy() { this.setState({ kanbanColId: null }); }
   toggleFreeze(colId) { this.setState(s => ({ freezeColId: s.freezeColId === colId ? null : colId, openColMenuId: null })); }
@@ -13203,6 +13249,11 @@ class Component extends DCLogic {
       issues = keywordMatchedIssues.map(iss => ({ ...iss, __dimmedByColumnFilter: true }));
       hiddenByColumnFiltersFellBackToDimmed = true;
     }
+    // issueRank walks every field's history when an issue has no rank
+    // entry of its own (its implicit key is its creation time) --
+    // memoised per render, not recomputed per comparison.
+    const rankCache = new Map();
+    const rankOf = iss => { let r = rankCache.get(iss.id); if (r === undefined) { r = issueRank(iss); rankCache.set(iss.id, r); } return r; };
     if (s.sort.colId) {
       const def = s.sort.colId === 'title' ? null : fieldDefs[s.sort.colId];
       if (s.sortSnapshot) {
@@ -13212,9 +13263,10 @@ class Component extends DCLogic {
           const bi = orderIndex.has(b.id) ? orderIndex.get(b.id) : Infinity;
           if (ai !== bi) return ai - bi;
           // Both new since the snapshot was frozen (added after a sort/
-          // reload) -- order them by creation date, not by a live sort
-          // value comparison that's meaningless for brand-new issues.
-          if (ai === Infinity) return issueCreatedAt(a) - issueCreatedAt(b);
+          // reload) -- order them by manual order (an unmoved new issue's
+          // rank is its creation time), not by a live sort value
+          // comparison that's meaningless for brand-new issues.
+          if (ai === Infinity) return compareByRank(rankOf(a), rankOf(b), a.id, b.id);
           const av = sortValue(a, s.sort.colId, def), bv = sortValue(b, s.sort.colId, def);
           const cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
           return s.sort.dir === 'asc' ? cmp : -cmp;
@@ -13224,9 +13276,15 @@ class Component extends DCLogic {
           const av = sortValue(a, s.sort.colId, def), bv = sortValue(b, s.sort.colId, def);
           const cmp = String(av).localeCompare(String(bv), undefined, { numeric: true });
           if (cmp !== 0) return s.sort.dir === 'asc' ? cmp : -cmp;
-          return issueCreatedAt(a) - issueCreatedAt(b);
+          return compareByRank(rankOf(a), rankOf(b), a.id, b.id);
         });
       }
+    } else {
+      // Manual order (tracker 1e575643): "no sort" means ordered by rank,
+      // live -- a rank only ever changes when someone actually moves a
+      // row, so unlike a field sort there's no edit-induced reshuffle to
+      // freeze against.
+      issues.sort((a, b) => compareByRank(rankOf(a), rankOf(b), a.id, b.id));
     }
 
     this._visibleIssueOrder = issues.map(i => i.id);
@@ -15428,6 +15486,16 @@ class Component extends DCLogic {
       tableScrollWrapPad: isFrozenActive ? 'padding-left:1px;' : '',
       tableInnerMarginLeftAdj: isFrozenActive ? '-1px' : '28px',
       showFreezePill: isFrozenActive && isTableView,
+      // Manual row order (tracker 1e575643): the toolbar always names the
+      // current row order in table view -- "Manual order" when unsorted,
+      // so people learn the order is theirs to set, or "Sorted by X ↑ ✕",
+      // a one-click way back to manual order (today a sort otherwise
+      // shows only as an arrow in one column header).
+      showManualOrderChip: isTableView && !s.sort.colId,
+      showSortedChip: isTableView && !!s.sort.colId,
+      sortedByLabel: s.sort.colId ? ((s.sort.colId === 'title' ? (fieldDefs.title && fieldDefs.title.label) || 'Title' : (fieldDefs[s.sort.colId] && fieldDefs[s.sort.colId].label)) || '') : '',
+      sortedByArrow: s.sort.dir === 'desc' ? '↓' : '↑',
+      onClearSortChip: () => this.clearSort(),
       showHiddenByColumnFiltersHint: isTableView && hiddenByColumnFiltersIssues.length > 0,
       hiddenByColumnFiltersLabel: hiddenByColumnFiltersIssues.length + ' match' + (hiddenByColumnFiltersIssues.length === 1 ? '' : 'es') + ' hidden by column filters' + (hiddenByColumnFiltersFellBackToDimmed ? ' (shown faded below)' : ''),
       onClearAllColumnFilters: () => this.clearAllColumnFilters(),

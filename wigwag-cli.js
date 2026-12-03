@@ -240,6 +240,7 @@ async function cmdShow(doc, idPrefix) {
       }
       continue;
     }
+    if (core.isRankFieldId(colId)) continue; // manual reorders are silent
     for (const h of (issue.fields[colId].history || [])) {
       const text = h.redacted ? '(redacted)'
         : colId === core.ISSUE_DELETED_FIELD_ID ? 'Deleted issue'

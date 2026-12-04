@@ -446,10 +446,14 @@ test.describe('Tracker switcher', () => {
     await h.waitUntil(() => Promise.resolve(gh.pushCount >= 1)); // A's initial-commit push
     // A's own connect flow genuinely fires a second, immediate follow-up
     // push in quick succession after the first (pre-existing, unrelated
-    // to anything this test is about) -- give it the same settling grace
-    // the test already gives AFTER creating B below, so a real timing
-    // shift elsewhere can't make this capture an incomplete count.
-    await page.waitForTimeout(500);
+    // to anything this test is about). Measured at 420-620ms after the
+    // first, so a fixed 500ms grace raced it; wait for a quiet 900ms
+    // instead, so a timing shift elsewhere can't make this capture an
+    // incomplete count.
+    for (let last = -1, quietSince = Date.now(); Date.now() - quietSince < 900;) {
+      if (gh.pushCount !== last) { last = gh.pushCount; quietSince = Date.now(); }
+      await page.waitForTimeout(50);
+    }
     const pushCountAfterA = gh.pushCount;
     const getCountAfterA = gh.getCount;
 
@@ -457,7 +461,18 @@ test.describe('Tracker switcher', () => {
     await h.createNamedBlankProject(page, 'Milestone B');
     await page.waitForTimeout(500); // past the (shrunk) push debounce, if it were (wrongly) armed
 
-    expect(gh.pushCount).toBe(pushCountAfterA); // B never pushed to A's repo
+    // B never pushed to A's repo. A's own redundant follow-up push (above)
+    // can occasionally still land this late under full-suite load -- it
+    // carries A's identical content, so it's tolerated; anything else
+    // (B's content, or a changed doc) is the bug this test guards.
+    const body = t => t.split('\n').slice(1).join('\n');
+    const project = t => JSON.parse(t.split('\n')[0]).project;
+    const lateA = gh.pushes.slice(pushCountAfterA);
+    expect(lateA.length).toBeLessThanOrEqual(1);
+    for (const t of lateA) {
+      expect(project(t)).toBe('Delivery tracker');
+      expect(body(t)).toBe(body(gh.pushes[pushCountAfterA - 1]));
+    }
     expect(gh.getCount).toBe(getCountAfterA); // B never reconnected to A's repo either
 
     await h.openProjectPanel(page);

@@ -2304,7 +2304,7 @@ class Component extends DCLogic {
       projectCodeEditing: false, projectCodeDraft: '', projectCodeError: '',
       projectNotesOpen: false, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: '', projectCommentDraft: '',
       deleteProjectConfirmOpen: false, deleteProjectNameDraft: '', confirmDialog: null,
-      selectedIssueIds: [], focusAnchorId: null, rowMoveAnnouncement: '',
+      selectedIssueIds: [], focusAnchorId: null, rowMoveAnnouncement: '', rowDrag: null,
       bulkFieldMenuOpen: false, bulkFieldMenuColId: null, bulkTextDraft: '', bulkMultiDraft: {}
     }, after);
     this.checkForNewMentions(hydratedIssues);
@@ -3757,6 +3757,7 @@ class Component extends DCLogic {
     } catch (err) { console.warn('[tracker] failed to apply a remote doc update:', err); }
   }
   componentWillUnmount() {
+    if (this._rowDragCleanup) this._rowDragCleanup();
     document.removeEventListener('click', this._onExternalLinkClick, true);
     document.removeEventListener('mousedown', this._onOutsideMouseDown, true);
     document.removeEventListener('keydown', this._onGlobalKeyDown);
@@ -5209,7 +5210,7 @@ class Component extends DCLogic {
     columnFilters: {},
     columnFilterExcludedIds: [],
     selectedIssueIds: [],
-    focusAnchorId: null, rowMoveAnnouncement: '',
+    focusAnchorId: null, rowMoveAnnouncement: '', rowDrag: null,
     bulkFieldMenuOpen: false,
     bulkCopyMenuOpen: false,
     bulkFieldMenuColId: null,
@@ -10311,6 +10312,161 @@ class Component extends DCLogic {
       if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
     });
   }
+  // --- Row drag (handoff 2a/2b) -----------------------------------------
+  // Pointer-driven, same shape as kanbanCardMouseDown: starts only from
+  // the grip, only after a 4px move (so a plain press just focuses the
+  // row for the keyboard path), and tracks everything else off the real
+  // DOM -- rendered rows are 1:1 with currentRowOrderIds(), so the
+  // drop slot is hit-tested against live row rects, never cached ones
+  // (auto-scroll moves them under a still pointer).
+  //
+  // Nothing reflows during the drag: the source row stays put at 38%,
+  // a lifted one-line card follows the pointer, and a 3px insertion
+  // line marks the gap (rows never part to open a gap -- at 34px rows a
+  // moving gap makes the target jitter). Only rows the dragged row can
+  // move among are targets: every visible row in manual order, its own
+  // group while sorted (reorderGroupFor). Esc cancels; a drop writes
+  // one rank via moveIssueBetween, or nothing if it lands where it was.
+  rowGripMouseDown(issueId, e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const group = this.reorderGroupFor(issueId);
+    if (!group) return;
+    const groupIds = group.ids, from = groupIds.indexOf(issueId);
+    const startX = e.clientX, startY = e.clientY;
+    const grabOffsetY = 17;
+    let dragging = false, lastX = startX, lastY = startY, gap = from, scrollRaf = null;
+    const scrollWrap = document.querySelector('[data-testid="table-scroll-wrap"]');
+    const rowEl = id => {
+      const idx = this.currentRowOrderIds().indexOf(id);
+      return idx === -1 ? null : document.querySelectorAll('[data-testid="row"]')[idx] || null;
+    };
+    // The gap (0..n, "before groupIds[gap]") whose boundary is nearest
+    // the pointer: before the first member whose midpoint is below it.
+    const gapAt = y => {
+      for (let i = 0; i < groupIds.length; i++) {
+        const el = rowEl(groupIds[i]);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (y < r.top + r.height / 2) return i;
+      }
+      return groupIds.length;
+    };
+    const lineFor = g => {
+      const el = g < groupIds.length ? rowEl(groupIds[g]) : rowEl(groupIds[groupIds.length - 1]);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      const clip = scrollWrap ? scrollWrap.getBoundingClientRect() : { left: r.left, right: r.right, top: -Infinity, bottom: Infinity };
+      const left = Math.max(r.left, clip.left) + 4, right = Math.min(r.right, clip.right) - 4;
+      const top = (g < groupIds.length ? r.top : r.bottom) - 1.5;
+      const visible = top >= clip.top - 2 && top <= clip.bottom + 2;
+      return { left, top, width: Math.max(0, right - left), visible };
+    };
+    const update = () => {
+      gap = gapAt(lastY);
+      const line = lineFor(gap);
+      this.setState({
+        rowDrag: {
+          issueId, gap,
+          card: { left: lastX - 22, top: lastY - grabOffsetY },
+          line: line && line.visible ? line : null
+        }
+      });
+    };
+    // Auto-scroll within 40px of the scroll container's top/bottom edge,
+    // faster nearer the edge; re-hit-tests every frame since the rows
+    // move under a still pointer.
+    const autoScroll = () => {
+      scrollRaf = null;
+      if (!dragging || !scrollWrap) return;
+      const r = scrollWrap.getBoundingClientRect();
+      const EDGE = 40, MAX = 16;
+      let dy = 0;
+      if (lastY < r.top + EDGE) dy = -Math.ceil(MAX * Math.min(1, (r.top + EDGE - lastY) / EDGE));
+      else if (lastY > r.bottom - EDGE) dy = Math.ceil(MAX * Math.min(1, (lastY - (r.bottom - EDGE)) / EDGE));
+      if (!dy) return;
+      const before = scrollWrap.scrollTop;
+      scrollWrap.scrollTop = before + dy;
+      if (scrollWrap.scrollTop !== before) update();
+      scrollRaf = requestAnimationFrame(autoScroll);
+    };
+    const cleanup = () => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('blur', onCancel);
+      if (scrollRaf) cancelAnimationFrame(scrollRaf);
+      document.body.style.cursor = '';
+      delete document.body.dataset.rowDragging;
+      this._rowDragCleanup = null;
+    };
+    const onCancel = () => { cleanup(); if (dragging) this.setState({ rowDrag: null }); };
+    const onKey = ev => {
+      if (ev.key !== 'Escape') return;
+      // Capture phase + stopPropagation: Esc cancels the drag ONLY, never
+      // also falls through to the global Esc chain (clear selection, close
+      // the slide-over...).
+      ev.preventDefault();
+      ev.stopPropagation();
+      onCancel();
+    };
+    const onMove = ev => {
+      lastX = ev.clientX; lastY = ev.clientY;
+      if (!dragging) {
+        if (Math.abs(lastX - startX) < 4 && Math.abs(lastY - startY) < 4) return;
+        dragging = true;
+        document.body.style.cursor = 'grabbing';
+        document.body.dataset.rowDragging = '1';
+      }
+      update();
+      if (!scrollRaf) scrollRaf = requestAnimationFrame(autoScroll);
+    };
+    const onUp = () => {
+      cleanup();
+      if (!dragging) {
+        // A press that never moved: focus the row for Alt+Up/Down.
+        this.setState({ focusAnchorId: issueId });
+        return;
+      }
+      const g = gap;
+      this.setState({ rowDrag: null });
+      const rest = groupIds.filter(id => id !== issueId);
+      const at = g > from ? g - 1 : g;
+      if (at === from) return;
+      this.requireAttribution(() => {
+        this.moveIssueBetween(issueId, at > 0 ? rest[at - 1] : null, at < rest.length ? rest[at] : null);
+        this.setState({ focusAnchorId: issueId });
+        this.announceRowMove('Moved to position ' + (at + 1) + ' of ' + groupIds.length + (group.groupLabel ? ' in ' + group.groupLabel : ''));
+      });
+    };
+    if (this._rowDragCleanup) this._rowDragCleanup();
+    this._rowDragCleanup = onCancel;
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('blur', onCancel);
+  }
+  rowDragRenderProps() {
+    const s = this.state, d = s.rowDrag;
+    if (!d) return { rowDragActive: false };
+    const issue = s.issues.find(i => i.id === d.issueId);
+    const values = (issue && issue.values) || {};
+    // The card's pill: the sorted-by select field's value, else a field
+    // that looks like Status (guessStatusFieldId), else none.
+    const pillColId = [s.sort.colId, guessStatusFieldId(s.fieldDefs)].find(id => id && s.fieldDefs[id] && s.fieldDefs[id].type === 'select' && values[id]);
+    const opt = pillColId ? (s.fieldDefs[pillColId].options || []).find(o => o.id === values[pillColId]) : null;
+    return {
+      rowDragActive: true,
+      rowDragCardLeft: Math.round(d.card.left), rowDragCardTop: Math.round(d.card.top),
+      rowDragCardTitle: values.title || 'Untitled',
+      rowDragCardHasPill: !!opt, rowDragCardPill: opt ? opt.label : '',
+      rowDragCardPillBg: opt ? col(opt.color).bg : '', rowDragCardPillFg: opt ? col(opt.color).fg : '',
+      rowDropLineDisplay: d.line ? 'block' : 'none',
+      rowDropLineLeft: d.line ? Math.round(d.line.left) : 0, rowDropLineTop: d.line ? Math.round(d.line.top) : 0,
+      rowDropLineWidth: d.line ? Math.round(d.line.width) : 0
+    };
+  }
   // Manual row order (tracker 1e575643): puts one issue between the two
   // rows it was dropped/moved between -- the VISIBLE neighbours at that
   // point (either null for the very top/bottom), so in a filtered view it
@@ -13696,7 +13852,9 @@ class Component extends DCLogic {
       const unreadCount = visibleComments.filter(c => (c.sortKey || 0) > lastReadKey).length;
       return {
         issue, title, cells, segments, rowNumber,
-        dimOpacity: issue.__dimmedByColumnFilter ? '0.5' : '1',
+        dimOpacity: (s.rowDrag && s.rowDrag.issueId === issue.id) ? '0.38' : (issue.__dimmedByColumnFilter ? '0.5' : '1'),
+        isDragSource: !!(s.rowDrag && s.rowDrag.issueId === issue.id),
+        onGripMouseDown: (e) => this.rowGripMouseDown(issue.id, e),
         rowBg, gutterStickyStyle: gutterStickyStyle(false, rowBg, isLastRow),
         rowRadius: (isLastRow && !isFrozenActive) ? '0px 0px 8px 8px' : '0px',
         rowBorderBottom: isLastRow ? 'none' : '1px solid var(--border-subtle)',
@@ -15541,6 +15699,11 @@ class Component extends DCLogic {
       // 12px is the exact value that equalizes both (checked against
       // real coordinates in tests/row-selection.spec.js).
       gutterCheckboxMarginLeft: ROOM_MODE_CAPABILITIES ? '3px' : '12px',
+      // Row drag grip hit area (handoff 2a: 20x28 at left:3px). The
+      // widget's 36px gutter has no room for that beside the checkbox --
+      // it would sit on top of it and steal its clicks -- so there the
+      // grip takes only the strip left of the checkbox.
+      gripHitStyle: ROOM_MODE_CAPABILITIES ? 'left:0; width:11px;' : 'left:3px; width:20px;',
       onToggleHeaderCheckbox: () => this.toggleHeaderCheckbox(),
       onClearSelection: () => this.setState({ selectedIssueIds: [] }),
       bulkBar: this.buildBulkBar(s, fieldDefs, isSelecting),
@@ -15605,6 +15768,7 @@ class Component extends DCLogic {
       sortedByArrow: s.sort.dir === 'desc' ? '↓' : '↑',
       onClearSortChip: () => this.clearSort(),
       rowMoveAnnouncement: s.rowMoveAnnouncement || '',
+      ...this.rowDragRenderProps(),
       showHiddenByColumnFiltersHint: isTableView && hiddenByColumnFiltersIssues.length > 0,
       hiddenByColumnFiltersLabel: hiddenByColumnFiltersIssues.length + ' match' + (hiddenByColumnFiltersIssues.length === 1 ? '' : 'es') + ' hidden by column filters' + (hiddenByColumnFiltersFellBackToDimmed ? ' (shown faded below)' : ''),
       onClearAllColumnFilters: () => this.clearAllColumnFilters(),

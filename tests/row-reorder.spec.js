@@ -196,3 +196,109 @@ test.describe('Row reorder: keyboard (Alt+Up/Down, Alt+Shift+Up/Down)', () => {
     expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
   });
 });
+
+test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
+  const grip = (page, idx) => page.locator('[data-testid=row]').nth(idx).locator('[data-testid=row-drag-grip]');
+  const rowBox = async (page, idx) => page.locator('[data-testid=row]').nth(idx).boundingBox();
+  // Presses the grip of row `from`, moves past the 4px threshold, then to
+  // y within the target row (fraction 0..1 of its height), returning
+  // with the mouse still down so the caller can inspect or release.
+  async function dragGripTo(page, from, toIdx, frac) {
+    await page.locator('[data-testid=row]').nth(from).hover();
+    const g = await grip(page, from).boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2 + 6, { steps: 2 });
+    const t = await rowBox(page, toIdx);
+    await page.mouse.move(g.x + 200, t.y + t.height * frac, { steps: 6 });
+  }
+
+  test('the grip is a real labelled button, hidden at rest and shown on row hover', async ({ page }) => {
+    await h.gotoTracker(page);
+    const g = grip(page, 1);
+    await expect(g).toHaveAttribute('aria-label', 'Drag to reorder');
+    await expect(g).toHaveAttribute('title', 'Drag to reorder · Alt+↑/↓ to move');
+    expect(await g.evaluate(el => el.tagName)).toBe('BUTTON');
+    await page.mouse.move(5, 5);
+    await expect(g).toHaveCSS('opacity', '0');
+    await page.locator('[data-testid=row]').nth(1).hover();
+    await expect(g).toHaveCSS('opacity', '1');
+    const box = await g.boundingBox();
+    expect(Math.round(box.width)).toBe(20);
+    expect(Math.round(box.height)).toBe(28);
+  });
+
+  test('dragging shows the lifted card, a dimmed source row and an insertion line; dropping moves the row', async ({ page }) => {
+    await h.gotoTracker(page);
+    await dragGripTo(page, 0, 3, 0.8); // i1, aimed at the lower half of i4 -> between i4 and i5
+    await expect(page.locator('[data-testid=row-drag-card]')).toContainText('Sidebar sizing');
+    await expect(page.locator('[data-testid=row-drop-line]')).toBeVisible();
+    await expect(page.locator('[data-testid=row]').nth(0)).toHaveCSS('opacity', '0.38');
+    const line = await page.locator('[data-testid=row-drop-line]').boundingBox();
+    const r5 = await rowBox(page, 4);
+    expect(Math.abs(line.y + 1.5 - r5.y)).toBeLessThan(3);
+    // Nothing reflows mid-drag.
+    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+
+    await page.mouse.up();
+    await expect(page.locator('[data-testid=row-drag-card]')).toHaveCount(0);
+    expect(await rowOrder(page)).toEqual(['i2', 'i3', 'i4', 'i1', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect(page.locator('[data-testid=row-move-live]')).toHaveText('Moved to position 4 of 9');
+  });
+
+  test('Esc cancels the drag: nothing moves, nothing is written, the selection is untouched', async ({ page }) => {
+    await h.gotoTracker(page);
+    await page.locator('[data-testid=row]').nth(5).locator('[data-testid=row-select-checkbox]').click();
+    await dragGripTo(page, 0, 6, 0.8);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-testid=row-drag-card]')).toHaveCount(0);
+    await page.mouse.up();
+    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect(page.locator('[data-testid=bulk-action-bar]')).toBeVisible();
+    await page.waitForTimeout(300);
+    const doc = await h.readActiveMilestoneDoc(page);
+    expect(doc.issues.some(i => i.fields[core.RANK_FIELD_ID])).toBe(false);
+  });
+
+  test('a press without moving focuses the row (for Alt+Up/Down) and never starts a drag', async ({ page }) => {
+    await h.gotoTracker(page);
+    await page.locator('[data-testid=row]').nth(4).hover();
+    await grip(page, 4).click();
+    await expect(page.locator('[data-testid=row-drag-card]')).toHaveCount(0);
+    await page.keyboard.press('Alt+ArrowUp');
+    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i5', 'i4', 'i6', 'i7', 'i8', 'i9']);
+  });
+
+  test('holding near the bottom edge auto-scrolls the table, and the drop lands where the line is', async ({ page }) => {
+    await page.setViewportSize({ width: 1200, height: 420 });
+    await h.gotoTracker(page);
+    const wrap = page.locator('[data-testid=table-scroll-wrap]');
+    const canScroll = await wrap.evaluate(el => el.scrollHeight > el.clientHeight + 40);
+    test.skip(!canScroll, 'table fits the viewport; nothing to auto-scroll');
+    const wb = await wrap.boundingBox();
+    await page.locator('[data-testid=row]').nth(0).hover();
+    const g = await grip(page, 0).boundingBox();
+    await page.mouse.move(g.x + 10, g.y + 14);
+    await page.mouse.down();
+    await page.mouse.move(g.x + 10, g.y + 22, { steps: 2 });
+    await page.mouse.move(g.x + 200, wb.y + wb.height - 6, { steps: 8 });
+    await expect.poll(() => wrap.evaluate(el => el.scrollTop), { timeout: 4000 }).toBeGreaterThan(30);
+    await page.waitForTimeout(1500); // keep scrolling to the end
+    await page.mouse.up();
+    const order = await rowOrder(page);
+    expect(order.indexOf('i1')).toBeGreaterThan(4);
+  });
+
+  test('while sorted, the drop is limited to the row\'s own group', async ({ page }) => {
+    await h.gotoTracker(page);
+    await h.sortByColumn(page, 'priority', 'ascending');
+    // p0: i5 | p1: i2 i4 i9 | p2: i1 i7 i8 | unset: i3 i6
+    await dragGripTo(page, 3, 6, 0.8); // i9 aimed deep into P2 -> clamps to the end of P1
+    await page.mouse.up();
+    expect(await rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await dragGripTo(page, 3, 0, 0.2); // aimed above P1 -> top of P1
+    await page.mouse.up();
+    expect(await rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await expect(page.locator('[data-testid=row-move-live]')).toHaveText('Moved to position 1 of 3 in P1');
+  });
+});

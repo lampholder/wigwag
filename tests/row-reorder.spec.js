@@ -123,3 +123,76 @@ test.describe('Row reorder: manual order in the table', () => {
     await expect(slideover).not.toContainText('A1'); // row 1 is i9, rank 'A1'
   });
 });
+
+test.describe('Row reorder: keyboard (Alt+Up/Down, Alt+Shift+Up/Down)', () => {
+  const focusRow = (page, idx) => page.locator('[data-testid=row]').nth(idx).locator('[data-testid=row-select-checkbox]').click();
+  const live = page => page.locator('[data-testid=row-move-live]');
+
+  test('moves the focused row one place or to the ends, announces it, and the order survives a reload', async ({ page }) => {
+    await h.gotoTracker(page);
+    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await focusRow(page, 2); // i3
+
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(live(page)).toHaveText('Moved to position 2 of 9');
+    expect(await rowOrder(page)).toEqual(['i1', 'i3', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+
+    await page.keyboard.press('Alt+Shift+ArrowDown');
+    await expect(live(page)).toHaveText('Moved to position 9 of 9');
+    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9', 'i3']);
+
+    await page.keyboard.press('Alt+Shift+ArrowUp');
+    await expect(live(page)).toHaveText('Moved to position 1 of 9');
+    expect(await rowOrder(page)).toEqual(['i3', 'i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+
+    // One rank write per move, on the moved issue only; nothing else bumped.
+    await page.waitForTimeout(400);
+    const doc = await h.readActiveMilestoneDoc(page);
+    const ranked = doc.issues.filter(i => i.fields[core.RANK_FIELD_ID]);
+    expect(ranked.map(i => i.id)).toEqual(['i3']);
+    expect(ranked[0].fields[core.RANK_FIELD_ID].history).toHaveLength(3);
+
+    await page.reload();
+    await h.waitForBootSplashGone(page);
+    await page.waitForTimeout(300);
+    expect(await rowOrder(page)).toEqual(['i3', 'i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+  });
+
+  test('while sorted, a row moves only within its group, and keeps its manual-order neighbourhood', async ({ page }) => {
+    await h.gotoTracker(page);
+    await h.sortByColumn(page, 'priority', 'ascending');
+    // p0: i5 | p1: i2 i4 i9 | p2: i1 i7 i8 | unset: i3 i6
+    expect(await rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await focusRow(page, 3); // i9
+
+    await page.keyboard.press('Alt+Shift+ArrowUp');
+    await expect(live(page)).toHaveText('Moved to position 1 of 3 in P1');
+    expect(await rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
+
+    // Already at the top of its group: stays put, never crosses into P0.
+    await page.keyboard.press('Alt+ArrowUp');
+    await expect(live(page)).toHaveText('Moved to position 1 of 3 in P1');
+    expect(await rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
+
+    // Back in manual order, i9 sits just above i2 -- not flung to the top.
+    await page.locator('[data-testid=sorted-chip-clear]').click();
+    expect(await rowOrder(page)).toEqual(['i1', 'i9', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8']);
+  });
+
+  test("a row alone in its sorted group doesn't move, and says why", async ({ page }) => {
+    await h.gotoTracker(page);
+    await h.sortByColumn(page, 'priority', 'ascending');
+    await focusRow(page, 0); // i5, the only P0
+    await page.keyboard.press('Alt+ArrowDown');
+    await expect(live(page)).toHaveText('Sorted by Priority. Clear the sort to reorder.');
+    expect(await rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
+  });
+
+  test('Shift+Up/Down still extends the selection, unchanged', async ({ page }) => {
+    await h.gotoTracker(page);
+    await focusRow(page, 2);
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(page.locator('[data-testid=bulk-action-bar]')).toContainText('2');
+    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+  });
+});

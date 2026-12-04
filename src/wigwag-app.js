@@ -2304,7 +2304,7 @@ class Component extends DCLogic {
       projectCodeEditing: false, projectCodeDraft: '', projectCodeError: '',
       projectNotesOpen: false, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: '', projectCommentDraft: '',
       deleteProjectConfirmOpen: false, deleteProjectNameDraft: '', confirmDialog: null,
-      selectedIssueIds: [], focusAnchorId: null,
+      selectedIssueIds: [], focusAnchorId: null, rowMoveAnnouncement: '',
       bulkFieldMenuOpen: false, bulkFieldMenuColId: null, bulkTextDraft: '', bulkMultiDraft: {}
     }, after);
     this.checkForNewMentions(hydratedIssues);
@@ -3464,6 +3464,16 @@ class Component extends DCLogic {
       if (!typingTarget && (e.key === 'x' || e.key === 'X') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         this.toggleFocusedRowByKeyboard();
+        return;
+      }
+      // Manual row order (tracker 1e575643): Alt+Up/Down moves the focused
+      // row one place, Alt+Shift+Up/Down to the top/bottom. Checked before
+      // plain Shift+Up/Down (extend selection), which stays unchanged.
+      if (!typingTarget && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        if (this.state.kanbanColId) return;
+        e.preventDefault();
+        const up = e.key === 'ArrowUp';
+        this.moveFocusedRowByKeyboard(e.shiftKey ? (up ? 'top' : 'bottom') : (up ? -1 : 1));
         return;
       }
       if (!typingTarget && e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
@@ -5199,7 +5209,7 @@ class Component extends DCLogic {
     columnFilters: {},
     columnFilterExcludedIds: [],
     selectedIssueIds: [],
-    focusAnchorId: null,
+    focusAnchorId: null, rowMoveAnnouncement: '',
     bulkFieldMenuOpen: false,
     bulkCopyMenuOpen: false,
     bulkFieldMenuColId: null,
@@ -10216,6 +10226,91 @@ class Component extends DCLogic {
     });
   }
   clearSort() { this.setState({ sort: { colId: null, dir: 'asc' }, sortSnapshot: null, openColMenuId: null }); }
+  // The rows a given row can be moved among, in on-screen order: every
+  // visible row in manual order, or only the rows sharing its value for
+  // the sorted-by field while a field sort is on (handoff 2c: moving a
+  // row never changes a field value, so it stays in its group). The
+  // group is read from current values, not the frozen snapshot, so a row
+  // whose value was edited since the sort moves among its NEW group.
+  reorderGroupFor(issueId) {
+    const s = this.state;
+    const ordered = this.currentRowOrderIds().map(id => s.issues.find(i => i.id === id)).filter(Boolean);
+    const issue = ordered.find(i => i.id === issueId);
+    if (!issue) return null;
+    if (!s.sort.colId) return { ids: ordered.map(i => i.id), groupLabel: null };
+    const colId = s.sort.colId;
+    const def = colId === 'title' ? null : s.fieldDefs[colId];
+    const key = sortValue(issue, colId, def);
+    const ids = ordered.filter(i => sortValue(i, colId, def) === key).map(i => i.id);
+    return { ids, groupLabel: this.reorderGroupLabel(issue, colId, def) };
+  }
+  reorderGroupLabel(issue, colId, def) {
+    const v = issue.values[colId];
+    if (def && def.type === 'select') { const o = (def.options || []).find(x => x.id === v); return o ? o.label : 'No ' + def.label.toLowerCase(); }
+    if (def && def.type === 'multiselect') {
+      const ids = Array.isArray(v) ? v : [];
+      const opts = (def.options || []).filter(o => ids.includes(o.id));
+      return opts.length ? opts[0].label : 'No ' + def.label.toLowerCase();
+    }
+    return v ? String(v) : 'blank';
+  }
+  sortedByLabel() {
+    const s = this.state;
+    if (!s.sort.colId) return '';
+    return s.sort.colId === 'title' ? ((s.fieldDefs.title && s.fieldDefs.title.label) || 'Title') : ((s.fieldDefs[s.sort.colId] && s.fieldDefs[s.sort.colId].label) || '');
+  }
+  // Moves a row within its reorder group: by -1/+1 places, or to 'top'/
+  // 'bottom'. Returns { moved, position, total } for the announcement,
+  // or null when the row isn't on screen.
+  moveIssueWithinGroup(issueId, where) {
+    const group = this.reorderGroupFor(issueId);
+    if (!group) return null;
+    const ids = group.ids, from = ids.indexOf(issueId), total = ids.length;
+    let to = where === 'top' ? 0 : where === 'bottom' ? total - 1 : Math.max(0, Math.min(total - 1, from + where));
+    if (to === from) return { moved: false, position: from + 1, total, groupLabel: group.groupLabel };
+    const rest = ids.filter(id => id !== issueId);
+    const beforeId = to > 0 ? rest[to - 1] : null;
+    const afterId = to < rest.length ? rest[to] : null;
+    this.moveIssueBetween(issueId, beforeId, afterId);
+    return { moved: true, position: to + 1, total, groupLabel: group.groupLabel };
+  }
+  // Keyboard path (handoff 2d): acts on the focused row -- the selection
+  // focus anchor (last clicked / 'x' / Shift+Up/Down), else the issue
+  // open in the slide-over. Announces the result through the ARIA live
+  // region (rowMoveAnnouncement), so a screen-reader user gets feedback.
+  moveFocusedRowByKeyboard(where) {
+    const s = this.state;
+    const visible = this.currentRowOrderIds();
+    const issueId = [s.focusAnchorId, s.slideOverIssueId].find(id => id && visible.includes(id));
+    if (!issueId) return;
+    const group = this.reorderGroupFor(issueId);
+    if (!group) return;
+    if (s.sort.colId && group.ids.length === 1) {
+      this.announceRowMove('Sorted by ' + this.sortedByLabel() + '. Clear the sort to reorder.');
+      return;
+    }
+    this.requireAttribution(() => {
+      const r = this.moveIssueWithinGroup(issueId, where);
+      if (!r) return;
+      this.setState({ focusAnchorId: issueId });
+      this.announceRowMove('Moved to position ' + r.position + ' of ' + r.total + (r.groupLabel ? ' in ' + r.groupLabel : ''));
+      this.scrollIssueRowIntoView(issueId);
+    });
+  }
+  // A repeat of the same message must still be re-read, so the region is
+  // cleared first and refilled on the next frame.
+  announceRowMove(text) {
+    this.setState({ rowMoveAnnouncement: '' }, () => requestAnimationFrame(() => this.setState({ rowMoveAnnouncement: text })));
+  }
+  scrollIssueRowIntoView(issueId) {
+    requestAnimationFrame(() => {
+      const idx = this.currentRowOrderIds().indexOf(issueId);
+      if (idx === -1) return;
+      const rows = document.querySelectorAll('[data-testid="row"]');
+      const el = rows[idx];
+      if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
   // Manual row order (tracker 1e575643): puts one issue between the two
   // rows it was dropped/moved between -- the VISIBLE neighbours at that
   // point (either null for the very top/bottom), so in a filtered view it
@@ -10234,7 +10329,17 @@ class Component extends DCLogic {
     const find = id => (id ? s.issues.find(i => i.id === id) : null) || null;
     const issue = find(issueId);
     if (!issue || beforeId === issueId || afterId === issueId) return null;
-    const before = find(beforeId), after = find(afterId);
+    let before = find(beforeId), after = find(afterId);
+    // An open end (top/bottom of a sorted group, or of a filtered view)
+    // is bounded by the row's REAL neighbour in the full manual order,
+    // not the very start/end of the key space -- moving a row to the top
+    // of the P1 group must not also fling it to the top of manual order.
+    if (!before !== !after) {
+      const order = s.issues.filter(i => !i.deleted && i.id !== issueId)
+        .map(i => ({ i, r: issueRank(i) })).sort((x, y) => compareByRank(x.r, y.r, x.i.id, y.i.id)).map(x => x.i);
+      if (after) { const k = order.indexOf(after); before = k > 0 ? order[k - 1] : null; }
+      else { const k = order.indexOf(before); after = k >= 0 && k < order.length - 1 ? order[k + 1] : null; }
+    }
     const a = before ? issueRank(before) : null;
     let b = after ? issueRank(after) : null;
     // Neighbours sharing one identical key (only possible from a
@@ -10246,8 +10351,11 @@ class Component extends DCLogic {
       this.setState(st => {
         if (!st.sortSnapshot) return {};
         const snap = st.sortSnapshot.filter(id => id !== issueId);
-        let at = beforeId ? snap.indexOf(beforeId) + 1 : 0;
-        if (beforeId && at === 0) at = afterId && snap.includes(afterId) ? snap.indexOf(afterId) : snap.length;
+        // Next to whichever neighbour the snapshot has: after `before`,
+        // else before `after` (a move to the top of a sorted GROUP has no
+        // `before`, and must not jump to the top of the whole table).
+        const at = beforeId && snap.includes(beforeId) ? snap.indexOf(beforeId) + 1
+          : afterId && snap.includes(afterId) ? snap.indexOf(afterId) : snap.length;
         snap.splice(at, 0, issueId);
         return { sortSnapshot: snap };
       });
@@ -15496,6 +15604,7 @@ class Component extends DCLogic {
       sortedByLabel: s.sort.colId ? ((s.sort.colId === 'title' ? (fieldDefs.title && fieldDefs.title.label) || 'Title' : (fieldDefs[s.sort.colId] && fieldDefs[s.sort.colId].label)) || '') : '',
       sortedByArrow: s.sort.dir === 'desc' ? '↓' : '↑',
       onClearSortChip: () => this.clearSort(),
+      rowMoveAnnouncement: s.rowMoveAnnouncement || '',
       showHiddenByColumnFiltersHint: isTableView && hiddenByColumnFiltersIssues.length > 0,
       hiddenByColumnFiltersLabel: hiddenByColumnFiltersIssues.length + ' match' + (hiddenByColumnFiltersIssues.length === 1 ? '' : 'es') + ' hidden by column filters' + (hiddenByColumnFiltersFellBackToDimmed ? ' (shown faded below)' : ''),
       onClearAllColumnFilters: () => this.clearAllColumnFilters(),

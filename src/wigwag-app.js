@@ -10291,7 +10291,8 @@ class Component extends DCLogic {
       return;
     }
     this.requireAttribution(() => {
-      const r = this.moveIssueWithinGroup(issueId, where);
+      let r = null;
+      this.animateRowReorder(issueId, () => { r = this.moveIssueWithinGroup(issueId, where); });
       if (!r) return;
       this.setState({ focusAnchorId: issueId });
       this.announceRowMove('Moved to position ' + r.position + ' of ' + r.total + (r.groupLabel ? ' in ' + r.groupLabel : ''));
@@ -10310,6 +10311,38 @@ class Component extends DCLogic {
       const rows = document.querySelectorAll('[data-testid="row"]');
       const el = rows[idx];
       if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  // A subtle FLIP settle after a reorder: snapshot every row's top
+  // before the write, then once the re-render lands, start each row at
+  // its old offset and ease it to 0. Rows are matched by issue id, not
+  // DOM node (rendered rows are 1:1 with currentRowOrderIds() but nodes
+  // are reused by position). `fromTop` lets a drop settle the moved row
+  // from where the lifted card was rather than from its old slot.
+  // Skipped under prefers-reduced-motion.
+  animateRowReorder(issueId, mutate, fromTop) {
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const rowsNow = () => document.querySelectorAll('[data-testid="row"]');
+    const before = new Map();
+    if (!reduce) {
+      const ids = this.currentRowOrderIds(), els = rowsNow();
+      ids.forEach((id, i) => { if (els[i]) before.set(id, els[i].getBoundingClientRect().top); });
+      if (typeof fromTop === 'number') before.set(issueId, fromTop);
+    }
+    mutate();
+    if (reduce || !before.size) return;
+    this.setState({}, () => {
+      const ids = this.currentRowOrderIds(), els = rowsNow();
+      const vh = window.innerHeight;
+      ids.forEach((id, i) => {
+        const el = els[i];
+        if (!el || !before.has(id) || typeof el.animate !== 'function') return;
+        const top = el.getBoundingClientRect().top;
+        const dy = before.get(id) - top;
+        if (Math.abs(dy) < 1 || top > vh + 40 || top + el.offsetHeight < -40) return;
+        el.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'translateY(0)' }],
+          { duration: id === issueId ? 200 : 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' });
+      });
     });
   }
   // --- Row drag (handoff 2a/2b) -----------------------------------------
@@ -10430,12 +10463,13 @@ class Component extends DCLogic {
         return;
       }
       const g = gap;
+      const cardTop = this.state.rowDrag && this.state.rowDrag.card ? this.state.rowDrag.card.top : undefined;
       this.setState({ rowDrag: null });
       const rest = groupIds.filter(id => id !== issueId);
       const at = g > from ? g - 1 : g;
       if (at === from) return;
       this.requireAttribution(() => {
-        this.moveIssueBetween(issueId, at > 0 ? rest[at - 1] : null, at < rest.length ? rest[at] : null);
+        this.animateRowReorder(issueId, () => this.moveIssueBetween(issueId, at > 0 ? rest[at - 1] : null, at < rest.length ? rest[at] : null), cardTop);
         this.setState({ focusAnchorId: issueId });
         this.announceRowMove('Moved to position ' + (at + 1) + ' of ' + groupIds.length + (group.groupLabel ? ' in ' + group.groupLabel : ''));
       });

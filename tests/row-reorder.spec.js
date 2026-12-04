@@ -246,6 +246,28 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     await expect(page.locator('[data-testid=row-move-live]')).toHaveText('Moved to position 4 of 9');
   });
 
+  test('a drop settles the rows with a short slide (FLIP), and none under reduced motion', async ({ page }) => {
+    const rowAnims = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="row"]')].map(el => {
+      const a = el.getAnimations().find(x => x.effect && x.effect.getKeyframes().some(k => /translateY/.test(k.transform || '')));
+      return a ? Math.round(parseFloat(/translateY\((-?[\d.]+)px\)/.exec(a.effect.getKeyframes()[0].transform)[1])) : 0;
+    }));
+    await h.gotoTracker(page);
+    await dragGripTo(page, 0, 3, 0.8); // i1 -> between i4 and i5
+    await page.mouse.up();
+    const offs = await rowAnims();
+    expect(await rowOrder(page)).toEqual(['i2', 'i3', 'i4', 'i1', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    // i2..i4 each slide up one row: they start one row-height lower.
+    for (const k of [0, 1, 2]) expect(offs[k]).toBeGreaterThan(25);
+    // The moved row settles from the card; rows below the drop don't move.
+    expect(offs.slice(4).every(o => o === 0)).toBe(true);
+
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await dragGripTo(page, 3, 0, 0.2);
+    await page.mouse.up();
+    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    expect((await rowAnims()).every(o => o === 0)).toBe(true);
+  });
+
   test('Esc cancels the drag: nothing moves, nothing is written, the selection is untouched', async ({ page }) => {
     await h.gotoTracker(page);
     await page.locator('[data-testid=row]').nth(5).locator('[data-testid=row-select-checkbox]').click();

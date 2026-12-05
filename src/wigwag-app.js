@@ -2715,6 +2715,11 @@ class Component extends DCLogic {
   // the app/sidecar protocol doesn't know about.
   mcpInitBridge() {
     if (!this.isTauriConnectorRuntime()) return;
+    // The real Tauri runtime always has the event API; a partial stub (a
+    // test's __TAURI__.core alone) must not make componentDidMount throw
+    // here and skip everything registered after it (global shortcuts,
+    // outside-click handling) -- that silently broke whole spec files.
+    if (!window.__TAURI__.event || typeof window.__TAURI__.event.listen !== 'function') return;
     window.__TAURI__.event.listen('mcp:request', (event) => {
       const payload = event.payload || {};
       this.mcpHandleRequest(payload).then(result => {

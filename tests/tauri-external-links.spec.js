@@ -53,7 +53,7 @@ test.describe('Tauri external link handling', () => {
     // any time window.__TAURI__.core exists at all, same gate as every
     // other native-only feature here -- filtered out since this test is
     // about the external-link intercept specifically, not that.
-    const calls = (await page.evaluate(() => window.__testInvokeCalls)).filter(c => c.cmd !== 'media_store_list');
+    const calls = (await page.evaluate(() => window.__testInvokeCalls)).filter(c => c.cmd === 'plugin:opener|open_url'); // only the intercept under test -- boot makes unrelated native calls (media store, MCP)
     expect(calls).toEqual([{ cmd: 'plugin:opener|open_url', args: { url: 'https://example.com/an-issue' } }]);
   });
 
@@ -83,7 +83,7 @@ test.describe('Tauri external link handling', () => {
     });
     await page.locator('#link-3').click();
     await page.waitForTimeout(100);
-    const calls = (await page.evaluate(() => window.__testInvokeCalls || [])).filter(c => c.cmd !== 'media_store_list');
+    const calls = (await page.evaluate(() => window.__testInvokeCalls || [])).filter(c => c.cmd === 'plugin:opener|open_url'); // only the intercept under test -- boot makes unrelated native calls (media store, MCP)
     expect(calls).toEqual([]);
   });
 
@@ -99,7 +99,7 @@ test.describe('Tauri external link handling', () => {
     await expect(pill).toHaveCount(1);
     await pill.click();
     await page.waitForTimeout(150);
-    const calls = (await page.evaluate(() => window.__testInvokeCalls || [])).filter(c => c.cmd !== 'media_store_list');
+    const calls = (await page.evaluate(() => window.__testInvokeCalls || [])).filter(c => c.cmd === 'plugin:opener|open_url'); // only the intercept under test -- boot makes unrelated native calls (media store, MCP)
     expect(calls).toEqual([]);
   });
 });

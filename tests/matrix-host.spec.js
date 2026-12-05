@@ -2318,10 +2318,10 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await frame.locator('[data-testid=header-select-checkbox]').click();
     await frame.locator('[data-testid=widget-bulk-action-bar] [data-testid=bulk-set-field-btn]').click();
     await frame.locator('[data-testid=bulk-field-row][data-col=type]').click({ timeout: 5000 });
-    await frame.locator('[data-testid=bulk-value-option]').first().click({ timeout: 5000 });
-    await page.waitForTimeout(700);
-
-    expect(state.sentSnapshotManifests.length).toBe(1);
+    // A real value -- the list now starts with "No value", which on these
+    // already-empty rows writes nothing at all.
+    await frame.locator('[data-testid=bulk-value-option]').filter({ hasNotText: 'No value' }).first().click({ timeout: 5000 });
+    await expect.poll(() => state.sentSnapshotManifests.length).toBe(1);
     expect(state.sentEntries.length).toBeLessThan(15); // not one send_event per issue
   });
 

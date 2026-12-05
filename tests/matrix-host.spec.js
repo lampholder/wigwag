@@ -1406,8 +1406,9 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
   // list back to the host (wigwag:local-write) whenever it saves it, so a
   // copy taken before the host had corrected the other project's name
   // could overwrite that correction; the host never re-corrected it,
-  // since its own record of the name was already right. The host now
-  // re-applies every derived name to any project list the iframe writes.
+  // since its own record of the name was already right. The host now owns
+  // the list outright (tracker 37e70ad4) and ignores any write of it from
+  // the iframe.
   test('a stale project list written back by the iframe does not overwrite a project\'s real name in the switcher', async ({ page }) => {
     h.mockMatrixClientApi(page, {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
@@ -1440,6 +1441,50 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     const rows = frame.locator('[data-testid=switcher-project-row]');
     await expect(rows.filter({ hasText: 'Alpha' })).toHaveCount(1);
     await expect(rows.filter({ hasText: 'Beta' })).toHaveCount(1);
+  });
+
+  // Tracker 37e70ad4: the iframe never writes the project list; it
+  // announces a new project, and the host lists it. A host update that
+  // crosses that announcement in flight (sent before the host saw it)
+  // must not drop the new project from the iframe's switcher.
+  test('a new project is announced to the host, and a host update crossing the announcement does not drop it', async ({ page }) => {
+    h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
+    await page.goto('/bridges/wigwag-matrix-host.html');
+    await page.locator('#homeserverUrl').fill(HOMESERVER);
+    await page.locator('#accessToken').fill('tok123');
+    await page.locator('#roomId').fill(ROOM_ID);
+    await page.locator('#connectBtn').click();
+    const frame = page.frameLocator('#frame');
+    await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
+
+    // Hold back the iframe's announcement, and record what it sends.
+    const app = page.frame({ url: /wigwag\.html/ });
+    await app.evaluate(() => {
+      const host = window.parent, orig = host.postMessage.bind(host);
+      window.__sent = []; window.__held = [];
+      host.postMessage = (msg, origin) => {
+        window.__sent.push(msg && msg.type);
+        if (msg && msg.type === 'wigwag:project-added') { window.__held.push([msg, origin]); return; }
+        orig(msg, origin);
+      };
+      window.__release = () => { window.__held.forEach(([m, o]) => orig(m, o)); window.__held = []; };
+    });
+    await frame.locator('[data-testid=btn-create-first-room-project]').click();
+    await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Untitled Project 1');
+    const sent = await app.evaluate(() => window.__sent);
+    expect(sent).toContain('wigwag:project-added');
+    expect(sent.filter(t => t === 'wigwag:local-write').length).toBeGreaterThan(0); // the doc itself still syncs
+
+    // A host list that predates the announcement arrives first.
+    await app.evaluate(key => window.postMessage({ type: 'wigwag:storage-changed', key, newValue: JSON.stringify({ activeMilestoneId: null, milestones: [] }) }, '*'), core.PROJECTS_KEY);
+    await page.waitForTimeout(200);
+    await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Untitled Project 1');
+
+    // Then the host gets the announcement and lists it.
+    await app.evaluate(() => window.__release());
+    await expect.poll(() => page.evaluate(key => JSON.parse(window.__wigwagHostStorage.getItem(key) || '{"milestones":[]}').milestones.map(m => m.name), core.PROJECTS_KEY)).toEqual(['Untitled Project 1']);
+    await frame.locator('[data-testid=btn-switcher]').first().click();
+    await expect(frame.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Untitled Project 1' })).toHaveCount(1);
   });
 
   // Live-reported (Tom): two viewers disagreeing on a project's name.
@@ -2553,12 +2598,18 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
     await fc.setFiles({ name: 'imported.jsonl', mimeType: 'application/octet-stream', buffer: Buffer.from(pastedJsonl) });
     await expect(frame.locator('[data-testid=confirm-dialog-modal]')).toBeVisible();
     await frame.locator('[data-testid=btn-confirm-dialog-confirm]').click();
-    await page.waitForTimeout(500); // let adoptLocalProjects react to the wigwag:local-write and push
+    await page.waitForTimeout(500); // let the host react to wigwag:project-added and push
 
-    // identityId corrected -- no more "Shared with you" limbo.
+    // Listed by the host, which owns the project list (tracker 37e70ad4).
+    // identityId is per-browser bookkeeping the iframe fills in for itself,
+    // so the project shows in the room's own scope, not "Shared with you".
     const projectsAfter = await page.evaluate(() => JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')));
-    const importedMeta = projectsAfter.milestones.find(m => m.id === importedId);
-    expect(importedMeta.identityId).toBeTruthy();
+    expect(projectsAfter.milestones.find(m => m.id === importedId)).toBeTruthy();
+    await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Imported project');
+    await frame.locator('[data-testid=btn-switcher]').first().click();
+    await expect(frame.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Imported project' })).toHaveCount(1);
+    await expect(frame.getByText('Shared with you')).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     // Its history was pushed to the room as a snapshot, tagged with its
     // own id -- a bulk-adopt sends a snapshot ONLY now, not a separate

@@ -49,7 +49,11 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     another-tab) change to apply -- wigwag.html's own existing
     `_onStorageEvent` handles the latter completely unchanged, since the
     shim dispatches a real `StorageEvent` shaped exactly like the native
-    cross-tab one it already knew how to handle.
+    cross-tab one it already knew how to handle. The one exception is
+    PROJECTS_KEY (tracker 37e70ad4): this page alone owns the project
+    list. The iframe never writes it; it sends `wigwag:project-added`
+    (projectId, name) or `wigwag:project-removed` (projectId) instead,
+    and sees the result come back as a `wigwag:storage-changed`.
   - This IS a small, deliberate addition to wigwag.html (the handshake
     protocol) -- it stays Matrix-agnostic (no Matrix-specific code, just
     "does a parent frame answer this handshake"), but the "wigwag.html
@@ -1264,22 +1268,18 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // saves it, so a copy taken before a name was corrected could
     // overwrite the correction -- the open project then showed its real
     // name and the others a "Project xxxxxxxx" placeholder, forever, since
-    // nothing compared against the list itself again. Runs after every
-    // reconcile and every project-list write from the iframe; setItem
-    // notifies the iframe, so its switcher catches up too. For a write
-    // from the iframe only a placeholder is replaced (onlyPlaceholders):
-    // a just-renamed project's new name can reach this list before its
-    // rename entry reaches the doc, and must not be flipped back.
-    function applyDerivedNamesToProjectList(onlyPlaceholders) {
+    // nothing compared against the list itself again. The iframe no
+    // longer writes the list at all (tracker 37e70ad4), so this now just
+    // runs after every reconcile; setItem notifies the iframe, so its
+    // switcher catches up too.
+    function applyDerivedNamesToProjectList() {
       try {
         const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
         if (!projects || !Array.isArray(projects.milestones)) return;
         let changed = false;
         for (const m of projects.milestones) {
           const name = derivedNameById.get(m.id);
-          if (!name || m.name === name) continue;
-          if (onlyPlaceholders && m.name && m.name !== 'Project ' + String(m.id).slice(-8)) continue;
-          m.name = name; changed = true;
+          if (name && m.name !== name) { m.name = name; changed = true; }
         }
         if (changed) localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
       } catch (e) { /* best-effort -- retried on the next reconcile */ }
@@ -2088,36 +2088,47 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       if (sinceLastCount >= SNAPSHOT_STALENESS_ENTRY_THRESHOLD || sinceLastMs >= maxAgeMs) await pushSnapshotForProject(projectId);
     }
 
-    // Adopts any project this browser holds locally that isn't bridged
-    // yet -- an import, "+ New project", or wigwag.html's own
-    // delete-fallback (auto-creating a blank project when the last one is
-    // deleted) all show up here the same way, and all belong to the room
-    // unconditionally in this mode. Two things happen for each one found:
-    // its identityId is normalized onto the room's own single
-    // bootstrapped identity (wigwag.html's own PROJECTS_KEY storage
-    // listener adopts the correction live -- closes the "stuck in Shared
-    // with you, can't get back to the room's own scope" trap, since that
-    // limbo state never had a reason to exist here), and its full existing
-    // history is bulk-pushed to the room tagged with its own id, each
-    // entry keeping its real original authorship (nothing is re-signed).
+    // The project list (PROJECTS_KEY) is owned here, not by the iframe
+    // (tracker 37e70ad4): it used to be a second copy the iframe wrote
+    // back wholesale on every save, with this page inferring "a project
+    // was added/removed" by diffing it -- two copies syncing both ways
+    // with no owner, which diverged (50dfde62: a stale write-back
+    // overwrote corrected names). Now the iframe never writes the list;
+    // it announces intents instead, and this page applies them to its own
+    // list, which notifies the iframe like any other change.
     //
-    // No cross-room contamination guard needed here any more (unlike the
-    // old shared-origin-localStorage design, tracker #149's original fix)
-    // -- this page's own `localStorage` above is a private in-memory Map
-    // that only ever exists for THIS bridge instance/room connection, so
-    // there's no shared bucket a second room's widget could ever read.
-    // identityId correction (a plain import lands with identityId: null,
-    // wrong for a mode with no "Shared with you" concept) is now done
-    // client-side, by wigwag.html's own persistProjectIndex -- this page
-    // has no identity to correct it TO any more.
-    function adoptLocalProjects() {
-      let projects;
-      try { projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null'); } catch (e) { return; }
-      if (!projects || !Array.isArray(projects.milestones)) return;
-      for (const m of projects.milestones) {
-        if (bridgedProjects.has(m.id)) continue;
-        adoptOneLocalProject(m.id, m.name);
-      }
+    // wigwag:project-added -- "+ New project", an import, or the blank
+    // project wigwag.html makes after the last one is deleted. Its doc was
+    // already written (wigwag:local-write of docKey, which postMessage
+    // ordering delivers first). Listed immediately, so the iframe sees it
+    // confirmed, then run through the moderator gate, whose rejection
+    // takes it back out (adoptOneLocalProject). identityId stays null:
+    // per-browser bookkeeping the iframe fills in for itself.
+    function onFrameProjectAdded(projectId, projectName) {
+      if (!projectId || bridgedProjects.has(projectId)) return;
+      try {
+        const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null') || { activeMilestoneId: null, milestones: [] };
+        if (!Array.isArray(projects.milestones)) projects.milestones = [];
+        if (!projects.milestones.some(m => m.id === projectId)) {
+          projects.milestones.push({ id: projectId, name: projectName || ('Project ' + String(projectId).slice(-8)), identityId: null });
+          // The iframe always opens a project it just added -- the only
+          // time this page learns which one is open.
+          projects.activeMilestoneId = projectId;
+          localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
+        }
+      } catch (e) { /* the gate below still runs */ }
+      adoptOneLocalProject(projectId, projectName);
+    }
+    // wigwag:project-removed -- a delete in the iframe. Same as before
+    // this split: it leaves this session's list only (the room itself
+    // still holds the project, so a reconnect lists it again).
+    function onFrameProjectRemoved(projectId) {
+      try {
+        const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
+        if (!projects || !Array.isArray(projects.milestones) || !projects.milestones.some(m => m.id === projectId)) return;
+        projects.milestones = projects.milestones.filter(m => m.id !== projectId);
+        localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
+      } catch (e) { /* best-effort */ }
     }
     // Moderator-gated (tracker f6b39bf0, live-reported rate-limit
     // incident, Tom's explicit call): creating the room's index entry for
@@ -2228,9 +2239,13 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         });
         return;
       }
+      if (e.data.type === 'wigwag:project-added') { onFrameProjectAdded(e.data.projectId, e.data.name); return; }
+      if (e.data.type === 'wigwag:project-removed') { onFrameProjectRemoved(e.data.projectId); return; }
       if (e.data.type !== 'wigwag:local-write') return;
+      // The project list is this page's alone (see onFrameProjectAdded) --
+      // a write of it from the iframe (an older wigwag.html) is ignored.
+      if (e.data.key === core.PROJECTS_KEY) return;
       localStorage.applyFromFrame(e.data.key, e.data.newValue);
-      if (e.data.key === core.PROJECTS_KEY) { applyDerivedNamesToProjectList(true); adoptLocalProjects(); return; }
       for (const id of bridgedProjects.keys()) {
         if (e.data.key === docKey(id)) { pushNewLocalEntries(id); return; }
       }
@@ -2506,12 +2521,6 @@ if (new URLSearchParams(location.search).get('widgetId')) {
           const store = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
           if (store) { store.activeMilestoneId = defaultProjectId; localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(store)); }
         } catch (e) { /* non-fatal -- wigwag.html's own switcher still works, just may default to the wrong tab */ }
-        // Any OTHER project already sitting in this browser's local
-        // project list, from BEFORE this connection and not among the
-        // room's own discovered set (a previous, disconnected import; a
-        // stray leftover), gets adopted too, right from the start.
-        adoptLocalProjects();
-
         window.addEventListener('message', onFrameMessage);
         bridgeTimer = setInterval(async () => {
           const result = await transport.pullMore();

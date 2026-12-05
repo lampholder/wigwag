@@ -74,6 +74,10 @@ function createRoomModeStorageShim() {
     getItem(key) { return isRoomModeContentKey(key) ? (mem.has(key) ? mem.get(key) : null) : real.getItem(key); },
     setItem(key, value) {
       if (!isRoomModeContentKey(key)) { real.setItem(key, value); return; }
+      // The project list is the host's (tracker 37e70ad4): read-only here,
+      // changes go out as wigwag:project-added/-removed instead -- see
+      // announceRoomProjectChanges.
+      if (key === PROJECTS_KEY) return;
       mem.set(key, value);
       window.parent.postMessage({ type: 'wigwag:local-write', key, newValue: value }, '*');
     },
@@ -1997,6 +2001,7 @@ class Component extends DCLogic {
       if (!saved || typeof saved !== 'object') return;
       if (saved.activeMilestoneId) this.state.projectId = saved.activeMilestoneId;
       if (Array.isArray(saved.milestones)) this.state.projects = saved.milestones;
+      if (ROOM_MODE_CAPABILITIES && Array.isArray(saved.milestones)) this._hostProjectIds = new Set(saved.milestones.map(m => m.id));
       const sessionProjectId = sessionStorage.getItem(SESSION_PROJECT_KEY);
       if (sessionProjectId && this.state.projects.some(p => p.id === sessionProjectId)) {
         this.state.projectId = sessionProjectId;
@@ -2009,6 +2014,44 @@ class Component extends DCLogic {
     this.state.localFieldBindings = this.localFieldBindingsFor(this.state.projectId);
     this.state.localDerivedEntryIds = this.localDerivedEntryIdsFor(this.state.projectId);
   }
+  // Room mode (tracker 37e70ad4): the project list belongs to the host
+  // page, which builds it from the room -- this side never writes it.
+  // A project added here (+ New project, an import, the blank one made
+  // after deleting the last) or deleted here is announced instead, by
+  // comparing this.state.projects with the last list the host sent
+  // (_hostProjectIds). Each announcement stays pending until a host list
+  // confirms it (see roomModeProjectListFromHost), so it's sent once.
+  announceRoomProjectChanges() {
+    const host = this._hostProjectIds || new Set();
+    const adds = this._pendingProjectAdds || (this._pendingProjectAdds = new Map());
+    const removes = this._pendingProjectRemoves || (this._pendingProjectRemoves = new Set());
+    const here = new Set();
+    for (const p of this.state.projects) {
+      here.add(p.id);
+      if (host.has(p.id) || adds.has(p.id)) continue;
+      adds.set(p.id, p);
+      window.parent.postMessage({ type: 'wigwag:project-added', projectId: p.id, name: p.name }, '*');
+    }
+    for (const id of host) {
+      if (here.has(id) || removes.has(id)) continue;
+      removes.add(id);
+      window.parent.postMessage({ type: 'wigwag:project-removed', projectId: id }, '*');
+    }
+  }
+  // The project list as the host just sent it, plus anything this side
+  // announced that the host hasn't shown yet (an update can cross an
+  // announcement in flight). An announcement is confirmed -- and stops
+  // being added back -- the first time a host list reflects it, so a later
+  // list without the project (the moderator gate rejecting it) does
+  // remove it.
+  roomModeProjectListFromHost(milestones) {
+    this._hostProjectIds = new Set(milestones.map(m => m.id));
+    const adds = this._pendingProjectAdds || new Map();
+    const removes = this._pendingProjectRemoves || new Set();
+    for (const id of [...adds.keys()]) if (this._hostProjectIds.has(id)) adds.delete(id);
+    for (const id of [...removes]) if (!this._hostProjectIds.has(id)) removes.delete(id);
+    return milestones.filter(m => !removes.has(m.id)).concat([...adds.values()]);
+  }
   persistProjectIndex() {
     try {
       if (!this.state.projectId) return;
@@ -2018,7 +2061,8 @@ class Component extends DCLogic {
         return; // re-render triggers componentDidUpdate -> persistProjectIndex() again with corrected data
       }
       const payloadJson = JSON.stringify({ activeMilestoneId: this.state.projectId, milestones: this.state.projects });
-      if (payloadJson !== this._lastPersistedProjectIndexJson) {
+      if (ROOM_MODE_CAPABILITIES) this.announceRoomProjectChanges();
+      else if (payloadJson !== this._lastPersistedProjectIndexJson) {
         this._lastPersistedProjectIndexJson = payloadJson;
         localStorage.setItem(PROJECTS_KEY, payloadJson);
       }
@@ -3515,9 +3559,10 @@ class Component extends DCLogic {
       if (e.key === PROJECTS_KEY) {
         try {
           const saved = e.newValue ? JSON.parse(e.newValue) : null;
-          if (saved && Array.isArray(saved.milestones) && JSON.stringify(saved.milestones) !== JSON.stringify(this.state.projects)) {
+          const milestones = saved && Array.isArray(saved.milestones) ? (ROOM_MODE_CAPABILITIES ? this.roomModeProjectListFromHost(saved.milestones) : saved.milestones) : null;
+          if (milestones && JSON.stringify(milestones) !== JSON.stringify(this.state.projects)) {
             const hadNoMatchingProject = !this.state.projects.some(m => m.id === this.state.projectId);
-            this.setState({ projects: saved.milestones });
+            this.setState({ projects: milestones });
             if (ROOM_MODE_CAPABILITIES && hadNoMatchingProject && saved.milestones.length > 0) this.switchProject(saved.milestones[0].id);
           }
         } catch (err) { console.warn('[tracker] failed to sync project list from another tab:', err); }

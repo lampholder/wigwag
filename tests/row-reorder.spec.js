@@ -261,6 +261,8 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     // The moved row settles from the card; rows below the drop don't move.
     expect(offs.slice(4).every(o => o === 0)).toBe(true);
 
+    // Let the settle finish: the next drag aims at live row positions.
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="row"]')].every(el => !el.getAnimations().length));
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await dragGripTo(page, 3, 0, 0.2);
     await page.mouse.up();

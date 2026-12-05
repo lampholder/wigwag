@@ -320,21 +320,26 @@ test.describe('GitHub repo sync', () => {
 
     await h.gotoTracker(page);
     await h.setGithubRepoSync(page, { repo: REPO, token: 'ghp_faketoken' });
+    // A debounce comfortably longer than the three edits take, even on a
+    // loaded machine -- with the suite-wide 300ms, a slow click could
+    // legitimately split the burst into two pushes (a load flake).
+    const DEBOUNCE = 1500;
+    await page.addInitScript(ms => { window.__wigwagPushDebounceMs = ms; }, DEBOUNCE);
     await page.reload({ waitUntil: 'networkidle' });
     await h.waitUntil(() => Promise.resolve(gh.pushCount >= 1)); // initial-commit push from connect
-    const afterConnect = gh.pushCount;
+    // Let connect's pushes settle (a redundant follow-up can land late)
+    // before counting what the burst causes.
+    let settled = gh.pushCount;
+    await expect.poll(async () => { const before = gh.pushCount; await page.waitForTimeout(DEBOUNCE + 300); const quiet = gh.pushCount === before; settled = gh.pushCount; return quiet; }, { timeout: 20000 }).toBe(true);
+    const afterConnect = settled;
 
-    await h.clickFieldToEdit(page, 1, 'rag');
-    await page.locator('div[style*="z-index: 75"]').getByText('At risk').click();
-    await page.waitForTimeout(200);
-    await h.clickFieldToEdit(page, 2, 'rag');
-    await page.locator('div[style*="z-index: 75"]').getByText('At risk').click();
-    await page.waitForTimeout(200);
-    await h.clickFieldToEdit(page, 3, 'rag');
-    await page.locator('div[style*="z-index: 75"]').getByText('At risk').click();
-    await page.waitForTimeout(500); // past the (shrunk) push debounce
-
-    expect(gh.pushCount).toBe(afterConnect + 1); // three edits, one push
+    for (const n of [1, 2, 3]) {
+      await h.clickFieldToEdit(page, n, 'rag');
+      await page.locator('div[style*="z-index: 75"]').getByText('At risk').click();
+    }
+    await expect.poll(() => gh.pushCount, { timeout: 10000 }).toBe(afterConnect + 1); // three edits, one push
+    await page.waitForTimeout(DEBOUNCE + 300);
+    expect(gh.pushCount).toBe(afterConnect + 1); // and no second one
   });
 
   test('a 409 with no genuine conflict pulls, merges cleanly, and retries the push automatically', async ({ page }) => {

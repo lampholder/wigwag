@@ -1079,7 +1079,7 @@
             <sc-if value="{{ row.title.isLoading }}">
               <span style="font-size:13px; color: var(--n39); font-style:italic; animation: shimmer 1.4s ease-in-out infinite;">Loading…</span>
               <sc-if value="{{ row.title.reservesRefLine }}" hint-placeholder-val="{{ false }}">
-                <span style="font-size:11px; visibility:hidden; display:inline-block;"><span style="width:10px; height:10px; display:inline-block; vertical-align:-2px; margin-right:4px;"></span>&nbsp;</span>
+                <span style="font-size:11px; visibility:hidden; display:inline-block; padding:2px 0;"><span style="width:10px; height:10px; display:inline-block; vertical-align:-2px; margin-right:4px;"></span>&nbsp;</span>
               </sc-if>
             </sc-if>
             <sc-if value="{{ row.title.isEditing }}">
@@ -1137,7 +1137,7 @@
                   <sc-if value="{{ seg.cell.isLoading }}" hint-placeholder-val="{{ false }}">
                     <span style="font-size:13px; color: var(--n39); font-style:italic; animation: shimmer 1.4s ease-in-out infinite;">Loading…</span>
                     <sc-if value="{{ seg.cell.reservesRefLine }}" hint-placeholder-val="{{ false }}">
-                      <span style="font-size:11px; visibility:hidden; display:inline-block;"><span style="width:10px; height:10px; display:inline-block; vertical-align:-2px; margin-right:4px;"></span>&nbsp;</span>
+                      <span style="font-size:11px; visibility:hidden; display:inline-block; padding:2px 0;"><span style="width:10px; height:10px; display:inline-block; vertical-align:-2px; margin-right:4px;"></span>&nbsp;</span>
                     </sc-if>
                   </sc-if>
                   <sc-if value="{{ seg.cell.isRef }}" hint-placeholder-val="{{ false }}">

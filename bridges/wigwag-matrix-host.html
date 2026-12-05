@@ -1254,6 +1254,36 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // project this browser ever comes to hold locally while connected
     // gets bridged, not just the one originally opened.
     const bridgedProjects = new Map(); // id -> { name, includeUntagged }
+    // Each bridged project's real name as last derived from its merged
+    // history (reconcileIntoLocal) -- what applyDerivedNamesToProjectList
+    // re-applies to the switcher's project list.
+    const derivedNameById = new Map();
+    // Puts every known derived name back into PROJECTS_KEY (what the
+    // switcher renders). Live-reported (Tom, 2026-12-05): the iframe writes
+    // its whole project list back here (wigwag:local-write) whenever it
+    // saves it, so a copy taken before a name was corrected could
+    // overwrite the correction -- the open project then showed its real
+    // name and the others a "Project xxxxxxxx" placeholder, forever, since
+    // nothing compared against the list itself again. Runs after every
+    // reconcile and every project-list write from the iframe; setItem
+    // notifies the iframe, so its switcher catches up too. For a write
+    // from the iframe only a placeholder is replaced (onlyPlaceholders):
+    // a just-renamed project's new name can reach this list before its
+    // rename entry reaches the doc, and must not be flipped back.
+    function applyDerivedNamesToProjectList(onlyPlaceholders) {
+      try {
+        const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
+        if (!projects || !Array.isArray(projects.milestones)) return;
+        let changed = false;
+        for (const m of projects.milestones) {
+          const name = derivedNameById.get(m.id);
+          if (!name || m.name === name) continue;
+          if (onlyPlaceholders && m.name && m.name !== 'Project ' + String(m.id).slice(-8)) continue;
+          m.name = name; changed = true;
+        }
+        if (changed) localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
+      } catch (e) { /* best-effort -- retried on the next reconcile */ }
+    }
     // Resolved once in openAll() (via bootstrapLocalStorage's whoAmI call)
     // and handed to the iframe in wigwag:hello-ack so IT can do the
     // MXID-keyed find-or-create against its own real, unshimmed
@@ -1730,16 +1760,10 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // the same moderator power the creation gate uses, silently
       // failing to propagate a non-moderator's rename).
       const derivedName = core.deriveProjectName(mergedHydrated.projectHistory);
-      if (derivedName && derivedName !== projectName) {
-        bridgedProjects.set(projectId, { name: derivedName, includeUntagged });
-        try {
-          const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
-          const milestone = projects && Array.isArray(projects.milestones) && projects.milestones.find(m => m.id === projectId);
-          if (milestone && milestone.name !== derivedName) {
-            milestone.name = derivedName;
-            localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
-          }
-        } catch (e) { /* best-effort -- the switcher just keeps showing the previous name until the next successful reconcile */ }
+      if (derivedName) {
+        if (derivedName !== projectName) bridgedProjects.set(projectId, { name: derivedName, includeUntagged });
+        derivedNameById.set(projectId, derivedName);
+        applyDerivedNamesToProjectList();
       }
     }
 
@@ -2206,7 +2230,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       }
       if (e.data.type !== 'wigwag:local-write') return;
       localStorage.applyFromFrame(e.data.key, e.data.newValue);
-      if (e.data.key === core.PROJECTS_KEY) { adoptLocalProjects(); return; }
+      if (e.data.key === core.PROJECTS_KEY) { applyDerivedNamesToProjectList(true); adoptLocalProjects(); return; }
       for (const id of bridgedProjects.keys()) {
         if (e.data.key === docKey(id)) { pushNewLocalEntries(id); return; }
       }

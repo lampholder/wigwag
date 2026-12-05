@@ -1399,6 +1399,49 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     await expect(frame.locator('[data-testid=row]')).toContainText('In the named project');
   });
 
+  // Live-reported (Tom, 2026-12-05): with two projects already in the
+  // room, the first widget open showed the open project's real name but
+  // a "Project xxxxxxxx" placeholder for the other -- which still opened
+  // with its real name and issues. The iframe writes its whole project
+  // list back to the host (wigwag:local-write) whenever it saves it, so a
+  // copy taken before the host had corrected the other project's name
+  // could overwrite that correction; the host never re-corrected it,
+  // since its own record of the name was already right. The host now
+  // re-applies every derived name to any project list the iframe writes.
+  test('a stale project list written back by the iframe does not overwrite a project\'s real name in the switcher', async ({ page }) => {
+    h.mockMatrixClientApi(page, {
+      homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
+      initialEntries: [
+        { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: 'proj-a-11111111', entry: { id: 'pa', field: '__project_name__', value: 'Alpha', sortKey: 1, origin: 'authored' } } },
+        { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: 'proj-b-22222222', entry: { id: 'pb', field: '__project_name__', value: 'Beta', sortKey: 2, origin: 'authored' } } },
+        entryEvent({ issueId: 'a1', field: 'title', entry: { id: 'ha1', value: 'Alpha issue', sortKey: 3 }, projectId: 'proj-a-11111111' }),
+        entryEvent({ issueId: 'b1', field: 'title', entry: { id: 'hb1', value: 'Beta issue', sortKey: 4 }, projectId: 'proj-b-22222222' }),
+      ]
+    });
+    await page.goto('/bridges/wigwag-matrix-host.html');
+    await page.locator('#homeserverUrl').fill(HOMESERVER);
+    await page.locator('#accessToken').fill('tok123');
+    await page.locator('#roomId').fill(ROOM_ID);
+    await page.locator('#connectBtn').click();
+    const frame = page.frameLocator('#frame');
+    await expect(frame.locator('[data-testid=row]').first()).toBeVisible();
+
+    // The iframe saves a project list carrying a placeholder for both.
+    const stale = { activeMilestoneId: 'proj-a-11111111', milestones: [
+      { id: 'proj-a-11111111', name: 'Project 11111111', identityId: null },
+      { id: 'proj-b-22222222', name: 'Project 22222222', identityId: null }
+    ] };
+    await page.frame({ url: /wigwag\.html/ }).evaluate(([key, value]) => window.parent.postMessage({ type: 'wigwag:local-write', key, newValue: value }, '*'), [core.PROJECTS_KEY, JSON.stringify(stale)]);
+    await page.waitForTimeout(300);
+
+    const hostNames = await page.evaluate(key => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.map(m => m.name).sort(), core.PROJECTS_KEY);
+    expect(hostNames).toEqual(['Alpha', 'Beta']);
+    await frame.locator('[data-testid=btn-switcher]').first().click();
+    const rows = frame.locator('[data-testid=switcher-project-row]');
+    await expect(rows.filter({ hasText: 'Alpha' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'Beta' })).toHaveCount(1);
+  });
+
   // Live-reported (Tom): two viewers disagreeing on a project's name.
   // Root cause -- PROJECTS_KEY.milestones[].name (what the switcher
   // actually renders) was only ever refreshed when a project was actively

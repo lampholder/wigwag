@@ -145,7 +145,7 @@ test.describe('Jira linking', () => {
     const anchor = cell.locator('a');
     await expect(anchor).toHaveAttribute('href', JIRA_BROWSE_URL('TRK-999'));
     // The real Jira logo (fill #2684FF), not a generic connector badge.
-    expect(await anchor.locator('svg').innerHTML()).toContain('#2684FF');
+    await expect.poll(() => anchor.locator('svg').innerHTML()).toContain('#2684FF');
   });
 
   // Deactivate (tracker connector-management plan, Commit 5): keeps the
@@ -647,7 +647,7 @@ test.describe('Salesforce linking', () => {
     await expect(cell).toContainText('Mocked Opportunity');
     const anchor = cell.locator('a');
     await expect(anchor).toHaveAttribute('href', SF_RECORD_URL);
-    expect(await anchor.locator('svg').innerHTML()).toContain('#00A1E0');
+    await expect.poll(() => anchor.locator('svg').innerHTML()).toContain('#00A1E0');
 
     const soapCall = (await page.evaluate(() => window.__invokeCalls)).find(c => c.cmd === 'connected_source_fetch' && c.args.url.includes('/services/Soap/'));
     expect(soapCall.args.body).toContain('tom@acme.com');

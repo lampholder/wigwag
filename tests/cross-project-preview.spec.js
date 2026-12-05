@@ -126,8 +126,8 @@ test.describe('Cross-project reference preview', () => {
     await page.locator('[data-testid=foreign-slideover-switch-btn]').click();
     await page.waitForTimeout(400);
 
-    expect(await page.evaluate(() => location.hash)).toBe('#/project/' + OTHER_ID + '/issue/op-1');
-    expect(await h.activeMilestoneId(page)).toBe(OTHER_ID);
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/project/' + OTHER_ID + '/issue/op-1');
+    await expect.poll(() => h.activeMilestoneId(page)).toBe(OTHER_ID);
     await expect(page.locator('[data-testid=foreign-slideover]')).toHaveCount(0);
     await expect(page.locator('[data-testid=slideover]')).toBeVisible();
     await expect(page.locator('[data-testid=slideover]')).toContainText('A remote-project issue');
@@ -172,8 +172,7 @@ test.describe('Cross-project reference preview', () => {
     await expect(switchAnyway).toBeVisible();
 
     await switchAnyway.click();
-    await page.waitForTimeout(400);
-    expect(await h.activeMilestoneId(page)).toBe(OTHER_ID);
+    await expect.poll(() => h.activeMilestoneId(page)).toBe(OTHER_ID);
   });
 
   test('a same-project ref still navigates immediately -- regression guard, no foreign preview', async ({ page }) => {
@@ -182,7 +181,7 @@ test.describe('Cross-project reference preview', () => {
     await page.waitForTimeout(400);
 
     await expect(page.locator('[data-testid=foreign-slideover]')).toHaveCount(0);
-    expect(await page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
     await expect(page.locator('[data-testid=slideover]')).toHaveCount(1);
   });
 

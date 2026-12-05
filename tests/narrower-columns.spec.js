@@ -48,16 +48,16 @@ test.describe('Responsive column narrowing', () => {
 
   test('header horizontal padding pinches from 12px to 6px below 90px width', async ({ page }) => {
     await dragResizeHandle(page, 'rag', 120);
-    expect(await h.colHeader(page, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('12px');
+    await expect.poll(() => h.colHeader(page, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('12px');
     await dragResizeHandle(page, 'rag', 85);
-    expect(await h.colHeader(page, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
+    await expect.poll(() => h.colHeader(page, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
   });
 
   test('cell horizontal padding pinches from 12px to 6px below 90px width, matching the header', async ({ page }) => {
     await dragResizeHandle(page, 'rag', 120);
-    expect(await h.fieldCell(page, 1, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('12px');
+    await expect.poll(() => h.fieldCell(page, 1, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('12px');
     await dragResizeHandle(page, 'rag', 85);
-    expect(await h.fieldCell(page, 1, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
+    await expect.poll(() => h.fieldCell(page, 1, 'rag').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
   });
 
   test('the title column pinches its own header and cell padding at the same 90px threshold', async ({ page }) => {
@@ -68,9 +68,8 @@ test.describe('Responsive column narrowing', () => {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + (85 - headerBox.width), box.y + box.height / 2, { steps: 12 });
     await page.mouse.up();
-    await page.waitForTimeout(100);
-    expect(await page.locator('[data-testid=title-col-header]').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
-    expect(await h.titleCell(page, 1).evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
+    await expect.poll(() => page.locator('[data-testid=title-col-header]').evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
+    await expect.poll(() => h.titleCell(page, 1).evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
   });
 
   // The select/multiselect down arrow left the table entirely (074df44 --

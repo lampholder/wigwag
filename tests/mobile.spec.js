@@ -813,8 +813,7 @@ test.describe('M7: a resolved wigwag-linked field previews the foreign issue ins
     expect(await h.activeMilestoneId(page)).not.toBe(OTHER_ID);
 
     await page.locator('[data-testid=mobile-foreign-slideover-switch]').click();
-    await page.waitForTimeout(400);
-    expect(await h.activeMilestoneId(page)).toBe(OTHER_ID);
+    await expect.poll(() => h.activeMilestoneId(page)).toBe(OTHER_ID);
   });
 });
 

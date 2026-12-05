@@ -137,7 +137,7 @@ test.describe('Copy as… (bulk action bar)', () => {
     await boxes.nth(0).click();
     await boxes.nth(1).click({ modifiers: ['ControlOrMeta'] });
     await page.locator('[data-testid=filter-input]').fill('Sidebar sizing');
-    await page.waitForTimeout(300);
+    await expect.poll(() => copyTable(page)).toHaveLength(3);
     const lines = await copyTable(page);
     expect(lines).toHaveLength(3);
     expect(lines[2]).toContain('Sidebar sizing');

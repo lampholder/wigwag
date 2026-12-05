@@ -88,7 +88,7 @@ test.describe('Media attachments: reference rendering', () => {
     await expect(page.locator('[data-testid=media-card-present]')).toHaveCount(0);
     const img = imageCard.locator('img');
     await expect(img).toHaveCount(1);
-    expect(await img.getAttribute('src')).toMatch(/^blob:/);
+    await expect.poll(() => img.getAttribute('src')).toMatch(/^blob:/);
     await expect(imageCard).toContainText('photo.png');
 
     // Still opens through the same real-filename materialize+open path
@@ -190,7 +190,7 @@ test.describe('Media attachments: the comment composer attach affordance', () =>
     await pasteFiles(input, [{ name: 'pasted.txt', type: 'text/plain', bytes: [1, 2, 3] }]);
     await page.waitForTimeout(300);
 
-    expect(await input.inputValue()).toMatch(/^\[pasted\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
+    await expect.poll(() => input.inputValue()).toMatch(/^\[pasted\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
   });
 
   // A raw clipboard image (a screenshot, or "Copy Image" from a browser/
@@ -203,7 +203,7 @@ test.describe('Media attachments: the comment composer attach affordance', () =>
     await pasteFiles(input, [{ name: '', type: 'image/png', bytes: [1, 2, 3, 4] }]);
     await page.waitForTimeout(300);
 
-    expect(await input.inputValue()).toMatch(/^\[Pasted image\.png\]\(wigwag-media:[a-f0-9]{64}\)$/);
+    await expect.poll(() => input.inputValue()).toMatch(/^\[Pasted image\.png\]\(wigwag-media:[a-f0-9]{64}\)$/);
   });
 
   // macOS commonly offers several same-content representations of ONE
@@ -308,7 +308,7 @@ test.describe('Media attachments: the missing-file popover', () => {
     await expect(page.locator('[data-testid=missing-media-likely-has-it]')).not.toHaveText('Ask anyone who has it');
 
     await page.locator('[data-testid=missing-media-copy-request]').click();
-    await page.waitForTimeout(100);
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('call-recording.m4a');
     const clip = await page.evaluate(() => navigator.clipboard.readText());
     expect(clip).toContain('call-recording.m4a');
     expect(clip).toContain(hash);
@@ -585,7 +585,7 @@ test.describe('Media attachments: generalized to every text field', () => {
       return dt;
     }, Array.from(buffer));
     await textarea.dispatchEvent('drop', { dataTransfer });
-    await page.waitForTimeout(300);
+    await expect.poll(() => textarea.inputValue()).toMatch(/^\[notes\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
     const draft = await textarea.inputValue();
     expect(draft).toMatch(/^\[notes\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
   });
@@ -620,7 +620,7 @@ test.describe('Media attachments: generalized to every text field', () => {
       dt.items.add(new File([new Uint8Array([1, 2, 3, 4])], 'report.pdf', { type: 'application/pdf' }));
       el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     });
-    await page.waitForTimeout(300);
+    await expect.poll(() => textarea.inputValue()).toMatch(/^See attached\[report\.pdf\]\(wigwag-media:[a-f0-9]{64}\)$/);
     const draft = await textarea.inputValue();
     expect(draft).toMatch(/^See attached\[report\.pdf\]\(wigwag-media:[a-f0-9]{64}\)$/);
   });
@@ -671,7 +671,7 @@ test.describe('Media attachments: generalized to every text field', () => {
       page.locator('[data-testid=comment-stream-attach-btn]').click()
     ]);
     await chooser.setFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
-    await page.waitForTimeout(300);
+    await expect.poll(() => textarea.inputValue()).toMatch(/^see \[diagram\.png\]\(wigwag-media:[a-f0-9]{64}\)$/);
     const draft = await textarea.inputValue();
     expect(draft).toMatch(/^see \[diagram\.png\]\(wigwag-media:[a-f0-9]{64}\)$/);
 
@@ -693,7 +693,7 @@ test.describe('Media attachments: generalized to every text field', () => {
       page.locator('[data-testid=notes-attach-btn]').click()
     ]);
     await chooser.setFiles({ name: 'diagram.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg></svg>') });
-    await page.waitForTimeout(300);
+    await expect.poll(() => textarea.inputValue()).toMatch(/^See the attached diagram\.\[diagram\.svg\]\(wigwag-media:[a-f0-9]{64}\)$/);
     const draft = await textarea.inputValue();
     expect(draft).toMatch(/^See the attached diagram\.\[diagram\.svg\]\(wigwag-media:[a-f0-9]{64}\)$/);
 
@@ -721,7 +721,7 @@ test.describe('Media attachments: generalized to every text field', () => {
         }
       });
     }, { box });
-    await page.waitForTimeout(300);
+    await expect.poll(() => textarea.inputValue()).toMatch(/^\[native-drop\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
     const draft = await textarea.inputValue();
     expect(draft).toMatch(/^\[native-drop\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
   });

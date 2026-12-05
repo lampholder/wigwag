@@ -270,7 +270,7 @@ test.describe('Global search: matching and results', () => {
     await page.locator('[data-testid=global-search-input]').fill('es');
     await page.waitForTimeout(250);
     const rows = page.locator('[data-testid=global-search-result]');
-    expect(await rows.count()).toBeGreaterThan(1);
+    await expect.poll(() => rows.count()).toBeGreaterThan(1);
     const bg1Before = await rows.nth(1).evaluate(el => getComputedStyle(el).backgroundColor);
     await rows.nth(1).hover();
     await page.waitForTimeout(100);

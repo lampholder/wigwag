@@ -92,7 +92,7 @@ test.describe('Click any field to edit', () => {
 
   test('title', async ({ page }) => {
     await h.clickTitleToEdit(page, 3);
-    expect(await page.evaluate(() => document.activeElement.tagName)).toBe('INPUT');
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).toBe('INPUT');
   });
 
   test('a text field', async ({ page }) => {
@@ -100,7 +100,7 @@ test.describe('Click any field to edit', () => {
     // textarea, not a single-line input (see select-fields.spec.js's
     // "Text fields: multiline markdown" for the dedicated coverage).
     await h.clickFieldToEdit(page, 2, 'mitigation');
-    expect(await page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
   });
 
   test('a single-select field opens its option popover, not a text input', async ({ page }) => {
@@ -121,7 +121,7 @@ test.describe('Click any field to edit', () => {
     await mitigationCell.click();
     await page.waitForTimeout(120);
     await mitigationCell.click();
-    expect(await page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
   });
 
   // Regression test for a real bug found while building this suite: activeCell
@@ -140,7 +140,7 @@ test.describe('Click any field to edit', () => {
     await mitigationCell.click();
     await page.waitForTimeout(120);
     await mitigationCell.click();
-    expect(await page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
     await page.keyboard.press('Escape');
 
     // row 2's OWN table cell is read-only while its own slide-over is open.
@@ -167,8 +167,7 @@ test.describe('Click any field to edit', () => {
     await page.evaluate(() => {
       document.querySelector('[data-testid=row][data-row-num="5"] [data-testid=field-cell][data-col=mitigation]').click();
     });
-    await page.waitForTimeout(200);
-    expect(await page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).toBe('TEXTAREA');
   });
 });
 
@@ -180,7 +179,7 @@ test.describe('Two-click cell selection (GitHub Projects-style)', () => {
     await cell.click();
     await page.waitForTimeout(150);
     expect(await cell.locator('input').count()).toBe(0);
-    expect(await cell.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
+    await expect.poll(() => cell.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
   });
 
   test('a single click on a select field selects/highlights it but does not open the popover', async ({ page }) => {
@@ -188,7 +187,7 @@ test.describe('Two-click cell selection (GitHub Projects-style)', () => {
     await cell.click();
     await page.waitForTimeout(150);
     expect(await page.locator('div[style*="z-index: 75"]').count()).toBe(0);
-    expect(await cell.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
+    await expect.poll(() => cell.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
   });
 
   test('clicking a different cell moves the selection instead of editing the new cell immediately', async ({ page }) => {
@@ -197,9 +196,8 @@ test.describe('Two-click cell selection (GitHub Projects-style)', () => {
     await first.click();
     await page.waitForTimeout(150);
     await second.click();
-    await page.waitForTimeout(150);
-    expect(await first.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('none');
-    expect(await second.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
+    await expect.poll(() => first.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('none');
+    await expect.poll(() => second.evaluate(el => getComputedStyle(el).outlineStyle)).toBe('solid');
     expect(await second.locator('input').count()).toBe(0); // still just selected, not editing
   });
 
@@ -255,7 +253,7 @@ test.describe('Title: click to peek vs. click to edit', () => {
 
   test('clicking elsewhere in the title cell (not the text) still needs two clicks to edit, revealing the raw URL', async ({ page }) => {
     await h.clickTitleToEdit(page, 8); // row 8 is a plain (unlinked) title
-    expect(await page.evaluate(() => document.activeElement.tagName)).toBe('INPUT');
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).toBe('INPUT');
     await expect(page.locator('[data-testid=slideover]')).toHaveCount(0);
   });
 
@@ -284,8 +282,7 @@ test.describe('Title: click to peek vs. click to edit', () => {
     await expect(page.locator('[data-testid=slideover]')).toHaveCount(0);
 
     await page.mouse.click(emptySpaceX, y);
-    await page.waitForTimeout(200);
-    expect(await page.evaluate(() => document.activeElement.tagName)).toBe('INPUT');
+    await expect.poll(() => page.evaluate(() => document.activeElement.tagName)).toBe('INPUT');
   });
 
   test('the external ref link opens in a new tab, without selecting the cell or peeking', async ({ context, page }) => {
@@ -298,7 +295,7 @@ test.describe('Title: click to peek vs. click to edit', () => {
     expect(newPage.url()).toContain('github.com');
     await page.waitForTimeout(150);
     await expect(page.locator('[data-testid=slideover]')).toHaveCount(0);
-    expect(await h.titleCell(page, 1).evaluate(el => getComputedStyle(el).outlineStyle)).toBe('none');
+    await expect.poll(() => h.titleCell(page, 1).evaluate(el => getComputedStyle(el).outlineStyle)).toBe('none');
   });
 
   // The slide-over's own title header is a separate render path from the
@@ -315,7 +312,7 @@ test.describe('Title: click to peek vs. click to edit', () => {
     await titleDiv.click();
     await page.waitForTimeout(150);
     await titleDiv.click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.locator('[data-testid=slideover] div[style*="padding: 20px 24px"]').evaluate(el => el.outerHTML)).toContain('<input');
     const headerHtml = await page.locator('[data-testid=slideover] div[style*="padding: 20px 24px"]').evaluate(el => el.outerHTML);
     expect(headerHtml).toContain('<input');
   });
@@ -414,8 +411,8 @@ test.describe('Refresh: row / whole table', () => {
     await h.waitForTitleResolved(page, 3);
     await h.waitForFieldResolved(page, 3, 'linked');
 
-    expect(await h.connectorFetchCallCount(page, 'octocat/Hello-World/issues/1')).toBe(2);
-    expect(await h.connectorFetchCallCount(page, 'octocat/Hello-World/issues/2')).toBe(2);
+    await expect.poll(() => h.connectorFetchCallCount(page, 'octocat/Hello-World/issues/1')).toBe(2);
+    await expect.poll(() => h.connectorFetchCallCount(page, 'octocat/Hello-World/issues/2')).toBe(2);
     await expect(h.titleCell(page, 3)).toContainText('(v2)');
     await expect(h.fieldCell(page, 3, 'linked')).toContainText('(v2)');
 
@@ -541,7 +538,7 @@ test.describe('Refresh: row / whole table', () => {
     await page.locator('[data-testid=btn-merge-primary]').click();
     await page.waitForTimeout(400);
 
-    expect(await h.connectorFetchCallCount(page, 'octocat/Hello-World/issues/1')).toBe(2);
+    await expect.poll(() => h.connectorFetchCallCount(page, 'octocat/Hello-World/issues/1')).toBe(2);
     await expect(h.fieldCell(page, 3, 'linked')).toContainText('(v2)');
 
     const h1 = await h.getHistoryEntriesFor(page, 'i1');
@@ -675,7 +672,7 @@ test.describe('Comment-indicator column', () => {
     await page.waitForTimeout(400);
 
     await expect(indicator.locator('[data-testid=comment-count-badge]')).toHaveCount(0);
-    expect(await icon.evaluate(el => getComputedStyle(el).color)).toBe(blueColor); // still "has comments"
+    await expect.poll(() => icon.evaluate(el => getComputedStyle(el).color)).toBe(blueColor); // still "has comments"
 
     // Reloading doesn't forget it was read -- persisted per identity.
     await page.reload();
@@ -808,7 +805,7 @@ test.describe('Detail slide-over', () => {
     const topAfter = (await header.boundingBox()).y;
     expect(topAfter).toBe(topBefore);
     await expect(header).toBeVisible();
-    expect(await header.textContent()).toBe(title);
+    await expect.poll(() => header.textContent()).toBe(title);
 
     // And genuinely scrolled underneath it -- not just failing to scroll
     // at all (which would trivially "pass" the position check above).
@@ -1142,8 +1139,7 @@ test.describe('Select/multiselect popover flips above the field when there is no
     await page.setViewportSize({ width: 1450, height: 900 });
     await h.gotoTracker(page);
     await page.locator('[data-testid=filter-input]').fill('Sidebar sizing');
-    await page.waitForTimeout(200);
-    expect(await page.locator('[data-testid=row]').count()).toBe(1);
+    await expect.poll(() => page.locator('[data-testid=row]').count()).toBe(1);
 
     const cell = h.fieldCell(page, 1, 'priority');
     await cell.click();
@@ -1522,12 +1518,12 @@ test.describe('Comments: markdown rendering and append-only editing', () => {
     const initial = await input.evaluate(el => el.getBoundingClientRect().height);
 
     await input.fill('line 1\nline 2\nline 3\nline 4\nline 5\nline 6');
-    await page.waitForTimeout(150);
+    await expect.poll(() => input.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(initial + 30);
     const grown = await input.evaluate(el => el.getBoundingClientRect().height);
     expect(grown).toBeGreaterThan(initial + 30);
 
     await input.fill('short');
-    await page.waitForTimeout(150);
+    await expect.poll(() => input.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(grown - 30);
     const shrunk = await input.evaluate(el => el.getBoundingClientRect().height);
     expect(shrunk).toBeLessThan(grown - 30);
   });
@@ -1540,7 +1536,7 @@ test.describe('Comments: markdown rendering and append-only editing', () => {
     await page.waitForTimeout(200);
 
     await page.locator('[data-testid=comment-edit-btn]').first().click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.locator('[data-testid=comment-edit-input]').evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThan(60);
     const editHeight = await page.locator('[data-testid=comment-edit-input]').evaluate(el => el.getBoundingClientRect().height);
     expect(editHeight).toBeGreaterThan(60);
   });
@@ -1573,8 +1569,8 @@ test.describe('A too-wide table scrolls on its own, not the whole page', () => {
     await page.waitForTimeout(150);
 
     expect(await page.locator('text=Delivery tracker').boundingBox()).toEqual(header);
-    expect(await page.getByText('Ctrl Space').boundingBox()).toEqual(addItem);
-    expect(await page.getByText('{ } View source').boundingBox()).toEqual(viewSource);
+    await expect.poll(() => page.getByText('Ctrl Space').boundingBox()).toEqual(addItem);
+    await expect.poll(() => page.getByText('{ } View source').boundingBox()).toEqual(viewSource);
   });
 
   test('a select popover on the last row still renders fully, not clipped by the new scroll container', async ({ page }) => {
@@ -1635,7 +1631,7 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
 
     // A single-row project does not overflow.
     await expect(fade).toHaveCount(0);
-    expect(await card.evaluate(el => getComputedStyle(el).marginBottom)).toBe('0px');
+    await expect.poll(() => card.evaluate(el => getComputedStyle(el).marginBottom)).toBe('0px');
 
     const id = 'tall-project-fade';
     await page.addInitScript(({ id }) => {
@@ -1653,8 +1649,8 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     await page.waitForTimeout(400);
 
     await expect(fade).toHaveCount(1);
-    expect(await card.evaluate(el => getComputedStyle(el).marginBottom)).toBe('14px');
-    expect(await fade.evaluate(el => getComputedStyle(el.parentElement).position)).toBe('relative');
+    await expect.poll(() => card.evaluate(el => getComputedStyle(el).marginBottom)).toBe('14px');
+    await expect.poll(() => fade.evaluate(el => getComputedStyle(el.parentElement).position)).toBe('relative');
 
     // The fade stays pinned to the scroll viewport's bottom edge, not the
     // scrolled content -- its bounding box shouldn't move when scrolling.
@@ -2761,7 +2757,7 @@ test.describe('Column order', () => {
     expect(after).not.toEqual(before);
 
     await page.reload();
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col))).toEqual(after);
     const afterReload = await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col));
     expect(afterReload).toEqual(after);
   });
@@ -2863,7 +2859,7 @@ test.describe('Column order', () => {
     expect(afterDrag[1]).toBe('teams');
 
     await page.reload();
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col))).toEqual(afterDrag);
     const afterReload = await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col));
     expect(afterReload).toEqual(afterDrag);
   });
@@ -2876,7 +2872,7 @@ test.describe('Column order', () => {
   // ever happened), even though Chromium is forgiving enough that the
   // functional drag test above passes regardless.
   test('column headers disable text selection so a click-drag starts a reorder, not a text selection', async ({ page }) => {
-    expect(await h.colHeader(page, 'type').evaluate(el => getComputedStyle(el).userSelect)).toBe('none');
+    await expect.poll(() => h.colHeader(page, 'type').evaluate(el => getComputedStyle(el).userSelect)).toBe('none');
     expect(await page.locator('[data-testid=title-col-header]').evaluate(el => getComputedStyle(el).userSelect)).toBe('none');
   });
 
@@ -2893,8 +2889,7 @@ test.describe('Column order', () => {
     expect(after[1]).toBe('__title__');
 
     await page.reload();
-    await page.waitForTimeout(300);
-    expect(await headerOrderIds(page)).toEqual(after);
+    await expect.poll(() => headerOrderIds(page)).toEqual(after);
   });
 
   test('a field can be dropped on the right half of the Title header, moving it between Title and Comments', async ({ page }) => {
@@ -3086,8 +3081,8 @@ test.describe('Wrap vs truncate per column', () => {
 
     const md = h.fieldCell(page, 1, 'mitigation').locator('[data-testid=text-field-md]');
     await expect(md).toHaveClass(/md-body-oneline/);
-    expect(await md.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
-    expect(await md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+    await expect.poll(() => md.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+    await expect.poll(() => md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
 
     await h.openColumnMenu(page, 'mitigation');
     const wrapItem = page.locator('[data-testid=col-wrap-toggle]');
@@ -3096,7 +3091,7 @@ test.describe('Wrap vs truncate per column', () => {
     await page.waitForTimeout(150);
 
     await expect(md).toHaveClass(/md-body-wrapped/);
-    expect(await md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('6');
+    await expect.poll(() => md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('6');
     // Toggling one column doesn't affect the title or other columns.
     await expect(h.titleCell(page, 1).locator('span').first()).toHaveCSS('white-space', 'nowrap');
   });
@@ -3121,7 +3116,7 @@ test.describe('Wrap vs truncate per column', () => {
     await page.waitForTimeout(300);
     await expect(h.titleCell(page, 1).locator('span').first()).toHaveCSS('white-space', 'normal');
     const md = h.fieldCell(page, 2, 'mitigation').locator('[data-testid=text-field-md]');
-    expect(await md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('6');
+    await expect.poll(() => md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('6');
 
     const sourceText = await h.readSourceViewText(page);
     expect(sourceText).not.toContain('columnWrap');
@@ -3646,7 +3641,7 @@ test.describe('Post-Phase-1 fixes: Open file removed, Project button is a peer b
     const share = page.locator('[data-testid=btn-export]');
     const applyUpdate = page.locator('[data-testid=btn-import-merge]');
 
-    expect(await project.evaluate(el => el.tagName)).toBe('BUTTON');
+    await expect.poll(() => project.evaluate(el => el.tagName)).toBe('BUTTON');
     const [projectBox, shareBox, applyBox] = await Promise.all([
       project.boundingBox(), share.boundingBox(), applyUpdate.boundingBox(),
     ]);
@@ -4065,7 +4060,7 @@ test.describe('measureTableOverflow perf gate', () => {
     await page.keyboard.down('Control'); await page.keyboard.press('Space'); await page.keyboard.up('Control');
     await page.locator('[data-testid=add-item-input]').fill('a brand new row');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(400);
+    await expect.poll(() => page.evaluate(() => window.__rowQueryCalls)).toBeGreaterThanOrEqual(1);
     const calls = await page.evaluate(() => window.__rowQueryCalls);
     expect(calls).toBeGreaterThanOrEqual(1);
   });

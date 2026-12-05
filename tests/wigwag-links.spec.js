@@ -84,14 +84,14 @@ test.describe('wigwag: links -- issue-type fields', () => {
     await h.waitForFieldResolved(page, 1, 'linked');
 
     const pill = h.fieldCell(page, 1, 'linked').locator('a');
-    expect(await pill.locator('svg').count()).toBe(1);
+    await expect.poll(() => pill.locator('svg').count()).toBe(1);
     await expect(pill).toHaveAttribute('href', '#');
 
     const pagesBefore = context.pages().length;
     await pill.click();
     await page.waitForTimeout(300);
     expect(context.pages().length).toBe(pagesBefore); // no new tab
-    expect(await page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
     await expect(page.locator('[data-testid=slideover]')).toHaveCount(1);
   });
 
@@ -120,8 +120,7 @@ test.describe('wigwag: links -- issue-type fields', () => {
     expect(await pill.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(restBg);
 
     await pill.hover();
-    await page.waitForTimeout(100);
-    expect(await pill.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(blueBg);
+    await expect.poll(() => pill.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(blueBg);
   });
 
   test('a link to a project not present in this browser falls back gracefully, no crash', async ({ page }) => {
@@ -252,7 +251,7 @@ test.describe('wigwag: links -- embedded partway through a title', () => {
 
     const cell = h.titleCell(page, 1);
     const pill = cell.locator('[data-testid=wigwag-title-pill]');
-    expect(await pill.textContent()).toBe('#i2');
+    await expect.poll(() => pill.textContent()).toBe('#i2');
     const box = await pill.boundingBox();
     expect(box.width).toBeLessThan(80); // a short id chip, not free to grow with the resolved label
   });
@@ -270,12 +269,11 @@ test.describe('wigwag: links -- embedded partway through a title', () => {
     await page.waitForTimeout(400);
 
     const pill = h.titleCell(page, 1).locator('[data-testid=wigwag-title-pill]');
-    expect(await pill.textContent()).toBe('#i2');
+    await expect.poll(() => pill.textContent()).toBe('#i2');
 
     await h.openTitleMenu(page);
     await page.locator('[data-testid=title-menu-wrap]').click();
-    await page.waitForTimeout(300);
-    expect(await pill.textContent()).toBe('#i2');
+    await expect.poll(() => pill.textContent()).toBe('#i2');
   });
 
   test('the slide-over header always shows the pill\'s full label, never truncated', async ({ page }) => {
@@ -287,7 +285,7 @@ test.describe('wigwag: links -- embedded partway through a title', () => {
     await page.evaluate(() => { location.hash = '#/project/demo-milestone/issue/i1'; });
     await page.waitForTimeout(500);
     const pill = page.locator('[data-testid=slideover] [data-testid=wigwag-title-pill]');
-    expect(await pill.textContent()).toBe("Delivery tracker / ACME – New rooms added to spaces don't show until sync");
+    await expect.poll(() => pill.textContent()).toBe("Delivery tracker / ACME – New rooms added to spaces don't show until sync");
   });
 
   test('a raw local-instance link (not yet canonical) embedded in a title is translated to wigwag: form on commit', async ({ page }) => {
@@ -312,7 +310,7 @@ test.describe('wigwag: links -- embedded partway through a title', () => {
     await h.titleCell(page, 1).locator('[data-testid=wigwag-title-pill]').click();
     await page.waitForTimeout(300);
     expect(context.pages().length).toBe(pagesBefore); // no new tab
-    expect(await page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
     await expect(page.locator('[data-testid=slideover]')).toHaveCount(1);
   });
 
@@ -331,8 +329,7 @@ test.describe('wigwag: links -- embedded partway through a title', () => {
     await expect(slideover.locator('[data-testid=slideover-title-mixed]')).toContainText('before shipping');
 
     await pill.click();
-    await page.waitForTimeout(300);
-    expect(await page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
   });
 
   test('a title with no embedded link renders exactly as before (unaffected)', async ({ page }) => {
@@ -382,13 +379,13 @@ test.describe('wigwag: links -- prose (comments, notes, multiline text fields)',
     // Issue title" is on the pill's own hover tooltip instead.
     await expect(pill).toHaveText('#i2');
     await expect(pill).toHaveAttribute('title', "Delivery tracker / ACME – New rooms added to spaces don't show until sync");
-    expect(await pill.locator('svg').count()).toBe(1);
+    await expect.poll(() => pill.locator('svg').count()).toBe(1);
 
     const pagesBefore = context.pages().length;
     await pill.click();
     await page.waitForTimeout(300);
     expect(context.pages().length).toBe(pagesBefore);
-    expect(await page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
+    await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/project/demo-milestone/issue/i2');
   });
 
   test('editing an existing comment also translates an embedded raw link on save', async ({ page }) => {

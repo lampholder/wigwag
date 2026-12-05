@@ -88,8 +88,7 @@ test.describe('Bound value panel: row-based conditions', () => {
   test('adding, editing, and removing a condition row updates the compiled expression', async ({ page }) => {
     await openRowsFor(page, 'priority', 'Issue');
     await page.locator('[data-testid=rule-add-row]').click();
-    await page.waitForTimeout(150);
-    expect(await page.locator('[data-testid=rule-row]').count()).toBe(1);
+    await expect.poll(() => page.locator('[data-testid=rule-row]').count()).toBe(1);
 
     const row = page.locator('[data-testid=rule-row]').first();
     await row.locator('[data-testid=rule-row-subject]').selectOption('source.github?.labels');
@@ -231,7 +230,7 @@ test.describe('Bound value panel: row-based conditions', () => {
     await page.waitForTimeout(300);
     await h.openFieldEditor(page, 'priority');
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
+    await expect.poll(() => page.locator('[data-testid=rule-row-then]').evaluateAll(els => els.map(e => e.value))).toEqual(after);
     const afterReload = await page.locator('[data-testid=rule-row-then]').evaluateAll(els => els.map(e => e.value));
     expect(afterReload).toEqual(after); // persisted through the same rule-commit path ↑/↓ uses
   });
@@ -239,7 +238,7 @@ test.describe('Bound value panel: row-based conditions', () => {
   test('the THEN picker offers the field\'s configured options for a select field', async ({ page }) => {
     await openRowsFor(page, 'priority', 'Issue');
     await page.locator('[data-testid=rule-add-row]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.locator('[data-testid=rule-row-then] option').allTextContents()).toEqual(['— leave blank —', 'P0', 'P1', 'P2']);
     const opts = await page.locator('[data-testid=rule-row-then] option').allTextContents();
     expect(opts).toEqual(['— leave blank —', 'P0', 'P1', 'P2']);
   });
@@ -251,7 +250,7 @@ test.describe('Bound value panel: row-based conditions', () => {
     const row = page.locator('[data-testid=rule-row]').first();
 
     await row.locator('[data-testid=rule-row-subject]').selectOption('source.github?.labels'); // list
-    await page.waitForTimeout(150);
+    await expect.poll(() => row.locator('[data-testid=rule-row-op] option').allTextContents()).toEqual(['includes', 'does not include', 'is not empty', 'is empty']);
     let ops = await row.locator('[data-testid=rule-row-op] option').allTextContents();
     expect(ops).toEqual(['includes', 'does not include', 'is not empty', 'is empty']);
 
@@ -276,7 +275,7 @@ test.describe('Bound value panel: row-based conditions', () => {
     // The closed <select>'s own displayed text carries the same prefix
     // (an <optgroup> label alone only shows while the list is open).
     await subjectSelect.selectOption('source.jira?.status');
-    expect(await subjectSelect.evaluate(el => el.options[el.selectedIndex].textContent)).toBe('Jira: Status');
+    await expect.poll(() => subjectSelect.evaluate(el => el.options[el.selectedIndex].textContent)).toBe('Jira: Status');
   });
 
   test('"Source is GitHub" / "Source is Jira" let a row branch on which system the linked issue actually is', async ({ page }) => {
@@ -517,8 +516,7 @@ test.describe('Bound value panel: ANDing multiple criteria within one row', () =
   test('a new row starts with exactly one criterion and no "AND" separator', async ({ page }) => {
     await openRowsFor(page, 'priority', 'Issue');
     await page.locator('[data-testid=rule-add-row]').click();
-    await page.waitForTimeout(150);
-    expect(await page.locator('[data-testid=rule-criterion]').count()).toBe(1);
+    await expect.poll(() => page.locator('[data-testid=rule-criterion]').count()).toBe(1);
     expect(await page.locator('[data-testid=rule-criterion-remove]').count()).toBe(0); // nothing to remove with only one
   });
 
@@ -527,8 +525,7 @@ test.describe('Bound value panel: ANDing multiple criteria within one row', () =
     await page.locator('[data-testid=rule-add-row]').click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=rule-add-criterion]').click();
-    await page.waitForTimeout(150);
-    expect(await page.locator('[data-testid=rule-criterion]').count()).toBe(2);
+    await expect.poll(() => page.locator('[data-testid=rule-criterion]').count()).toBe(2);
 
     const crit1 = page.locator('[data-testid=rule-criterion]').nth(0);
     await fillCriterion(page, crit1, { subject: 'source.github?.labels', op: 'includes', operand: 'bug' });
@@ -632,13 +629,11 @@ test.describe('Bound value panel: ANDing multiple criteria within one row', () =
     await page.locator('[data-testid=rule-add-row]').click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=rule-add-criterion]').click();
-    await page.waitForTimeout(150);
-    expect(await page.locator('[data-testid=rule-criterion]').count()).toBe(2);
+    await expect.poll(() => page.locator('[data-testid=rule-criterion]').count()).toBe(2);
 
     await page.locator('[data-testid=rule-criterion]').nth(1).locator('[data-testid=rule-criterion-remove]').click();
-    await page.waitForTimeout(300);
-    expect(await page.locator('[data-testid=rule-criterion]').count()).toBe(1);
-    expect(await page.locator('[data-testid=rule-row]').count()).toBe(1); // the row itself survives
+    await expect.poll(() => page.locator('[data-testid=rule-criterion]').count()).toBe(1);
+    await expect.poll(() => page.locator('[data-testid=rule-row]').count()).toBe(1); // the row itself survives
     expect(await page.locator('[data-testid=rule-criterion-remove]').count()).toBe(0);
   });
 
@@ -647,12 +642,10 @@ test.describe('Bound value panel: ANDing multiple criteria within one row', () =
     await page.locator('[data-testid=rule-add-row]').click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=rule-add-row]').click(); // a second, unrelated row so removal is unambiguous
-    await page.waitForTimeout(150);
-    expect(await page.locator('[data-testid=rule-row]').count()).toBe(2);
+    await expect.poll(() => page.locator('[data-testid=rule-row]').count()).toBe(2);
 
     await page.locator('[data-testid=rule-row]').first().locator('[data-testid=rule-row-remove]').click();
-    await page.waitForTimeout(300);
-    expect(await page.locator('[data-testid=rule-row]').count()).toBe(1);
+    await expect.poll(() => page.locator('[data-testid=rule-row]').count()).toBe(1);
   });
 
   test('a pre-existing single-criterion rule (legacy flat shape, no .criteria array) still opens and edits correctly', async ({ page }) => {
@@ -684,8 +677,7 @@ test.describe('Bound value panel: ANDing multiple criteria within one row', () =
     // Editing it (adding a second AND condition) must not lose the
     // original criterion -- confirms the legacy shape upgrades cleanly.
     await page.locator('[data-testid=rule-add-criterion]').click();
-    await page.waitForTimeout(200);
-    expect(await page.locator('[data-testid=rule-criterion]').count()).toBe(2);
+    await expect.poll(() => page.locator('[data-testid=rule-criterion]').count()).toBe(2);
     await expect(page.locator('[data-testid=rule-expression]')).toContainText('"bug"');
   });
 });
@@ -709,8 +701,7 @@ test.describe('Bound value panel: the null-fallback rule (do not seed the first 
 
     await h.openFieldEditor(page, 'type');
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-    expect(await page.locator('[data-testid=rule-advanced-textarea]').count()).toBe(1);
+    await expect.poll(() => page.locator('[data-testid=rule-advanced-textarea]').count()).toBe(1);
 
     await page.locator('[data-testid=rule-rebuild-rows]').click();
     await page.waitForTimeout(300);
@@ -873,8 +864,7 @@ test.describe('Bound value panel: expression-mode insertion chips (tracker 7dd22
     const textarea = page.locator('[data-testid=rule-advanced-textarea]');
     await textarea.evaluate(el => { el.focus(); el.setSelectionRange(0, 0); });
     await page.locator('[data-testid=rule-target-option-chip]', { hasText: 'Chore' }).first().click();
-    await page.waitForTimeout(200);
-    expect(await textarea.inputValue()).toMatch(/^"Chore"/);
+    await expect.poll(() => textarea.inputValue()).toMatch(/^"Chore"/);
   });
 
   test('option chips are absent for a plain text target -- nothing to "return one of"', async ({ page }) => {
@@ -910,7 +900,7 @@ test.describe('Bound value panel: expression-mode insertion chips (tracker 7dd22
     await expect(cell).toContainText('Hello bound text');
     const badge = cell.locator('[data-testid=bound-badge]');
     await expect(badge).toHaveCount(1);
-    expect(await badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)'); // transparent = bound-live, not overridden
+    await expect.poll(() => badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)'); // transparent = bound-live, not overridden
 
     await h.clickFieldToEdit(page, 1, colId);
     await h.typeAndCommit(page, 'manually overridden text');
@@ -928,8 +918,7 @@ test.describe('Bound value panel: results table', () => {
   test('the test-issue picker lists every project issue, always -- not a sample', async ({ page }) => {
     await h.openFieldEditor(page, 'type');
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-    expect(await page.locator('[data-testid=rule-test-issue-select] option').count()).toBe(9); // the full demo seed, all 9 issues
+    await expect.poll(() => page.locator('[data-testid=rule-test-issue-select] option').count()).toBe(9); // the full demo seed, all 9 issues
   });
 
   // Live-reported (Tom): a deleted issue is a tombstone (a signed
@@ -948,8 +937,7 @@ test.describe('Bound value panel: results table', () => {
 
     await h.openFieldEditor(page, 'type');
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-    expect(await page.locator('[data-testid=rule-test-issue-select] option').count()).toBe(8); // 9 seeded, 1 deleted
+    await expect.poll(() => page.locator('[data-testid=rule-test-issue-select] option').count()).toBe(8); // 9 seeded, 1 deleted
     const optionValues = await page.locator('[data-testid=rule-test-issue-select] option').evaluateAll(opts => opts.map(o => o.value));
     expect(optionValues).not.toContain('i1');
   });
@@ -1278,7 +1266,7 @@ test.describe('Bound-field visibility: local reachability gates the glyph, not m
     await expect(cell).toContainText('Bug');
     const badge = cell.locator('[data-testid=bound-badge]');
     await expect(badge).toHaveCount(1); // the bound corner badge, hollow
-    expect(await badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+    await expect.poll(() => badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
 
     await h.clickFieldToEdit(page, 1, 'priority');
     await page.waitForTimeout(150);

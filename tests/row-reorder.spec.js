@@ -85,13 +85,13 @@ test.describe('Row reorder: rank keys (wigwag-core)', () => {
 test.describe('Row reorder: manual order in the table', () => {
   test('with no sort, rows follow their rank; unranked issues keep creation order', async ({ page }) => {
     await gotoWithRanks(page, REVERSED);
-    expect(await rowOrder(page)).toEqual(['i9', 'i8', 'i7', 'i6', 'i5', 'i4', 'i3', 'i2', 'i1']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i9', 'i8', 'i7', 'i6', 'i5', 'i4', 'i3', 'i2', 'i1']);
   });
 
   test('a ranked issue mixes with unranked ones by position (implicit rank = creation time)', async ({ page }) => {
     // i5 moved to the very top: a key before i1's implicit (creation) key.
     await gotoWithRanks(page, { i5: core.rankKeyBetween(null, core.implicitRankKey(1)) });
-    expect(await rowOrder(page)).toEqual(['i5', 'i1', 'i2', 'i3', 'i4', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i1', 'i2', 'i3', 'i4', 'i6', 'i7', 'i8', 'i9']);
   });
 
   test('a field sort breaks ties by manual order, ascending either way, and the chip clears it back to manual order', async ({ page }) => {
@@ -101,18 +101,18 @@ test.describe('Row reorder: manual order in the table', () => {
 
     await h.sortByColumn(page, 'priority', 'ascending');
     // p0: i5 | p1: i9 i4 i2 | p2: i8 i7 i1 | unset: i6 i3
-    expect(await rowOrder(page)).toEqual(['i5', 'i9', 'i4', 'i2', 'i8', 'i7', 'i1', 'i6', 'i3']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i9', 'i4', 'i2', 'i8', 'i7', 'i1', 'i6', 'i3']);
     await expect(page.locator('[data-testid=manual-order-chip]')).toHaveCount(0);
     await expect(page.locator('[data-testid=sorted-chip]')).toContainText('Sorted by Priority ↑');
 
     await h.sortByColumn(page, 'priority', 'descending');
-    expect(await rowOrder(page)).toEqual(['i6', 'i3', 'i8', 'i7', 'i1', 'i9', 'i4', 'i2', 'i5']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i6', 'i3', 'i8', 'i7', 'i1', 'i9', 'i4', 'i2', 'i5']);
     await expect(page.locator('[data-testid=sorted-chip]')).toContainText('Sorted by Priority ↓');
 
     await page.locator('[data-testid=sorted-chip-clear]').click();
     await expect(page.locator('[data-testid=sorted-chip]')).toHaveCount(0);
     await expect(page.locator('[data-testid=manual-order-chip]')).toBeVisible();
-    expect(await rowOrder(page)).toEqual(['i9', 'i8', 'i7', 'i6', 'i5', 'i4', 'i3', 'i2', 'i1']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i9', 'i8', 'i7', 'i6', 'i5', 'i4', 'i3', 'i2', 'i1']);
   });
 
   test("a rank entry never shows in the issue's activity log", async ({ page }) => {
@@ -130,20 +130,20 @@ test.describe('Row reorder: keyboard (Alt+Up/Down, Alt+Shift+Up/Down)', () => {
 
   test('moves the focused row one place or to the ends, announces it, and the order survives a reload', async ({ page }) => {
     await h.gotoTracker(page);
-    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
     await focusRow(page, 2); // i3
 
     await page.keyboard.press('Alt+ArrowUp');
     await expect(live(page)).toHaveText('Moved to position 2 of 9');
-    expect(await rowOrder(page)).toEqual(['i1', 'i3', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i3', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
 
     await page.keyboard.press('Alt+Shift+ArrowDown');
     await expect(live(page)).toHaveText('Moved to position 9 of 9');
-    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9', 'i3']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9', 'i3']);
 
     await page.keyboard.press('Alt+Shift+ArrowUp');
     await expect(live(page)).toHaveText('Moved to position 1 of 9');
-    expect(await rowOrder(page)).toEqual(['i3', 'i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i3', 'i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
 
     // One rank write per move, on the moved issue only; nothing else bumped.
     await page.waitForTimeout(400);
@@ -154,29 +154,28 @@ test.describe('Row reorder: keyboard (Alt+Up/Down, Alt+Shift+Up/Down)', () => {
 
     await page.reload();
     await h.waitForBootSplashGone(page);
-    await page.waitForTimeout(300);
-    expect(await rowOrder(page)).toEqual(['i3', 'i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i3', 'i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
   });
 
   test('while sorted, a row moves only within its group, and keeps its manual-order neighbourhood', async ({ page }) => {
     await h.gotoTracker(page);
     await h.sortByColumn(page, 'priority', 'ascending');
     // p0: i5 | p1: i2 i4 i9 | p2: i1 i7 i8 | unset: i3 i6
-    expect(await rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
     await focusRow(page, 3); // i9
 
     await page.keyboard.press('Alt+Shift+ArrowUp');
     await expect(live(page)).toHaveText('Moved to position 1 of 3 in P1');
-    expect(await rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
 
     // Already at the top of its group: stays put, never crosses into P0.
     await page.keyboard.press('Alt+ArrowUp');
     await expect(live(page)).toHaveText('Moved to position 1 of 3 in P1');
-    expect(await rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
 
     // Back in manual order, i9 sits just above i2 -- not flung to the top.
     await page.locator('[data-testid=sorted-chip-clear]').click();
-    expect(await rowOrder(page)).toEqual(['i1', 'i9', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i9', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8']);
   });
 
   test("a row alone in its sorted group doesn't move, and says why", async ({ page }) => {
@@ -185,7 +184,7 @@ test.describe('Row reorder: keyboard (Alt+Up/Down, Alt+Shift+Up/Down)', () => {
     await focusRow(page, 0); // i5, the only P0
     await page.keyboard.press('Alt+ArrowDown');
     await expect(live(page)).toHaveText('Sorted by Priority. Clear the sort to reorder.');
-    expect(await rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
   });
 
   test('Shift+Up/Down still extends the selection, unchanged', async ({ page }) => {
@@ -193,7 +192,7 @@ test.describe('Row reorder: keyboard (Alt+Up/Down, Alt+Shift+Up/Down)', () => {
     await focusRow(page, 2);
     await page.keyboard.press('Shift+ArrowDown');
     await expect(page.locator('[data-testid=bulk-action-bar]')).toContainText('2');
-    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
   });
 });
 
@@ -218,7 +217,7 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     const g = grip(page, 1);
     await expect(g).toHaveAttribute('aria-label', 'Drag to reorder');
     await expect(g).toHaveAttribute('title', 'Drag to reorder · Alt+↑/↓ to move');
-    expect(await g.evaluate(el => el.tagName)).toBe('BUTTON');
+    await expect.poll(() => g.evaluate(el => el.tagName)).toBe('BUTTON');
     await page.mouse.move(5, 5);
     await expect(g).toHaveCSS('opacity', '0');
     await page.locator('[data-testid=row]').nth(1).hover();
@@ -238,11 +237,11 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     const r5 = await rowBox(page, 4);
     expect(Math.abs(line.y + 1.5 - r5.y)).toBeLessThan(3);
     // Nothing reflows mid-drag.
-    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
 
     await page.mouse.up();
     await expect(page.locator('[data-testid=row-drag-card]')).toHaveCount(0);
-    expect(await rowOrder(page)).toEqual(['i2', 'i3', 'i4', 'i1', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i2', 'i3', 'i4', 'i1', 'i5', 'i6', 'i7', 'i8', 'i9']);
     await expect(page.locator('[data-testid=row-move-live]')).toHaveText('Moved to position 4 of 9');
   });
 
@@ -271,7 +270,7 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     await dragGripTo(page, 0, 3, 0.8); // i1 -> between i4 and i5
     await page.mouse.up();
     await expect.poll(() => page.evaluate(() => window.__rowAnims.length)).toBeGreaterThan(0);
-    expect(await rowOrder(page)).toEqual(['i2', 'i3', 'i4', 'i1', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i2', 'i3', 'i4', 'i1', 'i5', 'i6', 'i7', 'i8', 'i9']);
     const offs = await startOffsets();
     // i2..i4 each slide up one row: they start one row-height lower.
     for (const k of [0, 1, 2]) expect(offs[k]).toBeGreaterThan(25);
@@ -284,7 +283,7 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     await page.evaluate(() => { window.__rowAnims = []; });
     await dragGripTo(page, 3, 0, 0.2);
     await page.mouse.up();
-    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
     await page.waitForTimeout(400); // past when a settle would have started
     expect(await page.evaluate(() => window.__rowAnims.length)).toBe(0);
   });
@@ -296,7 +295,7 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-testid=row-drag-card]')).toHaveCount(0);
     await page.mouse.up();
-    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
     await expect(page.locator('[data-testid=bulk-action-bar]')).toBeVisible();
     await page.waitForTimeout(300);
     const doc = await h.readActiveMilestoneDoc(page);
@@ -309,7 +308,7 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     await grip(page, 4).click();
     await expect(page.locator('[data-testid=row-drag-card]')).toHaveCount(0);
     await page.keyboard.press('Alt+ArrowUp');
-    expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i5', 'i4', 'i6', 'i7', 'i8', 'i9']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i5', 'i4', 'i6', 'i7', 'i8', 'i9']);
   });
 
   test('holding near the bottom edge auto-scrolls the table, and the drop lands where the line is', async ({ page }) => {
@@ -338,10 +337,10 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
     // p0: i5 | p1: i2 i4 i9 | p2: i1 i7 i8 | unset: i3 i6
     await dragGripTo(page, 3, 6, 0.8); // i9 aimed deep into P2 -> clamps to the end of P1
     await page.mouse.up();
-    expect(await rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i2', 'i4', 'i9', 'i1', 'i7', 'i8', 'i3', 'i6']);
     await dragGripTo(page, 3, 0, 0.2); // aimed above P1 -> top of P1
     await page.mouse.up();
-    expect(await rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
+    await expect.poll(() => rowOrder(page)).toEqual(['i5', 'i9', 'i2', 'i4', 'i1', 'i7', 'i8', 'i3', 'i6']);
     await expect(page.locator('[data-testid=row-move-live]')).toHaveText('Moved to position 1 of 3 in P1');
   });
 });

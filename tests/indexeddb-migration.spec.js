@@ -174,7 +174,7 @@ test.describe('Lazy localStorage cleanup (tracker #187, Phase 7)', () => {
 
     // IndexedDB's own copies -- the only ones left -- are unaffected and
     // still correct (Project A through its normal hydration pass).
-    expect(await rawIdbGet(page, 'projectDocs', PROJ_B)).toEqual(docB);
+    await expect.poll(() => rawIdbGet(page, 'projectDocs', PROJ_B)).toEqual(docB);
     const idbDocA = await rawIdbGet(page, 'projectDocs', PROJ_A);
     expect(idbDocA.projectNotes).toBe(docA.projectNotes);
 

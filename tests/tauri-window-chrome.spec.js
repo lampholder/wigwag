@@ -82,7 +82,7 @@ test.describe('Tauri windowed-mode titlebar', () => {
     await page.locator('[data-testid=btn-window-minimize]').click();
     await page.locator('[data-testid=btn-window-toggle-maximize]').click();
     await page.locator('[data-testid=btn-window-close]').click();
-    expect(await page.evaluate(() => window.__windowCalls)).toEqual({ minimize: 1, toggleMaximize: 1, close: 1 });
+    await expect.poll(() => page.evaluate(() => window.__windowCalls)).toEqual({ minimize: 1, toggleMaximize: 1, close: 1 });
   });
 
   test('Tauri on macOS: custom window-control buttons are absent -- real native traffic lights are used instead', async ({ page }) => {
@@ -189,7 +189,7 @@ test.describe('Tauri windowed-mode status bar', () => {
 test.describe('Tauri windowed-mode: table region fills the window', () => {
   test('outside Tauri: a short table still stays content-height (unchanged, interaction.spec.js owns this)', async ({ page }) => {
     await h.gotoTracker(page);
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.locator('[data-testid=table-region]').evaluate(el => getComputedStyle(el).flexGrow)).toBe('0');
     const flexGrow = await page.locator('[data-testid=table-region]').evaluate(el => getComputedStyle(el).flexGrow);
     expect(flexGrow).toBe('0');
   });
@@ -198,7 +198,7 @@ test.describe('Tauri windowed-mode: table region fills the window', () => {
     await stubTauriWindow(page);
     await page.setViewportSize({ width: 1280, height: 900 });
     await h.gotoTracker(page);
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.locator('[data-testid=table-region]').evaluate(el => getComputedStyle(el).flexGrow)).toBe('1');
     const flexGrow = await page.locator('[data-testid=table-region]').evaluate(el => getComputedStyle(el).flexGrow);
     expect(flexGrow).toBe('1');
     const tableBox = await page.locator('[data-testid=table-scroll-wrap]').boundingBox();
@@ -279,8 +279,7 @@ test.describe('Tauri windowed-mode: OS window title tracks the active project', 
   test('the title reflects the active project right from boot, not just after opening a new window', async ({ page }) => {
     await stubTauriWindow(page);
     await h.gotoTracker(page);
-    await page.waitForTimeout(400);
-    expect(await page.evaluate(() => window.__titleCalls)).toEqual(['Wigwag — Delivery tracker']);
+    await expect.poll(() => page.evaluate(() => window.__titleCalls)).toEqual(['Wigwag — Delivery tracker']);
   });
 
   test('switching the active project in this window updates its title', async ({ page }) => {
@@ -314,8 +313,7 @@ test.describe('Tauri windowed-mode: OS window title tracks the active project', 
     await h.gotoTracker(page);
     await page.waitForTimeout(400);
     await h.renameActiveProject(page, 'Renamed Without Switching');
-    await page.waitForTimeout(400);
-    expect(await page.evaluate(() => window.__titleCalls)).toEqual(['Wigwag — Delivery tracker', 'Wigwag — Renamed Without Switching']);
+    await expect.poll(() => page.evaluate(() => window.__titleCalls)).toEqual(['Wigwag — Delivery tracker', 'Wigwag — Renamed Without Switching']);
   });
 
   test('outside the Tauri runtime, no setTitle call is ever attempted', async ({ page }) => {
@@ -338,8 +336,7 @@ test.describe('Tauri windowed-mode: OS window title tracks the active project', 
   test('a failed first setTitle attempt at boot is retried by a later render, not left stuck forever', async ({ page }) => {
     await stubTauriWindow(page, { failFirstNSetTitleCalls: 1 });
     await h.gotoTracker(page);
-    await page.waitForTimeout(600); // past the boot splash's own fade-phase settling renders
-    expect(await page.evaluate(() => window.__titleCallAttempts)).toBeGreaterThan(1); // at least one retry beyond the forced failure
+    await expect.poll(() => page.evaluate(() => window.__titleCallAttempts)).toBeGreaterThan(1); // at least one retry beyond the forced failure
     const calls = await page.evaluate(() => window.__titleCalls);
     expect(calls.length).toBeGreaterThan(0); // it DID land eventually, just not on attempt 1
     expect(calls.every(c => c === 'Wigwag — Delivery tracker')).toBe(true);
@@ -363,7 +360,7 @@ test.describe('Tauri windowed-mode: OS window title tracks the active project', 
     // land this -- without it, __titleCalls would stay empty forever
     // with zero further interaction.
     await h.waitUntil(async () => (await page.evaluate(() => window.__titleCalls)).length > 0, 9000);
-    expect(await page.evaluate(() => window.__titleCallAttempts)).toBeGreaterThan(2); // at least one retry beyond both forced failures
+    await expect.poll(() => page.evaluate(() => window.__titleCallAttempts)).toBeGreaterThan(2); // at least one retry beyond both forced failures
     const calls = await page.evaluate(() => window.__titleCalls);
     expect(calls).toEqual(['Wigwag — Delivery tracker']);
   });

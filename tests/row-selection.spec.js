@@ -73,7 +73,7 @@ test.describe('Row selection: mouse interactions', () => {
   test('header checkbox respects the current text filter -- selects only matching rows, not everything', async ({ page }) => {
     await h.gotoTracker(page);
     await page.fill('[data-testid=filter-input]', 'schema'); // matches "Add JSONL schema validation on Import & merge" only, per fixture
-    await page.waitForTimeout(200);
+    await expect.poll(() => page.locator('[data-testid=row]').count()).toBeLessThan(9);
     const visibleCount = await page.locator('[data-testid=row]').count();
     expect(visibleCount).toBeLessThan(9);
     await page.locator('[data-testid=header-select-checkbox]').click();
@@ -166,7 +166,7 @@ test.describe('Row selection: sort/filter interaction', () => {
     await page.locator('[data-testid=header-select-checkbox]').click();
     await expect(page.locator('[data-testid=bulk-action-bar]')).toContainText('9 selected of 9');
     await page.fill('[data-testid=filter-input]', 'schema');
-    await page.waitForTimeout(200);
+    await expect.poll(() => page.locator('[data-testid=row]').count()).toBeLessThan(9);
     const visibleCount = await page.locator('[data-testid=row]').count();
     expect(visibleCount).toBeLessThan(9);
     await expect(page.locator('[data-testid=bulk-action-bar]')).toContainText(visibleCount + ' selected of ' + visibleCount);

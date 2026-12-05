@@ -73,7 +73,7 @@ test.describe('Settings: mention notifications toggle', () => {
     await h.openSettingsSection(page, 'notifications');
     await expect(page.locator('[data-testid=settings-mention-toggle]')).toBeVisible();
     await page.locator('[data-testid=settings-mention-toggle]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('git_native_tracker_mention_notifications_v1'))).toBe('1');
     const persisted = await page.evaluate(() => localStorage.getItem('git_native_tracker_mention_notifications_v1'));
     expect(persisted).toBe('1');
   });
@@ -85,7 +85,7 @@ test.describe('Settings: mention notifications toggle', () => {
 
     await h.openSettingsSection(page, 'notifications');
     await page.locator('[data-testid=settings-mention-toggle]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('git_native_tracker_mention_notifications_v1'))).toBe('0');
     const persisted = await page.evaluate(() => localStorage.getItem('git_native_tracker_mention_notifications_v1'));
     expect(persisted).toBe('0');
   });
@@ -168,7 +168,7 @@ test.describe('Settings: mention notifications toggle', () => {
     h.pushCommentEntry(remoteNew.find(l => l.type === 'issue' && l.id === 'i5'), 'following up @tom@example.com', { id: 'cm_after_enable', actor: 'jordan@example.com', sortKey: Date.now() + 2000 });
     gh.getResponses = [{ status: 200, sha: 'sha-3-genuinely-new', text: remoteNew.map(l => JSON.stringify(l)).join('\n') }];
     await h.waitUntil(() => page.evaluate(() => window.__notifications.length > 0), 12000);
-    expect(await page.evaluate(() => window.__notifications.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1);
   });
 
   test('the preference survives a reload', async ({ page }) => {
@@ -199,7 +199,7 @@ test.describe('Settings: "Send test notification" button', () => {
     await expect(page.locator('[data-testid=settings-test-notification-result]')).toHaveCount(0); // no result yet
 
     await page.locator('[data-testid=settings-send-test-notification]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })))).toHaveLength(1);
     const notifications = await page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })));
     expect(notifications).toHaveLength(1);
     expect(notifications[0].title).toContain('Test notification');
@@ -213,8 +213,7 @@ test.describe('Settings: "Send test notification" button', () => {
     await h.openSettingsSection(page, 'notifications');
     await expect(page.locator('[data-testid=settings-mention-toggle] span span')).toHaveCount(0); // toggle is off
     await page.locator('[data-testid=settings-send-test-notification]').click();
-    await page.waitForTimeout(150);
-    expect(await page.evaluate(() => window.__notifications.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1);
   });
 
   test('a browser-level denial is reported inline, distinct from a successful send', async ({ page }) => {
@@ -256,7 +255,7 @@ test.describe('Settings: mention notifications via the Tauri runtime', () => {
 
     await h.openSettingsSection(page, 'notifications');
     await page.locator('[data-testid=settings-mention-toggle]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('git_native_tracker_mention_notifications_v1'))).toBe('1');
     const persisted = await page.evaluate(() => localStorage.getItem('git_native_tracker_mention_notifications_v1'));
     expect(persisted).toBe('1');
     // the generic browser Notification constructor was never touched
@@ -285,7 +284,7 @@ test.describe('Settings: mention notifications via the Tauri runtime', () => {
 
     await h.openSettingsSection(page, 'notifications');
     await page.locator('[data-testid=settings-send-test-notification]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })))).toHaveLength(1);
     const notifications = await page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })));
     expect(notifications).toHaveLength(1);
     expect(notifications[0].title).toContain('Test notification');
@@ -377,7 +376,7 @@ test.describe('Mention notifications: firing on a background poll', () => {
     // produce. The real browser (and this suite's stub, mirroring it)
     // collapses same-tag notifications rather than stacking them.
     await page.evaluate(() => new Notification('jordan mentioned you', { body: 'tagging test', tag: 'wigwag-mention-cm_tagtest' }));
-    expect(await page.evaluate(() => window.__notifications.length)).toBe(1); // still just one, not two
+    await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1); // still just one, not two
   });
 
   test('a mention already present on the very first connect (not a later poll) still fires', async ({ page }) => {
@@ -569,7 +568,7 @@ test.describe('Mention notifications: firing on a background poll', () => {
     gh.getResponses = [{ status: 200, sha: remoteSha, text: remote.map(l => JSON.stringify(l)).join('\n') }];
 
     await h.waitUntil(() => page.evaluate(() => window.__notifications.length > 0), 12000);
-    expect(await page.evaluate(() => window.__notifications.length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1);
 
     // Reload -- the same comment is already in local state (and already
     // logged as notified); a fresh poll bringing back the exact same

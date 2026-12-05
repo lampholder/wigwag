@@ -51,7 +51,7 @@ test.describe('Date field: binding, relative format, color grading', () => {
     await h.openFieldEditor(page, colId);
     expect(await page.locator('[data-testid=field-editor-date-format-select]').count()).toBe(1);
     await page.locator('[data-testid=field-editor-date-format-select]').selectOption('relative');
-    await page.waitForTimeout(200);
+    await expect.poll(() => cell.evaluate(el => el.textContent)).toMatch(/ago|just now/);
     const text = await cell.evaluate(el => el.textContent);
     expect(text).toMatch(/ago|just now/);
     await page.keyboard.press('Escape');
@@ -76,7 +76,7 @@ test.describe('Date field: binding, relative format, color grading', () => {
     await expect(cell).toContainText('Jan 1, 2026');
     const badge = cell.locator('[data-testid=bound-badge]');
     await expect(badge).toHaveCount(1);
-    expect(await badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)'); // transparent = bound-live, not overridden
+    await expect.poll(() => badge.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)'); // transparent = bound-live, not overridden
 
     await typeDate(page, colId, '2026-09-09');
     await expect(cell).toContainText('Sep 9, 2026');

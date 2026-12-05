@@ -12,9 +12,8 @@ test.describe('Single-select', () => {
   test('each option carries its configured color', async ({ page }) => {
     await h.openColumnMenu(page, 'rag');
     await page.getByText('Edit field…', { exact: true }).click();
-    await page.waitForTimeout(200);
     const rows = page.locator('[data-testid=option-row]');
-    expect(await rows.count()).toBe(3); // On track / At risk / Off track
+    await expect(rows).toHaveCount(3); // On track / At risk / Off track
     const colors = [];
     for (const r of await rows.all()) {
       const swatch = r.locator('span').nth(2); // option row spans: [0]=move-up [1]=move-down [2]=color swatch
@@ -43,7 +42,7 @@ test.describe('Single-select', () => {
       expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before); // nothing written yet
 
       await nameInput.blur();
-      await page.waitForTimeout(200);
+      await expect.poll(async () => (await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
       const afterBlur = await h.readActiveMilestoneDoc(page);
       expect(afterBlur.projectHistory.length).toBe(before + 1); // exactly one entry
       expect(afterBlur.projectHistory[afterBlur.projectHistory.length - 1].value.label).toBe('Status');
@@ -54,8 +53,7 @@ test.describe('Single-select', () => {
       await h.openFieldEditor(page, 'rag');
       await page.locator('[data-testid=field-editor-name]').fill('Status');
       await page.keyboard.press('Enter');
-      await page.waitForTimeout(200);
-      expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
+      await expect.poll(async () => (await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
     });
 
     test('renaming an option writes nothing until it commits; clicking Done without blurring still commits it', async ({ page }) => {
@@ -67,7 +65,7 @@ test.describe('Single-select', () => {
       expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before); // nothing written yet
 
       await page.locator('button', { hasText: 'Done' }).click(); // closes without an explicit blur first
-      await page.waitForTimeout(200);
+      await expect.poll(async () => (await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
       const doc = await h.readActiveMilestoneDoc(page);
       expect(doc.projectHistory.length).toBe(before + 1); // exactly one entry
       expect(doc.fieldDefs.rag.options[0].label).toBe('On Track!');
@@ -81,11 +79,10 @@ test.describe('Single-select', () => {
       // first -- one entry lands here, the option's own stays pending
       // until this editor closes.
       await page.locator('[data-testid=option-row]').first().locator('[data-testid=option-label-input]').fill('On Track!');
-      await page.waitForTimeout(150);
-      expect((await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
+      await expect.poll(async () => (await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 1);
 
       await page.locator('[data-testid=field-editor-overlay]').click({ position: { x: 5, y: 5 } });
-      await page.waitForTimeout(200);
+      await expect.poll(async () => (await h.readActiveMilestoneDoc(page)).projectHistory.length).toBe(before + 2);
       const doc = await h.readActiveMilestoneDoc(page);
       expect(doc.projectHistory.length).toBe(before + 2);
       expect(doc.fieldDefs.rag.label).toBe('Status');
@@ -95,13 +92,13 @@ test.describe('Single-select', () => {
 
   test('sorting by RAG follows the options\' configured order, not alphabetical', async ({ page }) => {
     await h.sortByColumn(page, 'rag');
-    const values = await page.locator('[data-testid=field-cell][data-col=rag]').allTextContents();
-    const cleaned = values.map(v => v.trim()).filter(v => v && v !== '—');
     // On track < At risk < Off track per option order (not alphabetical, which would put At risk first)
     const order = ['On track', 'At risk', 'Off track'];
-    const indices = cleaned.map(v => order.findIndex(o => v.includes(o))).filter(i => i !== -1);
-    const sorted = [...indices].sort((a, b) => a - b);
-    expect(indices).toEqual(sorted);
+    await expect.poll(async () => {
+      const values = await page.locator('[data-testid=field-cell][data-col=rag]').allTextContents();
+      const indices = values.map(v => v.trim()).filter(v => v && v !== '—').map(v => order.findIndex(o => v.includes(o))).filter(i => i !== -1);
+      return indices.length > 1 && indices.every((x, i) => i === 0 || indices[i - 1] <= x);
+    }).toBe(true);
   });
 
   test('can be bound to any Issue-type field via the rule DSL (not just Title)', async ({ page }) => {
@@ -257,12 +254,12 @@ test.describe('Multi-select', () => {
       await page.waitForTimeout(100);
     }
     await page.mouse.click(700, 700);
-    await page.waitForTimeout(150);
 
-    const rawTexts = await cell.locator('span').evaluateAll(spans => spans.map(s => s.textContent.trim()));
     const known = ['Platform', 'Ops', 'Mobile', 'Web', 'Infra'];
-    const chips = rawTexts.filter((t, i) => known.includes(t) && t !== rawTexts[i - 1]); // dedupe nested sc-interp span
-    expect(chips).toEqual(['Platform', 'Ops', 'Mobile', 'Web', 'Infra']);
+    await expect.poll(async () => {
+      const rawTexts = await cell.locator('span').evaluateAll(spans => spans.map(s => s.textContent.trim()));
+      return rawTexts.filter((t, i) => known.includes(t) && t !== rawTexts[i - 1]); // dedupe nested sc-interp span
+    }).toEqual(['Platform', 'Ops', 'Mobile', 'Web', 'Infra']);
   });
 
   test('can be bound to a field via the rule DSL', async ({ page }) => {
@@ -324,10 +321,10 @@ test.describe('Text fields', () => {
       await page.waitForTimeout(150);
     }
     await h.sortByColumn(page, 'mitigation');
-    await page.waitForTimeout(200);
-    const values = await page.locator('[data-testid=field-cell][data-col=mitigation]').allTextContents();
-    const cleaned = values.map(v => v.trim()).filter(v => ['1', '2', '10'].includes(v));
-    expect(cleaned).toEqual(['1', '2', '10']); // not the alphabetical ['1', '10', '2']
+    await expect.poll(async () => {
+      const values = await page.locator('[data-testid=field-cell][data-col=mitigation]').allTextContents();
+      return values.map(v => v.trim()).filter(v => ['1', '2', '10'].includes(v));
+    }).toEqual(['1', '2', '10']); // not the alphabetical ['1', '10', '2']
   });
 
   test('a clamped value shows the full text as a native hover tooltip', async ({ page }) => {
@@ -341,15 +338,14 @@ test.describe('Text fields', () => {
 
   test('is bindable via BOUND SOURCE, and the entry point moves from "Set up…" to "Edit rules…" once bound', async ({ page }) => {
     await h.openFieldEditor(page, 'mitigation');
-    expect(await page.getByText('BOUND SOURCE', { exact: true }).count()).toBe(1);
+    await expect(page.getByText('BOUND SOURCE', { exact: true })).toHaveCount(1);
     // not yet bound -- the entry point says so, and offers to set it up
     await expect(page.locator('[data-testid=field-editor]')).toContainText('Not bound');
-    expect(await page.locator('[data-testid=field-editor-open-rules]').textContent()).toBe('Set up…');
+    await expect(page.locator('[data-testid=field-editor-open-rules]')).toHaveText('Set up…');
 
     await page.locator('[data-testid=field-editor-source-select]').selectOption({ label: 'Issue' });
-    await page.waitForTimeout(150);
     await expect(page.locator('[data-testid=field-editor]')).not.toContainText('Not bound');
-    expect(await page.locator('[data-testid=field-editor-open-rules]').textContent()).toBe('Edit rules…');
+    await expect(page.locator('[data-testid=field-editor-open-rules]')).toHaveText('Edit rules…');
   });
 
   test('rule helper text includes a return-type hint ("Return a string.")', async ({ page }) => {
@@ -508,11 +504,10 @@ test.describe('Text fields: multiline markdown', () => {
     await page.keyboard.press('Enter');
     await page.keyboard.type('line two');
     await expect(textarea).toBeVisible(); // still editing -- Enter alone didn't commit
-    expect(await textarea.inputValue()).toBe('line one\nline two');
+    await expect.poll(() => textarea.inputValue()).toBe('line one\nline two');
 
     await page.keyboard.press('Control+Enter');
-    await page.waitForTimeout(200);
-    expect(await h.fieldCell(page, 2, 'mitigation').locator('[data-testid=text-field-md]').getAttribute('data-raw-text')).toBe('line one\nline two');
+    await expect(h.fieldCell(page, 2, 'mitigation').locator('[data-testid=text-field-md]')).toHaveAttribute('data-raw-text', 'line one\nline two');
   });
 
   test('Escape cancels without committing', async ({ page }) => {
@@ -522,16 +517,14 @@ test.describe('Text fields: multiline markdown', () => {
     await h.clickFieldToEdit(page, 2, 'mitigation');
     await h.fieldCell(page, 2, 'mitigation').locator('[data-testid=text-field-edit-textarea]').fill('discard me');
     await page.keyboard.press('Escape');
-    await page.waitForTimeout(150);
-    expect(await h.fieldCell(page, 2, 'mitigation').locator('[data-testid=text-field-md]').getAttribute('data-raw-text')).toBe(before);
+    await expect(h.fieldCell(page, 2, 'mitigation').locator('[data-testid=text-field-md]')).toHaveAttribute('data-raw-text', before);
   });
 
   test('clicking away (blur) commits, same as every other field type', async ({ page }) => {
     await h.clickFieldToEdit(page, 4, 'mitigation');
     await h.fieldCell(page, 4, 'mitigation').locator('[data-testid=text-field-edit-textarea]').fill('blur commit test');
     await page.mouse.click(700, 5);
-    await page.waitForTimeout(200);
-    expect(await h.fieldCell(page, 4, 'mitigation').locator('[data-testid=text-field-md]').getAttribute('data-raw-text')).toBe('blur commit test');
+    await expect(h.fieldCell(page, 4, 'mitigation').locator('[data-testid=text-field-md]')).toHaveAttribute('data-raw-text', 'blur commit test');
   });
 
   test('an empty value still shows the plain placeholder dash, not an empty markdown body', async ({ page }) => {
@@ -573,15 +566,13 @@ test.describe('Text fields: multiline markdown', () => {
   test('"Wrap text" toggles between a single-line ellipsis and a 6-line clamp', async ({ page }) => {
     const md = h.fieldCell(page, 7, 'mitigation').locator('[data-testid=text-field-md]');
     await expect(md).toHaveClass(/md-body-oneline/);
-    expect(await md.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
-    expect(await md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+    await expect.poll(() => md.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
+    await expect.poll(() => md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
 
     await h.openColumnMenu(page, 'mitigation');
     await page.locator('[data-testid=col-wrap-toggle]').click();
-    await page.waitForTimeout(150);
     await expect(md).toHaveClass(/md-body-wrapped/);
-    const clampAfter = await md.evaluate(el => getComputedStyle(el).webkitLineClamp);
-    expect(clampAfter).toBe('6');
+    await expect.poll(() => md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('6');
   });
 
   // Live-reported (Tom): a bound rule resolving to an email address (e.g.
@@ -625,12 +616,11 @@ test.describe('Text fields: multiline markdown', () => {
     await page.keyboard.press('Delete');
     await h.pasteText(page, 'https://github.com/octocat/Hello-World/issues/3');
     await page.keyboard.press('Tab');
-    await page.waitForTimeout(300);
 
     const cell = h.fieldCell(page, 2, 'mitigation');
     const md = cell.locator('[data-testid=text-field-md]');
     await expect(md).toHaveCount(1);
-    expect(await md.getAttribute('data-raw-text')).toBe('https://github.com/octocat/Hello-World/issues/3');
+    await expect(md).toHaveAttribute('data-raw-text', 'https://github.com/octocat/Hello-World/issues/3');
     // The markdown engine's own bare-URL autolinking still makes it
     // clickable -- a plain <a>, not a [data-testid=...] ref-pill anchor.
     const anchor = md.locator('a');
@@ -804,13 +794,9 @@ test.describe('Date fields', () => {
       await h.openColumnMenu(page, colId);
       await page.locator('[data-testid=date-filter-from]').fill('2020-01-01');
       await page.locator('[data-testid=date-filter-to]').fill('2030-01-01');
-      await page.waitForTimeout(200);
 
-      const visibleRowNums = await page.locator('[data-testid=row]').evaluateAll(
-        els => els.map(el => el.getAttribute('data-row-num'))
-      );
-      expect(visibleRowNums).toContain('1');
-      expect(visibleRowNums).not.toContain('2');
+      await expect(page.locator('[data-testid=row][data-row-num="2"]')).toHaveCount(0); // retries until the filter lands
+      await expect(page.locator('[data-testid=row][data-row-num="1"]')).not.toHaveCount(0);
     });
 
     test('the column header shows the filtered-funnel icon while a date filter is active', async ({ page }) => {

@@ -205,7 +205,7 @@ test.describe('Filter bar: field:value autocomplete', () => {
     const input = page.locator('[data-testid=filter-input]');
     await openFieldPicker(page);
     const rows = page.locator('[data-testid=filter-suggest-row]');
-    expect(await rows.count()).toBeGreaterThan(1);
+    await expect.poll(() => rows.count()).toBeGreaterThan(1);
     await input.type('ra');
     await page.waitForTimeout(150);
     await expect(rows).toHaveCount(1);
@@ -218,7 +218,7 @@ test.describe('Filter bar: field:value autocomplete', () => {
     await page.locator('[data-testid=filter-suggest-row]').filter({ hasText: 'RAG' }).first().click();
     await page.waitForTimeout(150);
     await expect(input).toHaveValue('RAG:');
-    expect(await input.evaluate(el => el === document.activeElement)).toBe(true);
+    await expect.poll(() => input.evaluate(el => el === document.activeElement)).toBe(true);
     await page.keyboard.type('on');
     await page.waitForTimeout(150);
     await expect(page.locator('[data-testid=filter-suggest-row]').first()).toContainText('On track');
@@ -232,7 +232,7 @@ test.describe('Filter bar: field:value autocomplete', () => {
     await page.locator('[data-testid=filter-suggest-row]').first().click();
     await page.waitForTimeout(150);
     await expect(input).toHaveValue('RAG:"On track"'); // no trailing space
-    expect(await input.evaluate(el => el === document.activeElement)).toBe(true); // cursor stays put
+    await expect.poll(() => input.evaluate(el => el === document.activeElement)).toBe(true); // cursor stays put
     await expect(page.locator('[data-testid=filter-suggest-panel]')).toHaveCount(0); // closed, not lingering on the just-picked value
 
     // Tracker e8b52997: typing the user's own separating space used to
@@ -477,7 +477,7 @@ test.describe('Filter bar: field:value autocomplete', () => {
       expect(positiveCount).toBeLessThan(9);
 
       await input.fill('-RAG:"On track"');
-      await page.waitForTimeout(150);
+      await expect.poll(() => page.locator('[data-testid=row]').count()).toBe(9 - positiveCount);
       const negatedCount = await page.locator('[data-testid=row]').count();
       expect(negatedCount).toBe(9 - positiveCount); // exactly the complementary set
       const ragCells = await page.locator('[data-testid=row] [data-col=rag]').allInnerTexts();

@@ -266,8 +266,8 @@ test.describe('Multi-issue linking: a non-Title issue field holding 2+ entries',
       await page.waitForTimeout(100);
       // The UN-hovered sibling also turns blue -- the whole group, not
       // just the one pill the mouse is actually over.
-      expect(await pills.nth(0).evaluate(el => getComputedStyle(el).backgroundColor)).toBe(blueBg);
-      expect(await pills.nth(1).evaluate(el => getComputedStyle(el).backgroundColor)).toBe(blueBg);
+      await expect.poll(() => pills.nth(0).evaluate(el => getComputedStyle(el).backgroundColor)).toBe(blueBg);
+      await expect.poll(() => pills.nth(1).evaluate(el => getComputedStyle(el).backgroundColor)).toBe(blueBg);
 
       // Moving to a gap inside the cell wrapper (not over either pill)
       // must NOT trigger the highlight -- the old :hover-bubbling rule
@@ -540,8 +540,7 @@ test.describe('In-place edit textarea fills its cell', () => {
     };
     const base = await fits();
     for (let i = 0; i < 5; i++) { await page.keyboard.press('Control+Enter'); await page.keyboard.type('line ' + i); }
-    await page.waitForTimeout(150);
-    expect(await fits()).toBeGreaterThan(base + 40);
+    await expect.poll(() => fits()).toBeGreaterThan(base + 40);
     await page.keyboard.press('Control+A');
     await page.keyboard.type('x');
     await page.waitForTimeout(150);

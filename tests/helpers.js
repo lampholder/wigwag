@@ -215,11 +215,11 @@ async function gotoTrackerWithSharedProject(page) {
 // rendered text.
 async function readSourceViewText(page) {
   await page.getByText('{ } View source', { exact: true }).click();
-  await page.waitForTimeout(200);
+  await page.locator('[data-testid=source-view]').waitFor();
   await page.locator('[data-testid=btn-source-view-copy]').click();
   const text = await page.evaluate(() => navigator.clipboard.readText());
   await page.locator('[data-testid=source-view] >> text=✕').click();
-  await page.waitForTimeout(150);
+  await page.locator('[data-testid=source-view]').waitFor({ state: 'detached' });
   return text;
 }
 
@@ -402,7 +402,7 @@ function issueHistoryEntryCount(issue) {
 async function openTrackerSwitcher(page) {
   if (await page.locator('[data-testid=switcher-menu]').count()) return;
   await page.locator('[data-testid=btn-switcher]').click();
-  await page.waitForTimeout(150);
+  await page.locator('[data-testid=switcher-menu]').first().waitFor();
 }
 
 // "New project" creates a project directly ("Untitled"/"Untitled N") in
@@ -506,7 +506,13 @@ async function clickFieldToEdit(page, num, colId) {
 
 async function openSlideover(page, num) {
   await clickTitleToPeek(page, num);
-  await page.waitForTimeout(200);
+  await page.locator('[data-testid=slideover]').waitFor();
+  // ...and until its 0.28s slide-in transition has finished, so callers
+  // measuring positions inside it aren't reading a panel mid-slide.
+  await page.waitForFunction(() => {
+    const el = document.querySelector('[data-testid=slideover]');
+    return el && el.getAnimations().every(a => a.playState !== 'running');
+  });
   return page.locator('[data-testid=slideover]');
 }
 
@@ -899,11 +905,11 @@ async function setGithubToken(page, token) {
 
 async function openProjectPanel(page) {
   await page.locator('[data-testid=btn-notes]').click();
-  await page.waitForTimeout(300);
+  await page.locator('[data-testid=notes-panel]').waitFor();
 }
 async function closeProjectPanel(page) {
   await page.locator('[data-testid=notes-close-btn]').click();
-  await page.waitForTimeout(200);
+  await page.locator('[data-testid=notes-panel]').waitFor({ state: 'detached' });
 }
 
 // The project panel is itself split into sections (Notes / Sync & Export /
@@ -1412,7 +1418,7 @@ async function waitForTitleResolved(page, num) {
 
 async function openColumnMenu(page, colId) {
   await colHeader(page, colId).locator('[data-testid=col-menu-trigger]').click();
-  await page.waitForTimeout(150);
+  await page.locator('[data-testid=col-menu]').last().waitFor(); // the menu itself, not a guessed render delay
   return page.locator('[data-testid=field-editor], .row-menu, div').first(); // caller usually queries by text after this
 }
 
@@ -1422,7 +1428,7 @@ async function openColumnMenu(page, colId) {
 // column's own convention.
 async function openTitleMenu(page) {
   await page.locator('[data-testid=title-menu-trigger]').last().click();
-  await page.waitForTimeout(150);
+  await page.locator('[data-testid=title-menu]').last().waitFor();
 }
 
 // Opens the column "..." menu and clicks through to the field editor modal
@@ -1431,7 +1437,7 @@ async function openTitleMenu(page) {
 async function openFieldEditor(page, colId) {
   await openColumnMenu(page, colId);
   await page.getByText('Edit field…', { exact: true }).click();
-  await page.waitForTimeout(150);
+  await page.locator('[data-testid=field-editor]').waitFor();
   return page.locator('[data-testid=field-editor]');
 }
 
@@ -1483,7 +1489,9 @@ async function selectRuleTestIssue(page, issueId) {
 async function sortByColumn(page, colId, dir = 'ascending') {
   await openColumnMenu(page, colId);
   await page.getByText(dir === 'ascending' ? 'Sort ascending' : 'Sort descending', { exact: true }).click();
-  await page.waitForTimeout(200);
+  // sortBy closes the menu in the same state update that re-sorts the
+  // rows, so the menu going is the signal the new order is rendered.
+  await page.locator('[data-testid=col-menu], [data-testid=title-menu]').first().waitFor({ state: 'detached' });
 }
 
 async function getHistoryEntries(page) {

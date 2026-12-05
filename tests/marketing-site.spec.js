@@ -25,7 +25,7 @@ test.describe('wigwag.work marketing site (index.html)', () => {
   test('GitHub links (hero + footer) point at the real repository, not a placeholder', async ({ page }) => {
     await page.goto('/');
     const links = page.locator('a[href="https://github.com/lampholder/wigwag"]');
-    expect(await links.count()).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => links.count()).toBeGreaterThanOrEqual(2);
   });
 
   test('"Run it where you already are" has exactly three cards, with the browser link in preference to a dedicated GitHub card', async ({ page }) => {

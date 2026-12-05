@@ -143,11 +143,10 @@ test.describe('Freeze columns', () => {
     await expect.poll(() => contentWrapper.evaluate(el => getComputedStyle(el).borderBottomLeftRadius)).toBe('8px');
 
     await freezeColumn(page, 'rag');
-    expect(await contentWrapper.evaluate(el => getComputedStyle(el).borderBottomLeftRadius)).toBe('0px');
+    await expect.poll(() => contentWrapper.evaluate(el => getComputedStyle(el).borderBottomLeftRadius)).toBe('0px');
 
     await page.locator('[data-testid=freeze-pill-clear]').click();
-    await page.waitForTimeout(150);
-    expect(await contentWrapper.evaluate(el => getComputedStyle(el).borderBottomLeftRadius)).toBe('8px');
+    await expect.poll(() => contentWrapper.evaluate(el => getComputedStyle(el).borderBottomLeftRadius)).toBe('8px');
   });
 
   test('the frozen block gets an accent-coloured perimeter: gutter left edge, header top edge, last row bottom edge', async ({ page }) => {
@@ -172,10 +171,10 @@ test.describe('Freeze columns', () => {
   // gets the same border treatment as a trailing, unfrozen entry.
   test('the add-field button picks up the same border treatment as any other unfrozen entry once frozen', async ({ page }) => {
     const addField = page.locator('[data-testid=add-field-wrap]').first();
-    expect(await addField.evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('none');
+    await expect.poll(() => addField.evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('none');
 
     await freezeColumn(page, 'rag');
-    expect(await addField.evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('solid');
+    await expect.poll(() => addField.evaluate(el => getComputedStyle(el).borderTopStyle)).toBe('solid');
   });
 
   test('frozen cells remain interactive -- clicking the comment indicator opens the slideover', async ({ page }) => {

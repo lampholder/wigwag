@@ -9,6 +9,7 @@
   "scripts": {
     "build": "node sync-wigwag-core.js && node build-wigwag-html.js",
     "test": "playwright test",
+    "test:unit": "node --test wigwag-core.test.js wigwag-cli.test.js wigwag-validate.test.js",
     "serve": "node serve.js",
     "jira-proxy": "node bridges/jira-proxy.js",
     "salesforce-proxy": "node bridges/salesforce-proxy.js",

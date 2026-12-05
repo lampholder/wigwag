@@ -9,16 +9,34 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const core = require('./wigwag-core.js');
 
+// Format v2 (docs/FORMAT_V2.md): an issue's history lives per field, in
+// issue.fields[colId].history, with comment streams as ordinary fields --
+// not one flat issue.history array of {field, ...} entries plus
+// commentStreams. Many fixtures below were written in the old shape;
+// v2() converts one (an entry with no field lands under 'title') so the
+// fixtures stay readable. Tracker ca29f6ee.
+function v2(issue) {
+  const out = { ...issue };
+  const fields = {};
+  for (const [colId, f] of Object.entries(issue.fields || {})) fields[colId] = { history: (f.history || []).slice() };
+  const add = (colId, entry) => { (fields[colId] = fields[colId] || { history: [] }).history.push(entry); };
+  for (const h of (issue.history || [])) { const { field, ...entry } = h; add(field || 'title', entry); }
+  for (const [stream, list] of Object.entries(issue.commentStreams || {})) for (const c of list) add(stream, c);
+  delete out.history; delete out.commentStreams;
+  out.fields = fields;
+  return out;
+}
+
 test('deriveIssueValues: latest history entry per field wins', () => {
   const fieldDefs = { title: { label: 'Issue', type: 'issue' }, priority: { label: 'Priority', type: 'select' } };
-  const issue = {
+  const issue = v2({
     history: [
       { field: 'priority', value: 'p1', sortKey: 1 },
       { field: 'priority', value: 'p2', sortKey: 3 },
       { field: 'priority', value: 'p0', sortKey: 2 }, // out of order, must lose to sortKey 3
       { field: 'title', value: 'Hello', sortKey: 1 }
     ]
-  };
+  });
   const values = core.deriveIssueValues(issue, fieldDefs);
   assert.equal(values.priority, 'p2');
   assert.equal(values.title, 'Hello');
@@ -39,14 +57,17 @@ test('deriveIssueValues: a field with no history falls back to a type-appropriat
   assert.equal(values.rag, null);
 });
 
-test('hydrateIssue: composes backfill + derive, same shape addIssue/switchProject rely on', () => {
+// Format v2 retired the legacy-backfill safety net (backfillIssueHistoryFromValues):
+// values are a pure projection of fields history, and hydrating never
+// synthesizes entries.
+test('hydrateIssue: derives values purely from fields history, never backfilling from a stored values copy', () => {
   const fieldDefs = { title: { type: 'issue' } };
-  // A real stored value with zero history entries -- the migration-safety-net case.
-  const issue = { id: 'i1', values: { title: 'Legacy title' }, history: [] };
+  const issue = { id: 'i1', values: { title: 'Stale stored title' }, fields: {} };
   const hydrated = core.hydrateIssue(issue, fieldDefs);
-  assert.equal(hydrated.values.title, 'Legacy title');
-  assert.equal(hydrated.history.length, 1);
-  assert.equal(hydrated.history[0].origin, 'legacy-backfill');
+  assert.equal(hydrated.values.title, '');
+  assert.deepEqual(hydrated.fields, {});
+  const real = core.hydrateIssue(v2({ id: 'i1', history: [{ field: 'title', value: 'Real title', sortKey: 1 }] }), fieldDefs);
+  assert.equal(real.values.title, 'Real title');
 });
 
 test('hydrateProject: derives fieldDefs from projectHistory, not a stale stored copy', () => {
@@ -79,13 +100,14 @@ test('latestCommentsById: an edited comment collapses to its latest revision, ma
   assert.equal(result[0].wasEdited, true);
 });
 
-test('signablePayload / redactedPayload: deterministic serialization, redacted drops text/value', () => {
-  const entry = { id: 'h1', field: 'title', value: 'secret', text: 'Title set to "secret"', time: 'now', sortKey: 1, author: 'me', email: 'me@x.com' };
-  const full = core.signablePayload('issue1', entry);
-  const redacted = core.redactedPayload('issue1', entry);
+test('signableEntryPayload / redactedEntryPayload: deterministic serialization, redacted drops the value', () => {
+  const entry = { id: 'h1', value: 'secret', sortKey: 1, actor: 'me@x.com' };
+  const full = core.signableEntryPayload('issue1', entry);
+  const redacted = core.redactedEntryPayload('issue1', entry);
   assert.match(full, /secret/);
   assert.doesNotMatch(redacted, /secret/);
   assert.notEqual(full, redacted);
+  assert.equal(core.signableEntryPayload('issue1', { ...entry }), full); // deterministic
 });
 
 test('issueValueMatchesFilter + computeColumnFilterExcludedIds: excludes non-matching issues', () => {
@@ -303,7 +325,9 @@ test('defaultFieldDefs / defaultColumnOrder: produce a usable starter schema', (
 // --- Phase 2: rule/bound-value resolution and sort-order computation ---
 
 test('buildSource: isLinked true only when fieldRefs actually carries a ref for that column', () => {
-  const linked = core.buildSource({ values: { related: 'x' }, fieldRefs: { related: { system: 'github', labels: ['bug'] } } }, 'related');
+  // Format v2: a ref is {title, href}; which system it belongs to comes
+  // from the href (resolveRefSystem), not a stored `system` tag.
+  const linked = core.buildSource({ values: { related: 'x' }, fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1', labels: ['bug'] } } }, 'related');
   assert.equal(linked.isLinked, true);
   assert.deepEqual(linked.github.labels, ['bug']);
   assert.equal(linked.jira, null);
@@ -320,36 +344,30 @@ test('evalRule: evaluates against source/values/S, returns undefined on a throwi
   assert.equal(core.evalRule('this is not valid js (((', source, {}), undefined);
 });
 
-test('computeBoundValue: unlinked or ruleless fields are never linked; a linked+ruled field with full source data resolves live', () => {
+// Format v2: a persisted ref is always trimmed (sourceRefHasFullData), so
+// computeBoundValue only answers "is this field bound to a linked
+// source" -- the rule itself runs against live data, in
+// applyLiveLinkedRules (tests below).
+test('computeBoundValue: unlinked or ruleless fields are never linked; a linked+ruled field is linked, but never computes from a persisted ref', () => {
   const def = { type: 'select', rule: 'source.github.labels.includes("bug") ? "bug" : "enh"', linkedSourceId: 'related' };
-  // A fieldRef carrying 'labels' at all is the enriched, in-memory-only
-  // shape a fetch/refresh briefly attaches before persisting -- see
-  // sourceRefHasFullData. Real persisted refs never have it (below).
-  const linkedIssue = { values: { related: 'x' }, fieldRefs: { related: { system: 'github', labels: ['bug'] } }, history: [] };
+  const linkedIssue = { values: { related: 'x' }, fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1' } }, fields: {} };
   const bound = core.computeBoundValue(linkedIssue, 'bound', def);
   assert.equal(bound.isLinked, true);
-  assert.equal(bound.computed, 'bug');
+  assert.equal(bound.computed, undefined);
 
-  const unlinkedIssue = { values: {}, fieldRefs: {}, history: [] };
-  assert.equal(core.computeBoundValue(unlinkedIssue, 'bound', def).isLinked, false);
-
-  const noRuleDef = { type: 'select', linkedSourceId: 'related' };
-  assert.equal(core.computeBoundValue(linkedIssue, 'bound', noRuleDef).isLinked, false);
+  assert.equal(core.computeBoundValue({ values: {}, fieldRefs: {}, fields: {} }, 'bound', def).isLinked, false);
+  assert.equal(core.computeBoundValue(linkedIssue, 'bound', { type: 'select', linkedSourceId: 'related' }).isLinked, false);
 });
 
-test('computeBoundValue: tracker issue #66 (bfdbe595) -- a real computed answer can be a confident null/[], distinct from "couldn\'t evaluate at all" (undefined)', () => {
-  const def = { type: 'select', rule: 'source.github.labels.includes("bug") ? "bug" : null', linkedSourceId: 'related' };
-  const noMatch = { values: { related: 'x' }, fieldRefs: { related: { system: 'github', labels: ['enhancement'] } }, history: [] };
-  const bound = core.computeBoundValue(noMatch, 'bound', def);
-  assert.equal(bound.isLinked, true); // source IS linked...
-  assert.equal(bound.computed, null); // ...and the rule confidently says "no match" -- a real answer, not undefined
-
-  const match = { values: { related: 'x' }, fieldRefs: { related: { system: 'github', labels: ['bug'] } }, history: [] };
-  assert.equal(core.computeBoundValue(match, 'bound', def).computed, 'bug');
-
-  // A multiselect rule deliberately returning [] ("no options") is a real answer too.
-  const multiDef = { type: 'multiselect', rule: '[]', linkedSourceId: 'related' };
-  assert.deepEqual(core.computeBoundValue(match, 'bound', multiDef).computed, []);
+test('evalRule / applyLiveLinkedRules: tracker issue #66 (bfdbe595) -- a real computed answer can be a confident null/[], distinct from "couldn\'t evaluate at all" (undefined)', () => {
+  const rule = 'source.github.labels.includes("bug") ? "bug" : null';
+  assert.equal(core.evalRule(rule, { github: { labels: ['enhancement'] } }, {}), null); // a real "no match"...
+  assert.equal(core.evalRule(rule, {}, {}), undefined); // ...not "couldn't evaluate"
+  assert.equal(core.evalRule(rule, { github: { labels: ['bug'] } }, {}), 'bug');
+  assert.deepEqual(core.evalRule('[]', {}, {}), []); // a multiselect rule's "no options" is a real answer too
+  const fieldDefs = { type: { type: 'select', options: [{ id: 'bug', label: 'Bug' }], rule, linkedSourceId: 'related' } };
+  const iss = v2({ values: { type: null, related: 'x' }, fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1' } }, history: [] });
+  assert.equal(core.applyLiveLinkedRules(iss, fieldDefs, 'related', 'github', { labels: ['bug'] }).values.type, 'bug');
 });
 
 test('computeBoundValue: a trimmed (real persisted-shape) ref needing full source data is always undefined now -- no history-trust fallback', () => {
@@ -373,29 +391,36 @@ test('computeBoundValue: a trimmed (real persisted-shape) ref needing full sourc
   assert.equal(core.computeBoundValue(withHistory, 'bound', def).computed, undefined);
 });
 
-test('isRefLocallyLive: github/wigwag always reachable; jira/salesforce need their own proxy SECRET (never the hint-default ProxyUrl fields); connector needs the real Tauri runtime plus a matching local entry', () => {
-  assert.equal(core.isRefLocallyLive({ system: 'github' }, {}), true);
+test('isRefLocallyLive: wigwag always; github/jira/salesforce need a configured connector (jira/salesforce also the Tauri runtime); a custom connector needs Tauri', () => {
+  const gh = { title: 'x', href: 'https://github.com/o/r/issues/1' };
+  const jira = { title: 'x', href: 'https://acme.atlassian.net/browse/ABC-1' };
+  const ghConn = { id: 'g', kind: 'github', rootUrl: 'https://api.github.com' };
+  const jiraConn = { id: 'j', kind: 'jira', rootUrl: 'https://acme.atlassian.net', credentialConfigured: true };
   assert.equal(core.isRefLocallyLive({ system: 'wigwag' }, {}), true);
-  assert.equal(core.isRefLocallyLive({ system: 'jira' }, {}), false);
-  assert.equal(core.isRefLocallyLive({ system: 'jira' }, { jiraProxySecret: '  ' }), false);
-  assert.equal(core.isRefLocallyLive({ system: 'jira' }, { jiraProxySecret: 'abc' }), true);
-  assert.equal(core.isRefLocallyLive({ system: 'salesforce' }, { salesforceProxySecret: 'abc' }), true);
-  assert.equal(core.isRefLocallyLive({ system: 'salesforce' }, {}), false);
-  assert.equal(core.isRefLocallyLive({ system: 'connector', connectorId: 'c1' }, { tauriConnectorRuntime: true, connectedSources: [{ id: 'c1' }] }), true);
-  assert.equal(core.isRefLocallyLive({ system: 'connector', connectorId: 'c1' }, { tauriConnectorRuntime: false, connectedSources: [{ id: 'c1' }] }), false);
-  assert.equal(core.isRefLocallyLive({ system: 'connector', connectorId: 'c1' }, { tauriConnectorRuntime: true, connectedSources: [{ id: 'other' }] }), false);
+  assert.equal(core.isRefLocallyLive(gh, {}), false); // no connector at all
+  assert.equal(core.isRefLocallyLive(gh, { connectedSources: [ghConn] }), true);
+  assert.equal(core.isRefLocallyLive(gh, { connectedSources: [{ ...ghConn, enabled: false }] }), false); // deactivated
+  assert.equal(core.isRefLocallyLive(jira, { connectedSources: [jiraConn] }), false); // needs the Tauri runtime
+  assert.equal(core.isRefLocallyLive(jira, { connectedSources: [jiraConn], tauriConnectorRuntime: true }), true);
+  assert.equal(core.isRefLocallyLive(jira, { connectedSources: [{ ...jiraConn, credentialConfigured: false }], tauriConnectorRuntime: true }), false);
+  const custom = { title: 'x', href: 'https://linear.app/x/ABC-1' };
+  const linear = { id: 'c1', rootUrl: 'https://linear.app' };
+  assert.equal(core.isRefLocallyLive(custom, { connectedSources: [linear], tauriConnectorRuntime: true }), true);
+  assert.equal(core.isRefLocallyLive(custom, { connectedSources: [linear], tauriConnectorRuntime: false }), false);
   assert.equal(core.isRefLocallyLive(null, {}), false);
 });
 
-test('computeBoundValue: ctx reachability gates jira/salesforce/connector refs even when their data would otherwise be full', () => {
+test('liveBindState-free path: computeBoundValue never evaluates a persisted ref, reachable or not', () => {
   const def = { type: 'text', rule: 'source.jira.status', linkedSourceId: 'related' };
-  const issue = { values: { related: 'x' }, fieldRefs: { related: { system: 'jira', status: 'Open' } }, history: [] }; // enriched shape, has full data
-  assert.equal(core.computeBoundValue(issue, 'bound', def, {}).computed, undefined); // no secret configured -> never even tries
-  assert.equal(core.computeBoundValue(issue, 'bound', def, { jiraProxySecret: 'tok' }).computed, 'Open'); // secret present -> evaluates live
+  const issue = { values: { related: 'x' }, fieldRefs: { related: { title: 'x', href: 'https://acme.atlassian.net/browse/ABC-1', status: 'Open' } }, fields: {} };
+  const ctx = { connectedSources: [{ id: 'j', kind: 'jira', rootUrl: 'https://acme.atlassian.net', credentialConfigured: true }], tauriConnectorRuntime: true };
+  assert.equal(core.computeBoundValue(issue, 'bound', def, {}).computed, undefined);
+  assert.equal(core.computeBoundValue(issue, 'bound', def, ctx).computed, undefined);
+  assert.equal(core.computeBoundValue(issue, 'bound', def, ctx).isLinked, true);
 });
 
 test('fieldLocalBindState: no local record is plain; a matching record is bound; a stale/missing-match record is overridden', () => {
-  const issue = { history: [{ id: 'h1', field: 'bound', value: 'bug', sortKey: 1 }] };
+  const issue = v2({ history: [{ id: 'h1', field: 'bound', value: 'bug', sortKey: 1 }] });
   assert.equal(core.fieldLocalBindState(issue, 'bound', undefined), 'plain');
   assert.equal(core.fieldLocalBindState(issue, 'bound', {}), 'plain');
   assert.equal(core.fieldLocalBindState(issue, 'bound', { bound: 'h1' }), 'bound');
@@ -409,43 +434,31 @@ test('applyComputedToField: resolves a select computed value to its option id, l
   assert.equal(core.applyComputedToField({ type: null }, 'type', def, 'nonexistent').type, null);
 });
 
-test('applyLinkedRules: only overwrites fields that are actually bound+linked, leaves the rest untouched, is a no-op (same reference) when nothing changes', () => {
+test('applyLinkedRules: a persisted (trimmed) ref never computes, so the routine pass is a no-op (same reference) -- the overwrite happens on a live refresh instead', () => {
   const fieldDefs = {
     type: { type: 'select', options: [{ id: 'bug', label: 'Bug' }], rule: 'source.github.labels.includes("bug") ? "bug" : null', linkedSourceId: 'related' },
     priority: { type: 'text' }
   };
-  const issue = { values: { type: null, priority: 'P1', related: 'x' }, fieldRefs: { related: { system: 'github', labels: ['bug'] } } };
-  const result = core.applyLinkedRules(issue, fieldDefs);
-  assert.equal(result.values.type, 'bug');
-  assert.equal(result.values.priority, 'P1'); // untouched
-
-  const alreadyApplied = core.applyLinkedRules(result, fieldDefs);
-  assert.equal(alreadyApplied, result); // same reference -- no-op when nothing changed
+  const issue = v2({ values: { type: null, priority: 'P1', related: 'x' }, fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1' } }, history: [] });
+  assert.equal(core.applyLinkedRules(issue, fieldDefs), issue);
+  const live = core.applyLiveLinkedRules(issue, fieldDefs, 'related', 'github', { labels: ['bug'] });
+  assert.equal(live.values.type, 'bug');
+  assert.equal(live.values.priority, 'P1'); // untouched
 });
 
-test('applyLinkedRules: a pre-existing value with no local derive record of its own (never bound+evaluated by this device before) is overwritten once the rule computes a real answer -- binding a rule for the first time is expected to actually take effect, even over unrelated old data', () => {
+test('applyLiveLinkedRules: a pre-existing value with no local derive record of its own is left alone by a confident null, but a real answer takes over -- binding a rule for the first time actually takes effect', () => {
   const fieldDefs = {
     type: { type: 'select', options: [{ id: 'bug', label: 'Bug' }], rule: 'source.github.labels.includes("bug") ? "bug" : null', linkedSourceId: 'related' }
   };
-  const issue = {
+  const issue = v2({
     values: { type: 'some-old-value', related: 'x' },
-    fieldRefs: { related: { system: 'github', labels: ['enhancement'] } },
-    // A real entry, but never derived by any rule -- no local record
-    // anywhere claims this device derived it (bindState 'plain').
-    history: [{ id: 'h1', field: 'type', value: 'some-old-value', sortKey: 1 }]
-  };
-  // No match yet (labels don't include "bug") -- a confidently-empty
-  // answer with no prior local derive is hands-off, the old value survives.
-  const once = core.applyLinkedRules(issue, fieldDefs, {});
+    fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1' } },
+    history: [{ id: 'h1', field: 'type', value: 'some-old-value', sortKey: 1 }] // never derived by any rule
+  });
+  const once = core.applyLiveLinkedRules(issue, fieldDefs, 'related', 'github', { labels: ['enhancement'] }, {});
   assert.equal(once, issue);
   assert.equal(once.values.type, 'some-old-value');
-
-  // The source starts matching -- a REAL answer always applies, even
-  // though nothing here was ever locally derived before. This is the
-  // "first bind" feature itself: a rule with a genuine answer is expected
-  // to take over the field.
-  const nowLinked = { ...issue, fieldRefs: { related: { system: 'github', labels: ['bug'] } } };
-  assert.equal(core.applyLinkedRules(nowLinked, fieldDefs, {}).values.type, 'bug');
+  assert.equal(core.applyLiveLinkedRules(issue, fieldDefs, 'related', 'github', { labels: ['bug'] }, {}).values.type, 'bug');
 });
 
 test('applyLinkedRules: once this device has actually derived a value here (bindState \'bound\'), a manual override flips the local record out of sync (\'overridden\') and is never auto-reapplied by a routine resettle again, even once the rule\'s answer changes', () => {
@@ -467,21 +480,20 @@ test('applyLinkedRules: once this device has actually derived a value here (bind
   assert.equal(core.applyLinkedRules(issue, fieldDefs, ctx).values.type, 'manually-typed-override');
 });
 
-test('applyLinkedRules: a value this device itself last derived (local record matches the latest entry) keeps recomputing normally, including clearing to a confident null', () => {
+test('applyLiveLinkedRules: a value this device itself last derived (local record matches the latest entry) keeps recomputing normally, including clearing to a confident null', () => {
   const fieldDefs = {
     type: { type: 'select', options: [{ id: 'bug', label: 'Bug' }], rule: 'source.github.labels.includes("bug") ? "bug" : null', linkedSourceId: 'related' }
   };
-  const issue = {
+  const issue = v2({
     values: { type: 'bug', related: 'x' },
-    fieldRefs: { related: { system: 'github', labels: ['enhancement'] } }, // no longer matches "bug"
+    fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1' } },
     history: [{ id: 'h1', field: 'type', value: 'bug', sortKey: 1 }]
-  };
+  });
   const ctx = { localDerivedEntryIds: { type: 'h1' } }; // this device's own last derived write WAS h1
-  assert.equal(core.applyLinkedRules(issue, fieldDefs, ctx).values.type, null); // confidently clears -- safe, it's this device's own binding
+  assert.equal(core.applyLiveLinkedRules(issue, fieldDefs, 'related', 'github', { labels: ['enhancement'] }, ctx).values.type, null);
 
-  // First-time population (no history at all yet) always proceeds too.
-  const fresh = { values: { type: null, related: 'x' }, fieldRefs: { related: { system: 'github', labels: ['bug'] } }, history: [] };
-  assert.equal(core.applyLinkedRules(fresh, fieldDefs, {}).values.type, 'bug');
+  const fresh = v2({ values: { type: null, related: 'x' }, fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1' } }, history: [] });
+  assert.equal(core.applyLiveLinkedRules(fresh, fieldDefs, 'related', 'github', { labels: ['bug'] }, {}).values.type, 'bug');
 });
 
 test('applyLiveLinkedRules: unconditionally overwrites even a manually-overridden value -- an explicit refresh always lands on top, unlike the routine applyLinkedRules path', () => {
@@ -527,11 +539,11 @@ test('applyLiveLinkedRules: a null computed result DOES clear a value this devic
   const fieldDefs = {
     type: { type: 'select', options: [{ id: 'bug', label: 'Bug' }], rule: 'source.github.labels.includes("bug") ? "bug" : null', linkedSourceId: 'related' }
   };
-  const iss = {
+  const iss = v2({
     values: { type: 'bug', related: 'y' },
-    fieldRefs: { related: { system: 'github', owner: 'o', repo: 'r', num: 1 } },
+    fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1' } },
     history: [{ id: 'h1', field: 'type', value: 'bug', sortKey: 1 }]
-  };
+  });
   const ctx = { localDerivedEntryIds: { type: 'h1' } }; // this device's own last derived write WAS h1
   const noMatchData = { labels: [] };
   assert.equal(core.applyLiveLinkedRules(iss, fieldDefs, 'related', 'github', noMatchData, ctx).values.type, null);
@@ -789,7 +801,7 @@ test('computeSortSnapshot: freezes an order by id; null colId means no sort at a
   const issues = [
     { id: 'a', history: [{ field: 'rag', value: 'r', sortKey: 1 }] },
     { id: 'b', history: [{ field: 'rag', value: 'g', sortKey: 1 }] }
-  ];
+  ].map(v2);
   const snapshot = core.computeSortSnapshot({ colId: 'rag', dir: 'asc' }, issues, fieldDefs);
   assert.deepEqual(snapshot, ['b', 'a']); // green (idx 0) before red (idx 1)
   assert.equal(core.computeSortSnapshot({ colId: null }, issues, fieldDefs), null);
@@ -801,15 +813,15 @@ test('computeSortSnapshot: a text field holding only numbers sorts numerically (
     { id: 'ten', history: [{ field: 'count', value: '10', sortKey: 1 }] },
     { id: 'two', history: [{ field: 'count', value: '2', sortKey: 1 }] },
     { id: 'one', history: [{ field: 'count', value: '1', sortKey: 1 }] }
-  ];
+  ].map(v2);
   const snapshot = core.computeSortSnapshot({ colId: 'count', dir: 'asc' }, issues, fieldDefs);
   assert.deepEqual(snapshot, ['one', 'two', 'ten']); // not the alphabetical ['one', 'ten', 'two']
 });
 
 test('issueCreatedAt: the earliest sortKey in an issue\'s history, not issue.num or array position', () => {
-  const issue = { history: [{ sortKey: 30 }, { sortKey: 10 }, { sortKey: 20 }] };
+  const issue = v2({ history: [{ sortKey: 30 }, { sortKey: 10 }, { sortKey: 20 }] });
   assert.equal(core.issueCreatedAt(issue), 10);
-  assert.equal(core.issueCreatedAt({ history: [] }), 0);
+  assert.equal(core.issueCreatedAt(v2({ history: [] })), 0);
 });
 
 test('computeSortSnapshot: a tied sort value falls back to creation date (issueCreatedAt), not array/insertion order', () => {
@@ -854,7 +866,7 @@ test('commitSignedEntry: inserts unsigned synchronously, patches signature once 
   const store = {
     sign: async (payload) => 'sig-for-' + payload,
     insertUnsigned: (entry) => inserted.push(entry),
-    patchSignature: (id, sortKey, sig, sigRedacted, pubKey) => patched.push({ id, sortKey, sig, sigRedacted, pubKey }),
+    patchSignature: (id, sortKey, sig, pubKey) => patched.push({ id, sortKey, sig, pubKey }), // v2: one JWS-style sig object
     currentPubKey: () => 'pub-key'
   };
   const entryBase = { id: 'e1', text: 'hello', sortKey: 5 };
@@ -866,7 +878,7 @@ test('commitSignedEntry: inserts unsigned synchronously, patches signature once 
   assert.equal(patched.length, 0);
   await promise;
   assert.equal(patched.length, 1);
-  assert.deepEqual(patched[0], { id: 'e1', sortKey: 5, sig: 'sig-for-full', sigRedacted: 'sig-for-red', pubKey: 'pub-key' });
+  assert.deepEqual(patched[0], { id: 'e1', sortKey: 5, sig: { alg: core.JOSE_ALG_ES256, full: 'sig-for-full', redacted: 'sig-for-red' }, pubKey: 'pub-key' });
 });
 
 test('commitSignedEntry: both signings resolving to null leaves the entry unpatched', async () => {
@@ -949,7 +961,8 @@ test('displayValueForHistory: select resolves to label, multiselect joins labels
   assert.equal(core.displayValueForHistory(selectDef, null), '—');
   const multiDef = { type: 'multiselect', options: [{ id: 'a', label: 'Alpha' }, { id: 'b', label: 'Beta' }] };
   assert.equal(core.displayValueForHistory(multiDef, ['a', 'b']), 'Alpha, Beta');
-  assert.equal(core.displayValueForHistory({ type: 'text' }, 'hi'), 'hi');
+  assert.equal(core.displayValueForHistory({ type: 'text' }, 'hi'), '"hi"'); // quoted on purpose: "Notes set to "hi""
+  assert.equal(core.displayValueForHistory({ type: 'text' }, ''), '—');
 });
 
 test('buildSourceText / parseJsonl: round-trips a doc through full and squashed modes', () => {
@@ -957,7 +970,7 @@ test('buildSourceText / parseJsonl: round-trips a doc through full and squashed 
   const doc = {
     projectId: 'p1', projectName: 'My Project', fieldDefs, projectHistory: [],
     projectNotes: 'some notes', projectComments: [],
-    issues: [{ id: 'i1', num: 1, comments: [], history: [{ id: 'h1', field: 'title', value: 'Hello', text: 'Title set to Hello', sortKey: 1, actor: 'me', email: 'me@x', origin: 'authored' }] }]
+    issues: [v2({ id: 'i1', num: 1, comments: [], history: [{ id: 'h1', field: 'title', value: 'Hello', text: 'Title set to Hello', sortKey: 1, actor: 'me', email: 'me@x', origin: 'authored' }] })]
   };
   const text = core.buildSourceText('full', doc);
   const parsed = core.parseJsonl(text, fieldDefs);
@@ -981,7 +994,7 @@ test('buildSourceText: dedupes a repeated signer pubKey into one keys registry e
     projectId: 'p1', projectName: 'P', fieldDefs, projectHistory: [
       { id: 'ph1', field: 'title', value: { label: 'Issue', type: 'issue' }, text: 'Issue', sortKey: 1, actor: 'me', email: 'me@x', origin: 'authored', sig: 's1', sigRedacted: 'sr1', pubKey }
     ],
-    issues: [{
+    issues: [v2({
       id: 'i1', num: 1, commentStreams: { comments: [
         { id: 'c1', author: 'me@x', email: 'me@x', time: 't', text: 'a comment', sortKey: 3, sig: 's3', sigRedacted: 'sr3', pubKey }
       ] },
@@ -990,7 +1003,7 @@ test('buildSourceText: dedupes a repeated signer pubKey into one keys registry e
         { id: 'h2', field: 'status', value: 'Done', text: 'Status set to Done', sortKey: 2, actor: 'other', email: 'other@x', origin: 'authored', sig: 's4', sigRedacted: 'sr4', pubKey: otherPubKey },
         { id: 'h3', field: 'status', value: 'unsigned edit', text: 'Status set', sortKey: 4, actor: 'nobody', email: '', origin: 'authored', sig: null, sigRedacted: null, pubKey: null }
       ]
-    }]
+    })]
   };
   const text = core.buildSourceText('full', doc);
   const fieldsLine = JSON.parse(text.split('\n')[0]);
@@ -1003,22 +1016,22 @@ test('buildSourceText: dedupes a repeated signer pubKey into one keys registry e
   assert.equal(fieldsLine.projectHistory[0].pubKey, undefined); // dropped from the wire, not just left null
   assert.deepEqual(fieldsLine.keys[sharedRef], pubKey);
   // Same underlying key, reused across project history, issue history, and a comment -- same ref every time.
-  assert.equal(issueLine.history[0].keyRef, sharedRef);
-  assert.equal(issueLine.commentStreams.comments[0].keyRef, sharedRef);
+  assert.equal(issueLine.fields.title.history[0].keyRef, sharedRef);
+  assert.equal(issueLine.fields.comments.history[0].keyRef, sharedRef);
   // A different key gets its own, different ref.
-  assert.notEqual(issueLine.history[1].keyRef, sharedRef);
-  assert.deepEqual(fieldsLine.keys[issueLine.history[1].keyRef], otherPubKey);
+  assert.notEqual(issueLine.fields.status.history[0].keyRef, sharedRef);
+  assert.deepEqual(fieldsLine.keys[issueLine.fields.status.history[0].keyRef], otherPubKey);
   // An unsigned entry is untouched -- no keyRef, pubKey stays null.
-  assert.equal(issueLine.history[2].keyRef, undefined);
-  assert.equal(issueLine.history[2].pubKey, null);
+  assert.equal(issueLine.fields.status.history[1].keyRef, undefined);
+  assert.equal(issueLine.fields.status.history[1].pubKey, null);
 
   // Round-trips back to the exact same full pubKey on every entry that had one.
   const parsed = core.parseJsonl(text, fieldDefs);
   assert.deepEqual(parsed.projectHistory[0].pubKey, pubKey);
-  assert.deepEqual(parsed.issues[0].history[0].pubKey, pubKey);
-  assert.deepEqual(parsed.issues[0].history[1].pubKey, otherPubKey);
-  assert.equal(parsed.issues[0].history[2].pubKey, null);
-  assert.deepEqual(parsed.issues[0].commentStreams.comments[0].pubKey, pubKey);
+  assert.deepEqual(parsed.issues[0].fields.title.history[0].pubKey, pubKey);
+  assert.deepEqual(parsed.issues[0].fields.status.history[0].pubKey, otherPubKey);
+  assert.equal(parsed.issues[0].fields.status.history[1].pubKey, null);
+  assert.deepEqual(parsed.issues[0].fields.comments.history[0].pubKey, pubKey);
 });
 
 test('parseJsonl: a file with no keys registry at all (an older export, still fully valid) parses unchanged -- backward compat', () => {
@@ -1043,10 +1056,10 @@ test('parseJsonl: tolerant of malformed lines, falls back to caller-supplied fie
   assert.equal(parsed.issues[0].values.title, ''); // hydrated against the fallback fieldDefs
 });
 
-test('entryKey / commentKey: real ids win, legacy entries fall back to a stable composite', () => {
+test('entryKey: real ids win, legacy entries fall back to a stable composite (comments are ordinary field entries in v2, same key)', () => {
   assert.equal(core.entryKey({ id: 'h1', sortKey: 1 }), 'h1');
-  assert.equal(core.entryKey({ sortKey: 2, actor: 'me', field: 'title', text: 'hi' }), 'legacy|2|me|title|hi');
-  assert.equal(core.commentKey({ id: 'c1' }), 'c1');
+  assert.equal(core.entryKey({ sortKey: 2, actor: 'me', text: 'hi' }), 'legacy|2|me|"hi"'); // v2: an entry carries no field of its own
+  assert.equal(core.entryKey({ id: 'c1', text: 'a comment' }), 'c1');
 });
 
 test('unionByKey: keeps local on collision, adds incoming-only, sorts by sortKey', () => {
@@ -1059,72 +1072,71 @@ test('unionByKey: keeps local on collision, adds incoming-only, sorts by sortKey
 
 test('mergeIssuePair: unions history/comments, re-derives values, flags overlapping authored fields', () => {
   const fieldDefs = { title: { type: 'issue' }, rag: { type: 'select', options: [{ id: 'g', label: 'Green' }, { id: 'r', label: 'Red' }] } };
-  const local = {
-    id: 'i1', comments: [],
+  const local = v2({
+    id: 'i1',
     history: [
       { id: 'h1', field: 'title', value: 'Local title', sortKey: 1, origin: 'authored' },
       { id: 'h2', field: 'rag', value: 'g', sortKey: 2, origin: 'authored' }
     ]
-  };
-  const incoming = {
-    id: 'i1', comments: [],
+  });
+  const incoming = v2({
+    id: 'i1',
     history: [
       { id: 'h1', field: 'title', value: 'Local title', sortKey: 1, origin: 'authored' }, // same entry, no overlap
       { id: 'h3', field: 'rag', value: 'r', sortKey: 3, origin: 'authored' } // both sides authored rag independently -> overlap
     ]
-  };
+  });
   const { mergedIssue, overlappingFields } = core.mergeIssuePair(local, incoming, fieldDefs);
   assert.deepEqual(overlappingFields, ['rag']);
-  assert.equal(mergedIssue.history.length, 3); // union: h1, h2, h3
+  assert.equal(mergedIssue.fields.title.history.length, 1); // h1, shared
+  assert.deepEqual(mergedIssue.fields.rag.history.map(h => h.id), ['h2', 'h3']); // union
   assert.equal(mergedIssue.values.rag, 'r'); // higher sortKey wins the derivation
 });
 
-test('computeIssueMerge: pairs existing issues, numbers new incoming ones from the max, carries their own history over with no synthetic note', () => {
+test('computeIssueMerge: pairs existing issues, appends new incoming ones, carries their own history over with no synthetic note (num is derived, not assigned here)', () => {
   const fieldDefs = { title: { type: 'issue' } };
-  const local = [{ id: 'i1', num: 1, comments: [], history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }];
+  const local = [{ id: 'i1', num: 1, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }].map(v2);
   const incoming = [
-    { id: 'i1', comments: [], history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] },
-    { id: 'i2', fieldRefs: {}, values: { title: 'New one' }, comments: [], history: [{ id: 'h2', field: 'title', value: 'New one', sortKey: 1, origin: 'authored' }] }
-  ];
+    { id: 'i1', history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] },
+    { id: 'i2', fieldRefs: {}, values: { title: 'New one' }, history: [{ id: 'h2', field: 'title', value: 'New one', sortKey: 1, origin: 'authored' }] }
+  ].map(v2);
   const result = core.computeIssueMerge(local, incoming, fieldDefs);
   assert.equal(result.mergedIssues.length, 2);
   assert.equal(result.mergedIssues[0].id, 'i1');
   const newIssue = result.mergedIssues[1];
   assert.equal(newIssue.id, 'i2');
-  assert.equal(newIssue.num, 2); // numbered from local's max (1) + 1
-  assert.deepEqual(newIssue.history, incoming[1].history); // carried over verbatim, no extra "merged in" entry appended
+  assert.deepEqual(newIssue.fields, incoming[1].fields); // carried over verbatim, no extra "merged in" entry appended
 });
 
 test('mergeHasRealChanges: true for a touched field, true for a comment-only union, true for a brand-new issue, false when nothing at all changed (tracker #124, 5c3051e9 gate fix)', () => {
   const fieldDefs = { title: { type: 'issue' } };
 
   // Genuinely identical content on both sides -- nothing to land.
-  const sameLocal = [{ id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }];
-  const sameIncoming = [{ id: 'i1', commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }];
+  const sameLocal = [{ id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }].map(v2);
+  const sameIncoming = [{ id: 'i1', commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }].map(v2);
   const sameComputed = core.computeIssueMerge(sameLocal, sameIncoming, fieldDefs);
   assert.equal(sameComputed.mergeIssueSummaries.length, 0);
   assert.equal(core.mergeHasRealChanges(sameLocal, sameComputed), false);
 
   // A touched field populates mergeIssueSummaries directly.
-  const fieldLocal = [{ id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }];
-  const fieldIncoming = [{ id: 'i1', commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }, { id: 'h2', field: 'title', value: 'B', sortKey: 2, origin: 'authored' }] }];
+  const fieldLocal = [{ id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }].map(v2);
+  const fieldIncoming = [{ id: 'i1', commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }, { id: 'h2', field: 'title', value: 'B', sortKey: 2, origin: 'authored' }] }].map(v2);
   const fieldComputed = core.computeIssueMerge(fieldLocal, fieldIncoming, fieldDefs);
   assert.ok(fieldComputed.mergeIssueSummaries.length > 0);
   assert.equal(core.mergeHasRealChanges(fieldLocal, fieldComputed), true);
 
-  // A comment-only change never populates mergeIssueSummaries (comments union separately) -- this is the gap the fix closes.
-  const commentLocal = [{ id: 'i1', num: 1, commentStreams: { comments: [{ id: 'c1', author: 'me', text: 'first', sortKey: 1 }] }, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }];
-  const commentIncoming = [{ id: 'i1', commentStreams: { comments: [{ id: 'c1', author: 'me', text: 'first', sortKey: 1 }, { id: 'c2', author: 'them', text: 'second', sortKey: 2 }] }, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }];
+  // A comment-only change (comments are ordinary fields in v2).
+  const commentLocal = [{ id: 'i1', num: 1, commentStreams: { comments: [{ id: 'c1', author: 'me', text: 'first', sortKey: 1 }] }, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }].map(v2);
+  const commentIncoming = [{ id: 'i1', commentStreams: { comments: [{ id: 'c1', author: 'me', text: 'first', sortKey: 1 }, { id: 'c2', author: 'them', text: 'second', sortKey: 2 }] }, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }].map(v2);
   const commentComputed = core.computeIssueMerge(commentLocal, commentIncoming, fieldDefs);
-  assert.equal(commentComputed.mergeIssueSummaries.length, 0);
   assert.equal(core.mergeHasRealChanges(commentLocal, commentComputed), true);
 
   // A brand-new issue never gets a summary either (it has no local counterpart to diff against).
-  const newLocal = [{ id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }];
+  const newLocal = [{ id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] }].map(v2);
   const newIncoming = [
     { id: 'i1', commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'A', sortKey: 1, origin: 'authored' }] },
     { id: 'i2', fieldRefs: {}, values: { title: 'New one' }, commentStreams: {}, history: [{ id: 'h2', field: 'title', value: 'New one', sortKey: 1, origin: 'authored' }] }
-  ];
+  ].map(v2);
   const newComputed = core.computeIssueMerge(newLocal, newIncoming, fieldDefs);
   assert.equal(newComputed.mergeIssueSummaries.length, 0);
   assert.equal(core.mergeHasRealChanges(newLocal, newComputed), true);
@@ -1834,18 +1846,18 @@ test('computeMergeProseEntries: non-overlapping prose edits on both sides merge 
   // conflict is the mathematically correct (not buggy) outcome for a
   // line-based diff3, same as real diff3/git-merge-file would produce.
   const fieldDefs = textFieldDefs();
-  const localIssue = {
+  const localIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Para one.\nPara two.\nPara three.', origin: 'authored', sortKey: 1 },
       { id: 'h2', field: 'description', value: 'Para ONE edited.\nPara two.\nPara three.', origin: 'authored', sortKey: 2, actor: 'tom', email: 'tom@x' }
     ]
-  };
-  const incomingIssue = {
+  });
+  const incomingIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Para one.\nPara two.\nPara three.', origin: 'authored', sortKey: 1 },
       { id: 'h3', field: 'description', value: 'Para one.\nPara two.\nPara THREE edited.', origin: 'authored', sortKey: 3, actor: 'dave', email: 'dave@x' }
     ]
-  };
+  });
   const entries = core.computeMergeProseEntries(localIssue, incomingIssue, fieldDefs, { exportedBy: 'dave@x', exportedAt: '2026-09-09T16:12:04Z', provenance: { sigState: 'signed', reason: 'known-key' } });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].colId, 'description');
@@ -1856,18 +1868,18 @@ test('computeMergeProseEntries: non-overlapping prose edits on both sides merge 
 
 test('computeMergeProseEntries: overlapping prose edits produce a conflict, with real marker text naming both identities', () => {
   const fieldDefs = textFieldDefs();
-  const localIssue = {
+  const localIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Original text.', origin: 'authored', sortKey: 1 },
-      { id: 'h2', field: 'description', value: 'Changed by tom.', origin: 'authored', sortKey: 2, actor: 'Tom', email: 'tom@wigwag.dev' }
+      { id: 'h2', field: 'description', value: 'Changed by tom.', origin: 'authored', sortKey: 2, actor: 'tom@wigwag.dev' } // v2: actor is the identity
     ]
-  };
-  const incomingIssue = {
+  });
+  const incomingIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Original text.', origin: 'authored', sortKey: 1 },
-      { id: 'h3', field: 'description', value: 'Changed by dave.', origin: 'authored', sortKey: 3, actor: 'Dave', email: 'dave@wigwag.dev' }
+      { id: 'h3', field: 'description', value: 'Changed by dave.', origin: 'authored', sortKey: 3, actor: 'dave@wigwag.dev' }
     ]
-  };
+  });
   const entries = core.computeMergeProseEntries(localIssue, incomingIssue, fieldDefs, { exportedBy: 'dave@wigwag.dev', exportedAt: '2026-09-09T16:12:04Z', provenance: { sigState: 'signed', reason: 'known-key' } });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].hasConflict, true);
@@ -1894,8 +1906,8 @@ test('computeMergeProseEntries: scalar (select) fields are never touched -- only
 
 test('computeMergeProseEntries: no shared ancestor entry at all (field created independently on both sides) still merges, base treated as empty', () => {
   const fieldDefs = textFieldDefs();
-  const localIssue = { history: [{ id: 'hL', field: 'description', value: 'Local-only content.', origin: 'authored', sortKey: 1, actor: 'tom', email: 'tom@x' }] };
-  const incomingIssue = { history: [{ id: 'hI', field: 'description', value: 'Incoming-only content.', origin: 'authored', sortKey: 2, actor: 'dave', email: 'dave@x' }] };
+  const localIssue = v2({ history: [{ id: 'hL', field: 'description', value: 'Local-only content.', origin: 'authored', sortKey: 1, actor: 'tom', email: 'tom@x' }] });
+  const incomingIssue = v2({ history: [{ id: 'hI', field: 'description', value: 'Incoming-only content.', origin: 'authored', sortKey: 2, actor: 'dave', email: 'dave@x' }] });
   const entries = core.computeMergeProseEntries(localIssue, incomingIssue, fieldDefs, { exportedBy: 'dave@x', exportedAt: 'now', provenance: null });
   assert.equal(entries.length, 1);
   assert.equal(entries[0].hasConflict, true); // both sides wrote genuinely different content with no shared base
@@ -1903,18 +1915,18 @@ test('computeMergeProseEntries: no shared ancestor entry at all (field created i
 
 test('computeMergeProseEntries: re-merging the exact same file twice is idempotent (a no-op the second time)', () => {
   const fieldDefs = textFieldDefs();
-  const localIssue = {
+  const localIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Base.', origin: 'authored', sortKey: 1 },
       { id: 'h2', field: 'description', value: 'Changed by tom.', origin: 'authored', sortKey: 2, actor: 'tom', email: 'tom@x' }
     ]
-  };
-  const incomingIssue = {
+  });
+  const incomingIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Base.', origin: 'authored', sortKey: 1 },
       { id: 'h3', field: 'description', value: 'Changed by dave.', origin: 'authored', sortKey: 3, actor: 'dave', email: 'dave@x' }
     ]
-  };
+  });
   const info = { exportedBy: 'dave@x', exportedAt: 'now', provenance: null };
   const firstMerge = core.computeMergeProseEntries(localIssue, incomingIssue, fieldDefs, info);
   assert.equal(firstMerge.length, 1);
@@ -1923,30 +1935,29 @@ test('computeMergeProseEntries: re-merging the exact same file twice is idempote
   // incoming side already has, since union-by-key would have folded h3
   // in too) -- re-running against the identical incoming file again
   // must produce nothing new.
-  const localAfterMerge = {
-    history: [
-      ...localIssue.history, ...incomingIssue.history,
-      { id: 'hMerge', field: 'description', value: firstMerge[0].value, origin: 'authored', sortKey: 4, actor: 'me', email: 'me@x' }
-    ]
-  };
+  const unionById = new Map([...localIssue.fields.description.history, ...incomingIssue.fields.description.history].map(h => [h.id, h]));
+  const localAfterMerge = { fields: { description: { history: [
+    ...unionById.values(),
+    { id: 'hMerge', value: firstMerge[0].value, origin: 'authored', sortKey: 4, actor: 'me@x' }
+  ] } } };
   const secondMerge = core.computeMergeProseEntries(localAfterMerge, incomingIssue, fieldDefs, info);
   assert.equal(secondMerge.length, 0);
 });
 
 test('computeMergeProseEntries: with no inboundInfo at all (e.g. a GitHub-sync-driven merge), falls back cleanly instead of throwing', () => {
   const fieldDefs = textFieldDefs();
-  const localIssue = {
+  const localIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Base.', origin: 'authored', sortKey: 1 },
       { id: 'h2', field: 'description', value: 'Changed by tom.', origin: 'authored', sortKey: 2, actor: 'tom', email: 'tom@x' }
     ]
-  };
-  const incomingIssue = {
+  });
+  const incomingIssue = v2({
     history: [
       { id: 'h1', field: 'description', value: 'Base.', origin: 'authored', sortKey: 1 },
       { id: 'h3', field: 'description', value: 'Changed by dave.', origin: 'authored', sortKey: 3, actor: 'dave', email: 'dave@x' }
     ]
-  };
+  });
   assert.doesNotThrow(() => core.computeMergeProseEntries(localIssue, incomingIssue, fieldDefs, undefined));
   const entries = core.computeMergeProseEntries(localIssue, incomingIssue, fieldDefs, undefined);
   assert.equal(entries.length, 1);
@@ -1955,14 +1966,14 @@ test('computeMergeProseEntries: with no inboundInfo at all (e.g. a GitHub-sync-d
 
 test('computeIssueMerge: threads inboundInfo through to prose entries, and existing 3-arg callers still work unchanged', () => {
   const fieldDefs = textFieldDefs();
-  const local = [{ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
+  const local = [v2({ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
     { id: 'h1', field: 'description', value: 'Base.', origin: 'authored', sortKey: 1 },
     { id: 'h2', field: 'description', value: 'By tom.', origin: 'authored', sortKey: 2, actor: 'tom', email: 'tom@x' }
-  ] }];
-  const incoming = [{ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
+  ] })];
+  const incoming = [v2({ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
     { id: 'h1', field: 'description', value: 'Base.', origin: 'authored', sortKey: 1 },
     { id: 'h3', field: 'description', value: 'By dave.', origin: 'authored', sortKey: 3, actor: 'dave', email: 'dave@x' }
-  ] }];
+  ] })];
 
   // Old-style 3-arg call (no inboundInfo) -- must not throw, backward compatible.
   const withoutInfo = core.computeIssueMerge(local, incoming, fieldDefs);
@@ -1990,14 +2001,14 @@ test('computeIssueMerge: threads inboundInfo through to prose entries, and exist
 
 test('buildMergeIssueSummary: scalar overlap reports newest-edit-wins + winner; prose overlap is excluded from the scalar loop', () => {
   const fieldDefs = textFieldDefs();
-  const localIssue = { history: [
+  const localIssue = v2({ history: [
     { id: 'h1', field: 'status', value: 'todo', sortKey: 1 },
     { id: 'h2', field: 'status', value: 'done', origin: 'authored', sortKey: 5 }
-  ] };
-  const incomingIssue = { history: [
+  ] });
+  const incomingIssue = v2({ history: [
     { id: 'h1', field: 'status', value: 'todo', sortKey: 1 },
     { id: 'h3', field: 'status', value: 'todo', origin: 'authored', sortKey: 3 }
-  ] };
+  ] });
   const summary = core.buildMergeIssueSummary('i1', localIssue, incomingIssue, ['status'], [], fieldDefs);
   assert.equal(summary.id, 'i1');
   assert.equal(summary.fields.length, 1);
@@ -2016,10 +2027,10 @@ test('buildMergeIssueSummary: scalar overlap reports newest-edit-wins + winner; 
 
 test('buildMergeIssueSummary: a field only the incoming side ever touched reports one-copy-only, incoming wins by default', () => {
   const fieldDefs = textFieldDefs();
-  const localIssue = { history: [] }; // local never touched this field at all
-  const incomingIssue = { history: [
+  const localIssue = v2({ history: [] }); // local never touched this field at all
+  const incomingIssue = v2({ history: [
     { id: 'h1', field: 'status', value: 'done', origin: 'authored', sortKey: 1 }
-  ] };
+  ] });
   const summary = core.buildMergeIssueSummary('i1', localIssue, incomingIssue, ['status'], [], fieldDefs);
   assert.equal(summary.fields.length, 1);
   assert.equal(summary.fields[0].outcome, 'one-copy-only');
@@ -2032,11 +2043,11 @@ test('buildMergeIssueSummary: local having SOME authored entry is not enough for
   // Incoming is exactly local's own history plus one new entry -- local's
   // "latest" entry (h1) is the SAME shared ancestor incoming also has, so
   // local never genuinely diverged, even though localLatest is truthy.
-  const localIssue = { history: [{ id: 'h1', field: 'status', value: 'todo', origin: 'authored', sortKey: 1 }] };
-  const incomingIssue = { history: [
+  const localIssue = v2({ history: [{ id: 'h1', field: 'status', value: 'todo', origin: 'authored', sortKey: 1 }] });
+  const incomingIssue = v2({ history: [
     { id: 'h1', field: 'status', value: 'todo', origin: 'authored', sortKey: 1 },
     { id: 'h2', field: 'status', value: 'done', origin: 'authored', sortKey: 2 }
-  ] };
+  ] });
   const summary = core.buildMergeIssueSummary('i1', localIssue, incomingIssue, ['status'], [], fieldDefs);
   assert.equal(summary.fields[0].outcome, 'one-copy-only'); // NOT newest-edit-wins
   assert.equal(summary.fields[0].winner, 'incoming');
@@ -2053,13 +2064,13 @@ test('buildMergeIssueSummary: local having SOME authored entry is not enough for
 
 test('mergeIssuePair: touchedFields includes a field only the incoming side touched, unlike overlappingFields which requires both sides to diverge', () => {
   const fieldDefs = textFieldDefs();
-  const localIssue = { id: 'i1', history: [
+  const localIssue = v2({ id: 'i1', history: [
     { id: 'h1', field: 'status', value: 'todo', origin: 'authored', sortKey: 1 }
-  ] };
-  const incomingIssue = { id: 'i1', history: [
+  ] });
+  const incomingIssue = v2({ id: 'i1', history: [
     { id: 'h1', field: 'status', value: 'todo', origin: 'authored', sortKey: 1 },
     { id: 'h2', field: 'priority', value: 'high', origin: 'authored', sortKey: 2 } // one-sided: only incoming ever touched priority
-  ] };
+  ] });
   const { overlappingFields, touchedFields } = core.mergeIssuePair(localIssue, incomingIssue, fieldDefs);
   assert.deepEqual(overlappingFields, []); // no field where BOTH sides independently diverged
   assert.deepEqual(touchedFields, ['priority']); // but the incoming file did bring something new
@@ -2067,22 +2078,22 @@ test('mergeIssuePair: touchedFields includes a field only the incoming side touc
 
 test('computeIssueMerge: a one-copy-only field now appears in mergeIssueSummaries (widened from overlappingFields-only, tracker #124)', () => {
   const fieldDefs = textFieldDefs();
-  const local = [{ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [] }];
-  const incoming = [{ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
+  const local = [v2({ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [] })];
+  const incoming = [v2({ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
     { id: 'h1', field: 'status', value: 'done', origin: 'authored', sortKey: 1 }
-  ] }];
+  ] })];
   const result = core.computeIssueMerge(local, incoming, fieldDefs);
   assert.equal(result.mergeIssueSummaries.length, 1);
   assert.equal(result.mergeIssueSummaries[0].fields[0].outcome, 'one-copy-only');
 });
 
 test('buildMergeFieldDiffLines: regenerates the real tinted diff fresh from entry ids, joined live against the issue\'s own current history', () => {
-  const issue = { history: [
+  const issue = v2({ history: [
     { id: 'base1', field: 'description', value: 'Line one.\nLine two.\nLine three.' },
     { id: 'local1', field: 'description', value: 'Line ONE edited.\nLine two.\nLine three.' },
     { id: 'inbound1', field: 'description', value: 'Line one.\nLine two.\nLine THREE edited.' }
-  ] };
-  const fieldRow = { baseEntryId: 'base1', preMergeLocalEntryId: 'local1', theirsEntryId: 'inbound1' };
+  ] });
+  const fieldRow = { field: 'description', baseEntryId: 'base1', preMergeLocalEntryId: 'local1', theirsEntryId: 'inbound1' }; // v2: history is looked up per field
   const diff = core.buildMergeFieldDiffLines(issue, fieldRow, { exportedBy: 'dave@x', exportedAt: '2026-01-01T00:00:00Z', sigState: 'signed' });
   assert.equal(diff.hasConflict, false); // non-overlapping edits
   const kinds = diff.lines.map(l => l.kind);
@@ -2140,16 +2151,16 @@ test('patchMergeSummaryResultEntryId: fills in a prose field\'s resultEntryId on
 
 test('fieldStillSafeToRevert: true only when the field\'s current latest entry is still exactly the one this merge produced', () => {
   const fieldRow = { field: 'description', resultEntryId: 'h9', preMergeLocalEntryId: 'h2' };
-  const freshIssue = { history: [
+  const freshIssue = v2({ history: [
     { id: 'h1', field: 'description', origin: 'authored', sortKey: 1, value: 'a' },
     { id: 'h9', field: 'description', origin: 'authored', sortKey: 9, value: 'merged' }
-  ] };
+  ] });
   assert.equal(core.fieldStillSafeToRevert(freshIssue, fieldRow), true);
 
-  const editedSince = { history: [
+  const editedSince = v2({ history: [
     { id: 'h9', field: 'description', origin: 'authored', sortKey: 9, value: 'merged' },
     { id: 'h10', field: 'description', origin: 'authored', sortKey: 10, value: 'edited again' }
-  ] };
+  ] });
   assert.equal(core.fieldStillSafeToRevert(editedSince, fieldRow), false);
 
   assert.equal(core.fieldStillSafeToRevert(freshIssue, { field: 'description', resultEntryId: null, preMergeLocalEntryId: 'h2' }), false);
@@ -2167,13 +2178,13 @@ test('computeMergeRollbackEntries: reverts fields untouched since the merge, and
     }, { id: 'i-missing', fields: [{ field: 'description', outcome: 'merged', resultEntryId: 'hX', preMergeLocalEntryId: 'hY' }] }]
   });
   const issuesById = {
-    i1: { history: [
+    i1: v2({ history: [
       { id: 'h2', field: 'description', origin: 'authored', sortKey: 2, value: 'By tom.' },
       { id: 'h9', field: 'description', origin: 'authored', sortKey: 9, value: 'merged text' },
       { id: 'h2s', field: 'status', origin: 'authored', sortKey: 2, value: 'todo' },
       { id: 'h3', field: 'status', origin: 'authored', sortKey: 3, value: 'done' },
       { id: 'h4', field: 'status', origin: 'authored', sortKey: 4, value: 'edited again after merge' }
-    ] }
+    ] })
   };
   const results = core.computeMergeRollbackEntries(record, issuesById, fieldDefs);
   const byField = id => results.find(r => r.issueId === 'i1' && r.field === id);
@@ -2186,16 +2197,16 @@ test('computeMergeRollbackEntries: reverts fields untouched since the merge, and
 test('buildMergePreviewViewModel: flattens computeIssueMerge\'s result plus ingest provenance into a render-ready shape', () => {
   const fieldDefs = textFieldDefs();
   fieldDefs.title = { label: 'Title', type: 'issue' };
-  const local = [{ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
+  const local = [v2({ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
     { id: 'ht', field: 'title', value: 'My issue', origin: 'authored', sortKey: 0 },
     { id: 'h1', field: 'status', value: 'todo', sortKey: 1 },
     { id: 'h2', field: 'status', value: 'done', origin: 'authored', sortKey: 5 }
-  ] }];
-  const incoming = [{ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
+  ] })];
+  const incoming = [v2({ id: 'i1', num: 1, values: {}, fieldRefs: {}, commentStreams: {}, history: [
     { id: 'ht', field: 'title', value: 'My issue', origin: 'authored', sortKey: 0 },
     { id: 'h1', field: 'status', value: 'todo', sortKey: 1 },
     { id: 'h3', field: 'status', value: 'todo', origin: 'authored', sortKey: 3 }
-  ] }];
+  ] })];
   const computed = core.computeIssueMerge(local, incoming, fieldDefs);
   const vm = core.buildMergePreviewViewModel(computed, { envelope: { exported_by: 'dave@x', exported_at: 't', records: 3, content_sha256: '1f4cabc' }, provenance: { sigState: 'signed', reason: null }, fingerprint: 'SHA256:x' }, fieldDefs);
   assert.equal(vm.sigState, 'signed');
@@ -2219,12 +2230,12 @@ test('buildMergePreviewViewModel: with no envelope (e.g. GitHub sync), falls bac
 });
 
 test('buildMergeFieldTimeline: joins entry ids live against the issue\'s own current history, in two sides, sorted by sortKey', () => {
-  const issue = { history: [
+  const issue = v2({ history: [
     { id: 'h1', field: 'status', value: 'todo', sortKey: 1, actor: 'tom', time: 't1' },
     { id: 'h2', field: 'status', value: 'done', sortKey: 5, actor: 'tom', time: 't2' },
     { id: 'h3', field: 'status', value: 'blocked', sortKey: 3, actor: 'dave', time: 't3' }
-  ] };
-  const fieldRow = { localEntryIds: ['h1', 'h2'], incomingEntryIds: ['h3'] };
+  ] });
+  const fieldRow = { field: 'status', localEntryIds: ['h1', 'h2'], incomingEntryIds: ['h3'] }; // v2: history is looked up per field
   const events = core.buildMergeFieldTimeline(issue, fieldRow);
   assert.deepEqual(events.map(e => e.id), ['h1', 'h3', 'h2']); // sortKey order: 1, 3, 5
   assert.equal(events[0].side, 'local');
@@ -2233,20 +2244,20 @@ test('buildMergeFieldTimeline: joins entry ids live against the issue\'s own cur
 });
 
 test('buildMergeFieldTimeline: an entry id no longer in history (redacted since) is omitted, not synthesized', () => {
-  const issue = { history: [{ id: 'h1', field: 'status', value: 'todo', sortKey: 1 }] };
-  const fieldRow = { localEntryIds: ['h1', 'h-gone'], incomingEntryIds: [] };
+  const issue = v2({ history: [{ id: 'h1', field: 'status', value: 'todo', sortKey: 1 }] });
+  const fieldRow = { field: 'status', localEntryIds: ['h1', 'h-gone'], incomingEntryIds: [] };
   const events = core.buildMergeFieldTimeline(issue, fieldRow);
   assert.equal(events.length, 1);
   assert.equal(events[0].id, 'h1');
 });
 
 test('buildMergeIssueTimeline: combines multiple fields into one time-ordered timeline, tagging each event with its field', () => {
-  const issue = { history: [
+  const issue = v2({ history: [
     { id: 'h1', field: 'status', value: 'todo', sortKey: 1 },
     { id: 'h2', field: 'priority', value: 'medium', sortKey: 2 },
     { id: 'h3', field: 'status', value: 'done', sortKey: 3 },
     { id: 'h4', field: 'priority', value: 'urgent', sortKey: 4 }
-  ] };
+  ] });
   const fields = [
     { field: 'status', localEntryIds: ['h1', 'h3'], incomingEntryIds: [] },
     { field: 'priority', localEntryIds: ['h2', 'h4'], incomingEntryIds: [] }
@@ -2257,11 +2268,11 @@ test('buildMergeIssueTimeline: combines multiple fields into one time-ordered ti
 });
 
 test('buildMergeIssueTimeline: prevValue is tracked per (lane, field) -- what THAT lane\'s own author was looking at, never the other side\'s value', () => {
-  const issue = { history: [
+  const issue = v2({ history: [
     { id: 'h1', field: 'priority', value: 'medium', sortKey: 1, side: undefined },
     { id: 'h2', field: 'priority', value: 'high', sortKey: 2 }, // incoming's own move
     { id: 'h3', field: 'priority', value: 'urgent', sortKey: 3 } // local's own move -- never saw h2
-  ] };
+  ] });
   const fields = [{ field: 'priority', localEntryIds: ['h1', 'h3'], incomingEntryIds: ['h2'] }];
   const events = core.buildMergeIssueTimeline(issue, fields);
   const h3Event = events.find(e => e.id === 'h3');
@@ -2331,20 +2342,22 @@ test('locality invariant: buildSourceText never emits a wigwag.merge record, eve
 // --- Matrix backend adapter (consumed by wigwag-matrix-host.html, never
 // by wigwag.html itself -- see the "wigwag as a Matrix widget" plan) ---
 
-test('matrixEventContentFromEntry / entryFromMatrixEvent: round-trips an issue-scope, a project-scope, and a comment-stream entry', () => {
-  const issueEntry = { id: 'h1', field: 'status', value: 'todo', sortKey: 1, origin: 'authored', sig: 'sig', pubKey: { kty: 'EC' } };
-  const issueContent = core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', stream: null, entry: issueEntry });
-  assert.deepEqual(issueContent, { v: 1, scope: 'issue', stream: null, issueId: 'i1', entry: issueEntry }); // no projectId when omitted -- the legacy shape
-  assert.deepEqual(core.entryFromMatrixEvent({ content: issueContent }), { scope: 'issue', issueId: 'i1', stream: null, entry: issueEntry, projectId: null });
+test('matrixEventContentFromEntry / entryFromMatrixEvent: round-trips an issue-scope, a project-scope, and a comment entry', () => {
+  // Format v2: an issue entry's field rides on the envelope, not the entry
+  // (comments are just another field); a project entry keeps its own field.
+  const issueEntry = { id: 'h1', value: 'todo', sortKey: 1, origin: 'authored', sig: 'sig', pubKey: { kty: 'EC' } };
+  const issueContent = core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'status', entry: issueEntry });
+  assert.deepEqual(issueContent, { v: 1, scope: 'issue', entry: issueEntry, issueId: 'i1', field: 'status' }); // no projectId when omitted -- the legacy shape
+  assert.deepEqual(core.entryFromMatrixEvent({ content: issueContent }), { scope: 'issue', issueId: 'i1', field: 'status', entry: issueEntry, projectId: null });
 
   const projectEntry = { id: 'ph1', field: 'status', value: { label: 'Status', type: 'select', options: [] }, sortKey: 1 };
   const projectContent = core.matrixEventContentFromEntry({ scope: 'project', entry: projectEntry });
   assert.equal(projectContent.issueId, undefined); // never carried for a project-scope entry
-  assert.deepEqual(core.entryFromMatrixEvent({ content: projectContent }), { scope: 'project', issueId: null, stream: null, entry: projectEntry, projectId: null });
+  assert.deepEqual(core.entryFromMatrixEvent({ content: projectContent }), { scope: 'project', issueId: null, field: null, entry: projectEntry, projectId: null });
 
   const commentEntry = { id: 'c1', author: 'me', text: 'hi', sortKey: 1 };
-  const commentContent = core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', stream: 'comments', entry: commentEntry });
-  assert.deepEqual(core.entryFromMatrixEvent({ content: commentContent }), { scope: 'issue', issueId: 'i1', stream: 'comments', entry: commentEntry, projectId: null });
+  const commentContent = core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'comments', entry: commentEntry });
+  assert.deepEqual(core.entryFromMatrixEvent({ content: commentContent }), { scope: 'issue', issueId: 'i1', field: 'comments', entry: commentEntry, projectId: null });
 
   // Never carries keyRef -- deliberate simplification (tracker #132's
   // dedup is a JSONL-file-size optimization, moot once every entry is
@@ -2353,10 +2366,10 @@ test('matrixEventContentFromEntry / entryFromMatrixEvent: round-trips an issue-s
 });
 
 test('matrixEventContentFromEntry / entryFromMatrixEvent: projectId round-trips when supplied, distinguishing which project an entry belongs to', () => {
-  const entry = { id: 'h1', field: 'status', value: 'todo', sortKey: 1, origin: 'authored' };
-  const content = core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry, projectId: 'proj-a' });
+  const entry = { id: 'h1', value: 'todo', sortKey: 1, origin: 'authored' };
+  const content = core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'status', entry, projectId: 'proj-a' });
   assert.equal(content.projectId, 'proj-a');
-  assert.deepEqual(core.entryFromMatrixEvent({ content }), { scope: 'issue', issueId: 'i1', stream: null, entry, projectId: 'proj-a' });
+  assert.deepEqual(core.entryFromMatrixEvent({ content }), { scope: 'issue', issueId: 'i1', field: 'status', entry, projectId: 'proj-a' });
 });
 
 test('entryFromMatrixEvent: tolerant of malformed or foreign event content -- returns null, never throws', () => {
@@ -2374,38 +2387,36 @@ test('hydrateProjectFromMatrixTimeline: reconstructs the same shape parseJsonl w
   const fieldDefs = { title: { label: 'Title', type: 'issue' }, status: { label: 'Status', type: 'select', options: [{ id: 'todo', label: 'Todo', color: 'gray' }, { id: 'done', label: 'Done', color: 'green' }] } };
   const rawEvents = [
     { type: 'm.room.message', content: { body: 'unrelated chat' } }, // foreign, must be skipped
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry: { id: 'h2', field: 'status', value: 'done', sortKey: 3, origin: 'authored' } }) },
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry: { id: 'h1', field: 'title', value: 'Fix the bug', sortKey: 1, origin: 'authored' } }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'status', entry: { id: 'h2', value: 'done', sortKey: 3, origin: 'authored' } }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Fix the bug', sortKey: 1, origin: 'authored' } }) },
     { content: { v: 1, scope: 'issue', issueId: 'i1' } }, // malformed (no entry), must be skipped
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', stream: 'comments', entry: { id: 'c1', author: 'tom', text: 'looks good', sortKey: 2 } }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'comments', entry: { id: 'c1', author: 'tom', text: 'looks good', sortKey: 2 } }) },
   ];
   const result = core.hydrateProjectFromMatrixTimeline(rawEvents, { fieldDefs, projectId: 'p1', projectName: 'P' });
 
   assert.equal(result.issues.length, 1);
   const i1 = result.issues[0];
   assert.equal(i1.id, 'i1');
-  assert.equal(i1.num, 1);
   assert.equal(i1.values.title, 'Fix the bug');
   assert.equal(i1.values.status, 'done'); // higher sortKey (3) wins over the out-of-order-arriving entry
-  assert.equal(i1.commentStreams.comments.length, 1);
-  assert.equal(i1.commentStreams.comments[0].text, 'looks good');
+  assert.equal(i1.fields.comments.history.length, 1);
+  assert.equal(i1.fields.comments.history[0].text, 'looks good');
   assert.equal(result.projectId, 'p1');
   assert.equal(result.projectName, 'P');
   assert.equal(result.projectNotes, null); // v1 gap, not represented in the Matrix event shape yet
 });
 
-test('hydrateProjectFromMatrixTimeline: derives num from earliest-entry sortKey, not arrival order, so two clients creating issues concurrently self-correct', () => {
+test('hydrateProjectFromMatrixTimeline: creation order comes from earliest-entry sortKey, not arrival order, so two clients creating issues concurrently self-correct (num is derived from it, not stored)', () => {
   const fieldDefs = { title: { label: 'Title', type: 'issue' } };
   const rawEvents = [
     // i2's own creation entry has an EARLIER sortKey than i1's, even
     // though i1's event is listed (i.e. "arrived") first here.
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry: { id: 'h1', field: 'title', value: 'Second issue created', sortKey: 200, origin: 'authored' } }) },
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i2', entry: { id: 'h2', field: 'title', value: 'First issue created', sortKey: 100, origin: 'authored' } }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Second issue created', sortKey: 200, origin: 'authored' } }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i2', field: 'title', entry: { id: 'h2', value: 'First issue created', sortKey: 100, origin: 'authored' } }) },
   ];
   const result = core.hydrateProjectFromMatrixTimeline(rawEvents, { fieldDefs });
   const byId = Object.fromEntries(result.issues.map(i => [i.id, i]));
-  assert.equal(byId.i2.num, 1); // earlier sortKey -> lower num, regardless of event arrival order
-  assert.equal(byId.i1.num, 2);
+  assert.ok(core.issueCreatedAt(byId.i2) < core.issueCreatedAt(byId.i1)); // earlier sortKey -> earlier, regardless of event arrival order
 });
 
 test('hydrateProjectFromMatrixTimeline: field definitions derive from project-scope entries the same way deriveFieldDefs already works', () => {
@@ -2423,7 +2434,7 @@ test('hydrateProjectFromMatrixTimeline: field definitions derive from project-sc
 // derive created/updated on its own. That guarantee lives here.
 test('hydrateProjectFromMatrixTimeline: created/updated are backfilled even from a minimal fallback fieldDefs that never mentions them, and even with zero raw events for them', () => {
   const rawEvents = [
-    core.matrixEventContentFromEntry ? { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry: { id: 'h1', field: 'title', value: 'An issue', sortKey: 1, origin: 'authored' } }) } : null
+    core.matrixEventContentFromEntry ? { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'An issue', sortKey: 1, origin: 'authored' } }) } : null
   ].filter(Boolean);
   const result = core.hydrateProjectFromMatrixTimeline(rawEvents, { fieldDefs: { title: { label: 'Title', type: 'issue' } }, projectId: 'p1' });
   assert.equal(result.fields.created.type, 'timestamp');
@@ -2442,7 +2453,7 @@ test('hydrateProjectFromMatrixTimeline: created/updated are backfilled even from
 
 test('hydrateProjectFromMatrixTimeline: by default (includeUntaggedEntries omitted), untagged legacy entries belong to whichever project is being hydrated', () => {
   const rawEvents = [
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry: { id: 'h1', field: 'title', value: 'Legacy issue', sortKey: 1, origin: 'authored' } }) } // no projectId at all
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Legacy issue', sortKey: 1, origin: 'authored' } }) } // no projectId at all
   ];
   const result = core.hydrateProjectFromMatrixTimeline(rawEvents, { fieldDefs: { title: { label: 'Title', type: 'issue' } }, projectId: 'the-legacy-default' });
   assert.equal(result.issues.length, 1);
@@ -2451,7 +2462,7 @@ test('hydrateProjectFromMatrixTimeline: by default (includeUntaggedEntries omitt
 
 test('hydrateProjectFromMatrixTimeline: with includeUntaggedEntries:false, untagged legacy entries are excluded -- a second project never absorbs the first project\'s history', () => {
   const rawEvents = [
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry: { id: 'h1', field: 'title', value: 'Legacy issue', sortKey: 1, origin: 'authored' } }) } // no projectId
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Legacy issue', sortKey: 1, origin: 'authored' } }) } // no projectId
   ];
   const result = core.hydrateProjectFromMatrixTimeline(rawEvents, { fieldDefs: { title: { label: 'Title', type: 'issue' } }, projectId: 'a-brand-new-project', includeUntaggedEntries: false });
   assert.equal(result.issues.length, 0);
@@ -2459,8 +2470,8 @@ test('hydrateProjectFromMatrixTimeline: with includeUntaggedEntries:false, untag
 
 test('hydrateProjectFromMatrixTimeline: explicitly-tagged entries only match hydration for their own projectId, regardless of includeUntaggedEntries', () => {
   const rawEvents = [
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', entry: { id: 'h1', field: 'title', value: 'In project A', sortKey: 1, origin: 'authored' }, projectId: 'proj-a' }) },
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i2', entry: { id: 'h2', field: 'title', value: 'In project B', sortKey: 2, origin: 'authored' }, projectId: 'proj-b' }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'In project A', sortKey: 1, origin: 'authored' }, projectId: 'proj-a' }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i2', field: 'title', entry: { id: 'h2', value: 'In project B', sortKey: 2, origin: 'authored' }, projectId: 'proj-b' }) },
   ];
   const resultA = core.hydrateProjectFromMatrixTimeline(rawEvents, { fieldDefs: { title: { label: 'Title', type: 'issue' } }, projectId: 'proj-a' });
   assert.equal(resultA.issues.length, 1);
@@ -2496,11 +2507,11 @@ test('hydrateProjectFromMatrixTimeline: a genuine edit/redaction -- same id, but
     // Same comment id, two real revisions: the original (now-redacted
     // tombstone, keeping its OWN original sortKey per commitEditComment's
     // own convention) and the edited live text (a fresh, later sortKey).
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', stream: 'comments', entry: { id: 'c1', author: 'tom', time: 't1', sortKey: 5, redacted: true, sigRedacted: 'abc' } }) },
-    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', stream: 'comments', entry: { id: 'c1', author: 'tom', time: 't2', text: 'edited text', sortKey: 9 } }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'comments', entry: { id: 'c1', author: 'tom', time: 't1', sortKey: 5, redacted: true, sigRedacted: 'abc' } }) },
+    { content: core.matrixEventContentFromEntry({ scope: 'issue', issueId: 'i1', field: 'comments', entry: { id: 'c1', author: 'tom', time: 't2', text: 'edited text', sortKey: 9 } }) },
   ];
   const result = core.hydrateProjectFromMatrixTimeline(rawEvents, { fieldDefs: { title: { label: 'Title', type: 'issue' } }, projectId: 'p1' });
-  const comments = result.issues[0].commentStreams.comments;
+  const comments = result.issues[0].fields.comments.history;
   assert.equal(comments.length, 2);
   assert.equal(comments.filter(c => c.id === 'c1').length, 2);
 });
@@ -2643,6 +2654,7 @@ test('matrixStateEventContentFromLayoutProposal / layoutProposalFromMatrixStateE
     hiddenFieldIds: ['f3'],
     freezeColId: 'f1',
     kanbanColId: null,
+    forced: false,
     proposedBy: '@mod:example.org',
     proposedByMatrixUserId: null,
     proposedByDeviceId: null,
@@ -2963,13 +2975,13 @@ test('ensureTimestampFieldDefs: adds both reserved fields if missing, leaves an 
 });
 
 test('issueTimestampValue: created is the earliest history sortKey, updated is the latest across history AND comment streams', () => {
-  const issue = {
+  const issue = v2({
     history: [
       { field: 'title', value: 'Hello', sortKey: 100 },
       { field: 'priority', value: 'p1', sortKey: 300 }
     ],
     commentStreams: { comments: [{ text: 'a comment', sortKey: 500 }] }
-  };
+  });
   assert.equal(core.issueTimestampValue(issue, 'created'), 100);
   assert.equal(core.issueTimestampValue(issue, 'updated'), 500); // the comment, not the last history entry
 });
@@ -2981,12 +2993,12 @@ test('issueTimestampValue: an issue with no history or comments at all returns n
 
 test('deriveIssueValues: timestamp fields are always computed, ignoring any stray history entry for that field id', () => {
   const fieldDefs = { created: { type: 'timestamp' }, updated: { type: 'timestamp' } };
-  const issue = {
+  const issue = v2({
     history: [
       { field: 'created', value: 'BOGUS', sortKey: 1 }, // should never happen, but must never win if it does
       { field: 'title', value: 'Hello', sortKey: 2 }
     ]
-  };
+  });
   const values = core.deriveIssueValues(issue, fieldDefs);
   assert.equal(values.created, 1); // the real earliest sortKey, not the bogus stored value
   assert.equal(values.updated, 2);
@@ -3090,43 +3102,43 @@ test('hydrateProjectFromMatrixTimeline: a derived project name from a real histo
 });
 
 test('issueIsDeleted: latest field:__deleted__ entry wins, same pattern as deriveProjectName', () => {
-  assert.equal(core.issueIsDeleted([]), false);
-  assert.equal(core.issueIsDeleted(null), false);
+  assert.equal(core.issueIsDeleted(v2({ history: [] })), false);
+  assert.equal(core.issueIsDeleted({}), false);
   const history = [
     { field: core.ISSUE_DELETED_FIELD_ID, value: true, sortKey: 1 },
     { field: 'title', value: 'Hello', sortKey: 2 }, // unrelated field, ignored
     { field: core.ISSUE_DELETED_FIELD_ID, value: false, sortKey: 3 } // "undeleted" -- a later entry can reverse it
   ];
-  assert.equal(core.issueIsDeleted(history), false);
+  assert.equal(core.issueIsDeleted(v2({ history })), false);
   const historyStillDeleted = history.concat([{ field: core.ISSUE_DELETED_FIELD_ID, value: true, sortKey: 4 }]);
-  assert.equal(core.issueIsDeleted(historyStillDeleted), true);
+  assert.equal(core.issueIsDeleted(v2({ history: historyStillDeleted })), true);
 });
 
 test('hydrateIssue: exposes deleted, false for an ordinary issue, true once a tombstone entry exists', () => {
   const fieldDefs = { title: { label: 'Issue', type: 'text' } };
-  const ordinary = core.hydrateIssue({ id: 'i1', history: [{ field: 'title', value: 'Hi', sortKey: 1 }] }, fieldDefs);
+  const ordinary = core.hydrateIssue(v2({ id: 'i1', history: [{ field: 'title', value: 'Hi', sortKey: 1 }] }), fieldDefs);
   assert.equal(ordinary.deleted, false);
-  const tombstoned = core.hydrateIssue({
+  const tombstoned = core.hydrateIssue(v2({
     id: 'i1',
     history: [{ field: 'title', value: 'Hi', sortKey: 1 }, { field: core.ISSUE_DELETED_FIELD_ID, value: true, sortKey: 2 }]
-  }, fieldDefs);
+  }), fieldDefs);
   assert.equal(tombstoned.deleted, true);
   assert.equal(tombstoned.values.title, 'Hi'); // deletion doesn't erase the issue's own field values
 });
 
 test('mergeIssuePair: a tombstone from one side merges in via the generic history union, no special-case needed', () => {
   const fieldDefs = { title: { label: 'Issue', type: 'text' }, status: { label: 'Status', type: 'text' } };
-  const localIssue = core.hydrateIssue({
+  const localIssue = core.hydrateIssue(v2({
     id: 'i1', history: [{ id: 'h1', field: 'title', value: 'Hi', sortKey: 1 }]
-  }, fieldDefs);
-  const incomingIssue = core.hydrateIssue({
+  }), fieldDefs);
+  const incomingIssue = core.hydrateIssue(v2({
     id: 'i1',
     history: [
       { id: 'h1', field: 'title', value: 'Hi', sortKey: 1 },
       { id: 'h2', field: core.ISSUE_DELETED_FIELD_ID, value: true, sortKey: 2 },
       { id: 'h3', field: 'status', value: 'done', sortKey: 3 }
     ]
-  }, fieldDefs);
+  }), fieldDefs);
   const { mergedIssue } = core.mergeIssuePair(localIssue, incomingIssue, fieldDefs);
   assert.equal(mergedIssue.deleted, true);
   assert.equal(mergedIssue.values.status, 'done'); // the incoming side's other real edit isn't lost
@@ -3134,8 +3146,8 @@ test('mergeIssuePair: a tombstone from one side merges in via the generic histor
 
 test('buildSourceText: squashed mode drops a tombstoned issue entirely; full mode keeps it (tombstone included)', () => {
   const fieldDefs = { title: { label: 'Issue', type: 'text' } };
-  const liveIssue = { id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'Alive', sortKey: 1 }] };
-  const deletedIssue = { id: 'i2', num: 2, commentStreams: {}, history: [{ id: 'h2', field: 'title', value: 'Dead', sortKey: 1 }, { id: 'h3', field: core.ISSUE_DELETED_FIELD_ID, value: true, sortKey: 2 }] };
+  const liveIssue = v2({ id: 'i1', num: 1, commentStreams: {}, history: [{ id: 'h1', field: 'title', value: 'Alive', sortKey: 1 }] });
+  const deletedIssue = v2({ id: 'i2', num: 2, commentStreams: {}, history: [{ id: 'h2', field: 'title', value: 'Dead', sortKey: 1 }, { id: 'h3', field: core.ISSUE_DELETED_FIELD_ID, value: true, sortKey: 2 }] });
   const doc = { projectId: 'p1', projectName: 'Test', fieldDefs, projectHistory: [], projectNotes: '', projectComments: [], issues: [liveIssue, deletedIssue] };
 
   const fullText = core.buildSourceText('full', doc);
@@ -3347,19 +3359,17 @@ test('pickConnectorFields: defaults every field, never throws on a sparse object
 });
 
 test('connectorLinkText: a blank template defaults to {{title}} -- today\'s unchanged default behavior', () => {
-  const ref = { matchedId: 'SUP-123', title: 'Printer on fire', state: 'open' };
-  assert.equal(core.connectorLinkText('', ref), 'Printer on fire');
-  assert.equal(core.connectorLinkText(null, ref), 'Printer on fire');
-  assert.equal(core.connectorLinkText('   ', ref), 'Printer on fire');
+  // Signature is (template, currentText, matchedId) in v2.
+  assert.equal(core.connectorLinkText('', 'Printer on fire', 'SUP-123'), 'Printer on fire');
+  assert.equal(core.connectorLinkText(null, 'Printer on fire', 'SUP-123'), 'Printer on fire');
+  assert.equal(core.connectorLinkText('   ', 'Printer on fire', 'SUP-123'), 'Printer on fire');
 });
 
-test('connectorLinkText: interpolates {{id}}/{{title}}/{{state}}, any combination, any order', () => {
-  const ref = { matchedId: 'SUP-123', title: 'Printer on fire', state: 'open' };
-  assert.equal(core.connectorLinkText('{{id}}', ref), 'SUP-123');
-  assert.equal(core.connectorLinkText('{{title}}', ref), 'Printer on fire');
-  assert.equal(core.connectorLinkText('{{state}}', ref), 'open');
-  assert.equal(core.connectorLinkText('{{id}}: {{title}}', ref), 'SUP-123: Printer on fire');
-  assert.equal(core.connectorLinkText('[{{state}}] {{id}}', ref), '[open] SUP-123');
+test('connectorLinkText: interpolates {{id}}/{{title}}, any combination, any order; {{state}} resolves empty (no longer stored on a ref)', () => {
+  assert.equal(core.connectorLinkText('{{id}}', 'Printer on fire', 'SUP-123'), 'SUP-123');
+  assert.equal(core.connectorLinkText('{{title}}', 'Printer on fire', 'SUP-123'), 'Printer on fire');
+  assert.equal(core.connectorLinkText('{{id}}: {{title}}', 'Printer on fire', 'SUP-123'), 'SUP-123: Printer on fire');
+  assert.equal(core.connectorLinkText('{{title}} ({{id}})', 'Printer on fire', 'SUP-123'), 'Printer on fire (SUP-123)');
 });
 
 test('connectorLinkText: an unrecognized {{placeholder}} is left completely alone, not silently dropped', () => {
@@ -3367,13 +3377,15 @@ test('connectorLinkText: an unrecognized {{placeholder}} is left completely alon
 });
 
 test('connectorLinkText: falls back to title then matchedId if the resolved template is still blank', () => {
-  assert.equal(core.connectorLinkText('{{state}}', { matchedId: 'SUP-123', title: 'Printer on fire', state: '' }), 'Printer on fire');
-  assert.equal(core.connectorLinkText('{{state}}', { matchedId: 'SUP-123', title: '', state: '' }), 'SUP-123');
+  assert.equal(core.connectorLinkText('{{state}}', 'Printer on fire', 'SUP-123'), 'Printer on fire');
+  assert.equal(core.connectorLinkText('{{state}}', '', 'SUP-123'), 'SUP-123');
 });
 
-test('sourceRefHasFullData: a trimmed connector ref (no labels key) is NOT full data; an enriched one (has labels) is', () => {
-  assert.equal(core.sourceRefHasFullData({ system: 'connector', connectorId: 'c1', title: 'x' }), false);
-  assert.equal(core.sourceRefHasFullData({ system: 'connector', connectorId: 'c1', title: 'x', labels: [] }), true);
+test('sourceRefHasFullData: a persisted ref is always trimmed in v2 (never full data); only no ref or a wigwag ref counts as full', () => {
+  assert.equal(core.sourceRefHasFullData({ title: 'x', href: 'https://linear.app/x/ABC-1' }), false);
+  assert.equal(core.sourceRefHasFullData({ title: 'x', href: 'https://linear.app/x/ABC-1', labels: [] }), false);
+  assert.equal(core.sourceRefHasFullData({ system: 'wigwag' }), true);
+  assert.equal(core.sourceRefHasFullData(null), true);
 });
 
 test('pickJiraFields: passes through an extra bag, same shape pickConnectorFields already has', () => {
@@ -3402,12 +3414,14 @@ test('buildSource: a Jira ref\'s own extra (custom field) keys are flattened dir
   assert.equal(core.buildSource(collidingIssue, 'related').jira.status, 'Open');
 });
 
-test('buildSource: a connector-system ref populates source.<connectorKey> dynamically, reads undefined for any other key', () => {
+test('buildSource: a custom connector ref populates source.<connectorKey> dynamically, reads undefined for any other key', () => {
+  // v2: the connector is identified from the ref's href against this
+  // device's connector list, not a stored connectorKey.
   const issue = {
     values: { linear: 'Fix the thing' },
-    fieldRefs: { linear: { system: 'connector', connectorId: 'c1', connectorKey: 'linear', title: 'Fix the thing', url: 'https://linear.app/x', state: 'In Progress', labels: ['bug'], assignee: 'jane' } }
+    fieldRefs: { linear: { title: 'Fix the thing', href: 'https://linear.app/x/ABC-1', state: 'In Progress', labels: ['bug'] } }
   };
-  const source = core.buildSource(issue, 'linear');
+  const source = core.buildSource(issue, 'linear', [{ id: 'c1', key: 'linear', rootUrl: 'https://linear.app' }]);
   assert.equal(source.isLinked, true);
   assert.equal(source.linear.title, 'Fix the thing');
   assert.equal(source.linear.state, 'In Progress');

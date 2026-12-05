@@ -115,7 +115,7 @@ test('a real, signed export envelope verifies cleanly and is reported as a note,
     projectId: 'p1', projectName: 'Test', fieldDefs,
     projectHistory: [{ id: 'ph1', field: 'title', value: fieldDefs.title, sortKey: 1, origin: 'authored' }],
     projectNotes: '', projectComments: [],
-    issues: [{ id: 'i1', num: 1, history: [{ id: 'h1', field: 'title', value: 'Hello', sortKey: 2, origin: 'authored' }], commentStreams: {} }]
+    issues: [{ id: 'i1', fields: { title: { history: [{ id: 'h1', value: 'Hello', sortKey: 2, origin: 'authored' }] } } }] // format v2
   });
   const keys = await core.importSigningKey ? null : null; // no real identity needed -- envelope is optional (v0) when unsigned
   const envelope = { type: core.WIGWAG_EXPORT_TYPE, v: 1, content_sha256: await core.computeContentSha256Hex(recordsText) };
@@ -131,10 +131,11 @@ test('a tampered file (content changed after the envelope was computed) fails th
     projectId: 'p1', projectName: 'Test', fieldDefs,
     projectHistory: [{ id: 'ph1', field: 'title', value: fieldDefs.title, sortKey: 1, origin: 'authored' }],
     projectNotes: '', projectComments: [],
-    issues: [{ id: 'i1', num: 1, history: [{ id: 'h1', field: 'title', value: 'Hello', sortKey: 2, origin: 'authored' }], commentStreams: {} }]
+    issues: [{ id: 'i1', fields: { title: { history: [{ id: 'h1', value: 'Hello', sortKey: 2, origin: 'authored' }] } } }] // format v2
   });
   const envelope = { type: core.WIGWAG_EXPORT_TYPE, v: 1, content_sha256: await core.computeContentSha256Hex(recordsText) };
   const tamperedRecords = recordsText.replace('Hello', 'TAMPERED');
+  assert.notEqual(tamperedRecords, recordsText); // the tamper really changed the records
   const text = JSON.stringify(envelope) + '\n' + tamperedRecords;
   const result = await validateJsonl(text);
   assert.ok(result.problems.some(p => p.includes('content hash does NOT match')));

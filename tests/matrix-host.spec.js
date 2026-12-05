@@ -1567,6 +1567,9 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
     await expect(modal).toBeVisible();
     const box = await modal.boundingBox();
     expect(box.height).toBeGreaterThan(250); // fills the 280px-tall viewport, not a small floating box
+    // ...and its paste area fits exactly: no scrollbar when nothing overflows.
+    const fit = await frame.locator('[data-testid=room-no-projects-receive-textarea]').evaluate(el => ({ sh: el.parentElement.scrollHeight, ch: el.parentElement.clientHeight }));
+    expect(fit.sh).toBeLessThanOrEqual(fit.ch);
 
     for (const testid of ['btn-room-no-projects-open-file', 'btn-cancel-room-no-projects-receive', 'btn-submit-room-no-projects-receive']) {
       const el = frame.locator('[data-testid=' + testid + ']');
@@ -3278,11 +3281,11 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       await expect(frame.locator('[data-testid=col-header][data-col="status"]')).toHaveCount(0);
     });
 
-    // Columns/widths/visibility/freeze are per-ACTIVE-project local state --
-    // a forced proposal for a project this device isn't currently viewing
-    // has nothing real to apply to yet, so it degrades to a plain,
-    // acceptable suggestion instead of silently mutating background state.
-    test('a forced proposal for a project that is NOT the active one is held as a normal acceptable suggestion, not silently applied -- even after switching into it', async ({ page }) => {
+    // Tom: "Force should just flip you, apply, with a notif as today
+    // explaining what just happened." A forced proposal for a project
+    // other than the open one switches to it, applies it there, and says
+    // so -- once per device, not on every reconnect.
+    test('a forced proposal for another project switches to it, applies it there, and says so -- once, not again on reconnect', async ({ page }) => {
       const OTHER_PROJ = 'second-project';
       const otherProposal = core.matrixStateEventContentFromLayoutProposal({
         columnOrder: ['__title__', '__comments__'],
@@ -3295,60 +3298,65 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       });
       const entries = seedProjectEntries().concat([
         { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: OTHER_PROJ, entry: { id: 'other-def', field: 'title', value: { label: 'Issue', type: 'issue' }, sortKey: 0, origin: 'authored' } } },
+        { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: OTHER_PROJ, entry: { id: 'other-status-def', field: 'status', value: { label: 'Status', type: 'select', options: [] }, sortKey: 0, origin: 'authored' } } },
+        { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: OTHER_PROJ, entry: { id: 'other-name', field: '__project_name__', value: 'ACME Project', sortKey: 1, origin: 'authored' } } },
         entryEvent({ issueId: 'j1', field: 'title', entry: { id: 'hj1', value: 'Other project issue', sortKey: 1 }, projectId: OTHER_PROJ })
       ]);
       await connect(page, { initialEntries: entries, initialLayoutProposals: { [OTHER_PROJ]: otherProposal } });
       const frame = page.frameLocator('#frame');
-      // Not the active project -- no banner, nothing applied to this
-      // device's own (unrelated) current project state.
-      await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
-      await expect(frame.locator('[data-testid=col-header][data-col="status"]')).not.toHaveCount(0);
+      await expect(frame.locator('[data-testid=row]')).toContainText('Other project issue');
+      await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('Alex applied a new table layout');
+      await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('Switched you to ACME Project');
+      await expect(frame.locator('[data-testid=btn-accept-layout]')).toHaveCount(0);
+      await expect(frame.locator('[data-testid=col-header][data-col="status"]')).toHaveCount(0);
 
-      // Switching into it shows a normal, acceptable banner -- NOT an
-      // already-applied notice -- confirming "force" never silently
-      // took effect in the background while this device wasn't looking.
+      // Reconnecting doesn't flip or notify again.
       await frame.locator('[data-testid=btn-switcher]').first().click();
-      await page.waitForTimeout(150);
-      await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: OTHER_PROJ.slice(-8) }).click();
-      await page.waitForTimeout(300);
-      await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('proposed a table layout');
-      await expect(frame.locator('[data-testid=btn-accept-layout]')).toBeVisible();
+      await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: PROJ.slice(-8) }).click();
+      await expect(frame.locator('[data-testid=row]').first()).not.toContainText('Other project issue');
+      await page.reload();
+      await page.locator('#homeserverUrl').fill(HOMESERVER);
+      await page.locator('#accessToken').fill('tok123');
+      await page.locator('#roomId').fill(ROOM_ID);
+      await page.locator('#connectBtn').click();
+      await expect(page.locator('#frame')).toBeVisible();
+      await page.waitForTimeout(600);
+      await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
     });
   });
 
-  // The core protocol guarantee (WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE's own
-  // comment in wigwag-core.js): state_key is the project id, so two
-  // projects sharing a room never see each other's proposals.
-  test('two different projects in the same room have fully independent proposals -- a proposal for one never shows on the other', async ({ page }) => {
+  // Tom: a suggestion for another project in the room shows on whichever
+  // project is open ("Bob has suggested a layout for ACME Project");
+  // accepting switches there and applies it. The proposals themselves stay
+  // keyed per project -- accepting one never touches the other's layout.
+  test('a suggestion for another project names it, and accepting switches there and applies it', async ({ page }) => {
     const OTHER_PROJ = 'second-project';
     const proposalForOtherProj = core.matrixStateEventContentFromLayoutProposal({
-      columnOrder: ['__title__', '__comments__'], proposedBy: 'Alex', proposedByMatrixUserId: '@alex:example.org', proposedByDeviceId: 'alex-device', proposedAt: 1
+      columnOrder: ['__title__', '__comments__'], hiddenFieldIds: ['status'], proposedBy: 'Alex', proposedByMatrixUserId: '@alex:example.org', proposedByDeviceId: 'alex-device', proposedAt: 1
     });
     const entries = seedProjectEntries().concat([
       { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: OTHER_PROJ, entry: { id: 'other-def', field: 'title', value: { label: 'Issue', type: 'issue' }, sortKey: 0, origin: 'authored' } } },
+      { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: OTHER_PROJ, entry: { id: 'other-status-def', field: 'status', value: { label: 'Status', type: 'select', options: [] }, sortKey: 0, origin: 'authored' } } },
+      { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: OTHER_PROJ, entry: { id: 'other-name', field: '__project_name__', value: 'ACME Project', sortKey: 1, origin: 'authored' } } },
       entryEvent({ issueId: 'j1', field: 'title', entry: { id: 'hj1', value: 'Other project issue', sortKey: 1 }, projectId: OTHER_PROJ })
     ]);
-    // Only OTHER_PROJ has a live proposal. Neither project is the room's
-    // legacy default (no untagged entries at all), so whichever opens
-    // first, both are already bootstrapped and listed in the switcher
-    // (same precedent as "a room with two explicitly-tagged projects
-    // bootstraps both immediately" above) -- switch to PROJ explicitly via
-    // its own switcher row and confirm it shows no banner at all.
     await connect(page, { initialEntries: entries, initialLayoutProposals: { [OTHER_PROJ]: proposalForOtherProj } });
     const frame = page.frameLocator('#frame');
     await frame.locator('[data-testid=btn-switcher]').first().click();
-    await page.waitForTimeout(150);
     await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: PROJ.slice(-8) }).click();
     await page.waitForTimeout(300);
+    const statusColsHere = await frame.locator('[data-testid=col-header][data-col="status"]').count();
 
-    await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
+    const banner = frame.locator('[data-testid=layout-proposal-banner]');
+    await expect(banner).toContainText('Alex has suggested a layout for ACME Project');
+    await expect(frame.locator('[data-testid=btn-accept-layout]')).toHaveText('Open and accept');
+    // Nothing applied to the open project.
+    expect(await frame.locator('[data-testid=col-header][data-col="status"]').count()).toBe(statusColsHere);
 
-    // Switching to OTHER_PROJ, by contrast, does show its own banner.
-    await frame.locator('[data-testid=btn-switcher]').first().click();
-    await page.waitForTimeout(150);
-    await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: OTHER_PROJ.slice(-8) }).click();
-    await page.waitForTimeout(300);
-    await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
+    await frame.locator('[data-testid=btn-accept-layout]').click();
+    await expect(frame.locator('[data-testid=row]')).toContainText('Other project issue');
+    await expect(frame.locator('[data-testid=col-header][data-col="status"]')).toHaveCount(0);
+    await expect(banner).toHaveCount(0);
   });
 });
 

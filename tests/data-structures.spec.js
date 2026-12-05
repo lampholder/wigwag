@@ -175,6 +175,35 @@ test.describe('JSONL export/import', () => {
     await expect(page.locator('[data-testid=row]')).toContainText('Merged-in issue');
   });
 
+  // Tom: a newly imported project opens with Description and the
+  // built-in Created/Updated hidden, so the table starts on the fields
+  // people triage by. Per-device hide/show only -- nothing is written to
+  // the project itself.
+  test('a newly imported project starts with Description, Created and Updated hidden', async ({ page }) => {
+    const pastedJsonl = [
+      JSON.stringify({ type: 'fields', id: 'hide-proj', name: 'Hide Project', fields: {
+        title: { label: 'Issue', type: 'text' },
+        desc: { label: 'Description', type: 'text' },
+        prio: { label: 'Priority', type: 'select', options: [{ id: 'hi', label: 'High', color: 'red' }] },
+        created: { label: 'Created', type: 'timestamp' },
+        updated: { label: 'Updated', type: 'timestamp' }
+      } }),
+      JSON.stringify(fieldsMapIssueLine('p1', { title: 'Pasted issue', desc: 'Long words' }))
+    ].join('\n');
+    await page.locator('[data-testid=btn-import-merge]').click();
+    await page.locator('[data-testid=paste-merge-textarea]').fill(pastedJsonl);
+    await page.locator('[data-testid=btn-submit-paste-merge]').click();
+    await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
+    await expect(page.locator('[data-testid=tracker-name-title]')).toHaveText('Hide Project');
+    await expect(page.locator('[data-testid=col-header][data-col="prio"]').first()).toBeVisible();
+    for (const id of ['desc', 'created', 'updated']) await expect(page.locator(`[data-testid=col-header][data-col="${id}"]`)).toHaveCount(0);
+    // Still hidden after a reload (it's a saved preference, not a one-off).
+    await page.reload();
+    await h.waitForBootSplashGone(page);
+    await expect(page.locator('[data-testid=col-header][data-col="prio"]').first()).toBeVisible();
+    await expect(page.locator('[data-testid=col-header][data-col="desc"]')).toHaveCount(0);
+  });
+
   test('"Paste from clipboard…" creates a new project from pasted JSONL, without touching the current one', async ({ page }) => {
     const pastedJsonl = [
       JSON.stringify({ type: 'fields', fields: { title: { label: 'Issue', type: 'text' } }, id: 'pasted-proj', name: 'Pasted Project' }),

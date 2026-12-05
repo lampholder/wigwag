@@ -47,6 +47,9 @@ function base64UrlToBytes(base64Url) {
 // through to the real localStorage untouched, in both modes.
 let localStorage = window.localStorage;
 let ROOM_MODE_CAPABILITIES = null;
+// Per-device record of layout proposals already accepted/dismissed/applied, by
+// storagePrefKey(projectId) -- see markLayoutProposalHandled. Real storage, not room content.
+const LAYOUT_PROPOSALS_HANDLED_KEY = 'wigwag_layout_proposals_handled_v1';
 // Set from the handshake ack (wigwag-matrix-host.html's own roomId,
 // added alongside this) -- lets storagePrefKey() below room-scope the
 // cosmetic/metadata prefs that are otherwise keyed by projectId alone in
@@ -1563,6 +1566,24 @@ class Component extends DCLogic {
       return (all && all[this.storagePrefKey(id)]) || null;
     } catch (e) { return null; }
   }
+  // A project that arrives from outside (Receive/import, or Connect
+  // Remote's first pull) starts with Description and the built-in
+  // Created/Updated hidden (Tom), so the table opens on the fields people
+  // triage by. Per-device preference only, like any hide/show, and only
+  // seeded when this device has no preference for that project yet.
+  seedArrivedProjectHiddenFields(id, doc) {
+    try {
+      if (this.hiddenFieldIdsFor(id)) return;
+      const { fieldDefs } = hydrateProject(doc.fieldDefs, doc.projectHistory || [], doc.projectNotes || '');
+      const hide = ['created', 'updated'];
+      const descId = Object.keys(fieldDefs || {}).find(fid => fid !== 'title' && fieldDefs[fid].type === 'text' && (fieldDefs[fid].label || '').trim().toLowerCase() === 'description');
+      if (descId) hide.push(descId);
+      const raw = localStorage.getItem(HIDDEN_FIELDS_KEY);
+      const all = raw ? JSON.parse(raw) : {};
+      all[this.storagePrefKey(id)] = hide;
+      localStorage.setItem(HIDDEN_FIELDS_KEY, JSON.stringify(all));
+    } catch (e) { console.warn('[tracker] failed to seed hidden fields:', e); }
+  }
   persistHiddenFieldIds() {
     try {
       if (!this.state.projectId) return;
@@ -1907,6 +1928,7 @@ class Component extends DCLogic {
       projectNotes: parsed.projectNotes || '', projectComments: parsed.projectComments || []
     }, remoteFields);
     await docStore.putDoc(finalId, doc);
+    this.seedArrivedProjectHiddenFields(finalId, doc);
     this.state.projects = this.state.projects.concat([{ id: finalId, name, identityId }]);
     this.setState({ connectRemoteOpen: false, connectRemoteBusy: false });
     if (identityId && identityId !== this.state.activeIdentityId) this.switchIdentity(identityId, finalId);
@@ -3971,6 +3993,7 @@ class Component extends DCLogic {
       projectNotes: parsed.projectNotes || '', projectComments: parsed.projectComments || []
     };
     await docStore.putDoc(id, doc);
+    this.seedArrivedProjectHiddenFields(id, doc);
     this.state.projects = this.state.projects.concat([{ id, name, identityId: null }]);
     this.switchProject(id, () => { if (nameEntry) this.signInsertedProjectHistoryEntry(id, nameEntry); });
   }
@@ -4897,7 +4920,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -10606,7 +10629,7 @@ class Component extends DCLogic {
   sendLayoutProposal() {
     const projectId = this.state.projectId;
     const content = this.buildLayoutProposalSnapshot(this.state.proposeLayoutForce);
-    this._handledLayoutProposalKeyByProject[projectId] = this.layoutProposalKey(content);
+    this.markLayoutProposalHandled(projectId, content);
     window.parent.postMessage({ type: 'wigwag:propose-layout', projectId, content }, '*');
     this.setState({ proposeLayoutConfirmOpen: false, proposeLayoutForce: false });
   }
@@ -10623,7 +10646,27 @@ class Component extends DCLogic {
   // independent proposal/accept/dismiss history.
   layoutProposalIfNotHandled(projectId, proposal) {
     const key = this.layoutProposalKey(proposal);
-    return (!key || key === this._handledLayoutProposalKeyByProject[projectId]) ? null : proposal;
+    return (!key || key === this.handledLayoutProposalKey(projectId)) ? null : proposal;
+  }
+  // Handled proposals are also remembered per device (real localStorage,
+  // keyed like any other per-project pref), not just for this page load:
+  // a forced proposal for another project switches you to it, and that
+  // must happen once, not every time the widget is reopened.
+  handledLayoutProposalKey(projectId) {
+    if (projectId in this._handledLayoutProposalKeyByProject) return this._handledLayoutProposalKeyByProject[projectId];
+    try {
+      const all = JSON.parse(localStorage.getItem(LAYOUT_PROPOSALS_HANDLED_KEY) || '{}') || {};
+      return all[this.storagePrefKey(projectId)] || null;
+    } catch (e) { return null; }
+  }
+  markLayoutProposalHandled(projectId, proposal) {
+    const key = this.layoutProposalKey(proposal);
+    this._handledLayoutProposalKeyByProject[projectId] = key;
+    try {
+      const all = JSON.parse(localStorage.getItem(LAYOUT_PROPOSALS_HANDLED_KEY) || '{}') || {};
+      all[this.storagePrefKey(projectId)] = key;
+      localStorage.setItem(LAYOUT_PROPOSALS_HANDLED_KEY, JSON.stringify(all));
+    } catch (e) { /* per-device convenience only */ }
   }
   // Returns the state patch (columnOrder/columnWidths/hiddenFieldIds/
   // freezeColId/kanbanColId) a proposal maps to, purely as local state --
@@ -10671,30 +10714,64 @@ class Component extends DCLogic {
     const myDeviceId = (myIdentity && myIdentity.matrixDeviceId) || this.getOrCreateDeviceId();
     const layoutProposals = {};
     const appliedLayoutNotices = Object.assign({}, s.appliedLayoutNotices);
-    let forcedPatch = null;
+    let forcedPatch = null, pendingForcedLayout = null;
     for (const projectId in proposalsByProjectId) {
       const proposal = proposalsByProjectId[projectId];
       if (myDeviceId && proposal && proposal.proposedByDeviceId === myDeviceId) continue;
       const kept = this.layoutProposalIfNotHandled(projectId, proposal);
       if (!kept) continue;
       if (kept.forced && projectId === s.projectId) {
-        this._handledLayoutProposalKeyByProject[projectId] = this.layoutProposalKey(kept);
+        this.markLayoutProposalHandled(projectId, kept);
         appliedLayoutNotices[projectId] = kept;
         forcedPatch = this.layoutProposalApplyPatch(kept);
+      } else if (kept.forced && (!pendingForcedLayout || (kept.proposedAt || 0) > (pendingForcedLayout.proposal.proposedAt || 0))) {
+        if (pendingForcedLayout) layoutProposals[pendingForcedLayout.projectId] = pendingForcedLayout.proposal;
+        pendingForcedLayout = { projectId, proposal: kept };
       } else {
         layoutProposals[projectId] = kept;
       }
     }
-    return Object.assign({ layoutProposals, appliedLayoutNotices }, forcedPatch || {});
+    // A forced proposal for the open project always wins; one for another
+    // project switches there and applies it (applyPendingForcedLayout,
+    // once the switch can actually happen) -- any others stay suggestions.
+    if (pendingForcedLayout && forcedPatch) { layoutProposals[pendingForcedLayout.projectId] = pendingForcedLayout.proposal; pendingForcedLayout = null; }
+    return Object.assign({ layoutProposals, appliedLayoutNotices }, pendingForcedLayout ? { pendingForcedLayout } : {}, forcedPatch || {});
   }
-  acceptLayoutProposal(projectId, proposal) {
-    this._handledLayoutProposalKeyByProject[projectId] = this.layoutProposalKey(proposal);
-    const patch = this.layoutProposalApplyPatch(proposal);
-    this.setState(s => {
-      const layoutProposals = Object.assign({}, s.layoutProposals);
-      delete layoutProposals[projectId];
-      return Object.assign({}, patch, { layoutProposals });
+  // Runs from componentDidUpdate: a forced proposal for a project other
+  // than the open one switches to that project, applies it there, and
+  // leaves the usual dismiss-only notice saying what just happened.
+  // Waits until the project is actually known here and nothing is
+  // mid-load.
+  applyPendingForcedLayout() {
+    const s = this.state, pending = s.pendingForcedLayout;
+    if (!pending || this._applyingForcedLayout) return;
+    if (s.localDocLoading || s.roomModeBootstrapping || !s.projects.some(m => m.id === pending.projectId)) return;
+    this._applyingForcedLayout = true;
+    this.markLayoutProposalHandled(pending.projectId, pending.proposal);
+    this.setState({ pendingForcedLayout: null }, () => {
+      this.switchProject(pending.projectId, () => {
+        this._applyingForcedLayout = false;
+        const patch = this.layoutProposalApplyPatch(pending.proposal);
+        this.setState(st => Object.assign({}, patch, {
+          appliedLayoutNotices: Object.assign({}, st.appliedLayoutNotices, { [pending.projectId]: Object.assign({}, pending.proposal, { switchedTo: true }) })
+        }));
+      });
     });
+  }
+  // A suggestion for another project opens that project first, then
+  // applies -- the patch is built after the switch, against that
+  // project's own fields.
+  acceptLayoutProposal(projectId, proposal) {
+    this.markLayoutProposalHandled(projectId, proposal);
+    const apply = () => {
+      const patch = this.layoutProposalApplyPatch(proposal);
+      this.setState(s => {
+        const layoutProposals = Object.assign({}, s.layoutProposals);
+        delete layoutProposals[projectId];
+        return Object.assign({}, patch, { layoutProposals });
+      });
+    };
+    if (projectId === this.state.projectId) apply(); else this.switchProject(projectId, apply);
   }
   // Live-reported (Tom, 2026-09-29): dismissing the one currently showing
   // should clear every other project's pending proposal too, not just
@@ -10704,10 +10781,8 @@ class Component extends DCLogic {
   // handled, not just the one actually shown.
   dismissLayoutProposal(projectId, proposal) {
     this.setState(s => {
-      for (const pid in s.layoutProposals) {
-        this._handledLayoutProposalKeyByProject[pid] = this.layoutProposalKey(s.layoutProposals[pid]);
-      }
-      this._handledLayoutProposalKeyByProject[projectId] = this.layoutProposalKey(proposal);
+      for (const pid in s.layoutProposals) this.markLayoutProposalHandled(pid, s.layoutProposals[pid]);
+      this.markLayoutProposalHandled(projectId, proposal);
       return { layoutProposals: {} };
     });
   }
@@ -14949,21 +15024,39 @@ class Component extends DCLogic {
         // not something still awaiting a decision.
         const applied = s.appliedLayoutNotices[s.projectId];
         if (applied) {
+          const projectName = (s.projects.find(m => m.id === s.projectId) || {}).name || 'this project';
           return {
             forced: true,
             proposedByLabel: applied.proposedBy || 'Someone',
             ageLabel: relativeAge(applied.proposedAt) || 'just now',
+            forcedSubText: applied.switchedTo ? 'Switched you to ' + projectName + ' to apply it' : 'Already applied -- no action needed',
             onDismiss: () => this.dismissAppliedLayoutNotice(s.projectId)
           };
         }
-        const proposal = s.layoutProposals[s.projectId];
+        // The open project's own suggestion first; otherwise the newest
+        // suggestion for another project in this room, whose Accept opens
+        // that project and applies it there.
+        let projectId = s.projectId, proposal = s.layoutProposals[s.projectId];
+        if (!proposal) {
+          for (const pid in s.layoutProposals) {
+            const p = s.layoutProposals[pid];
+            if (!s.projects.some(m => m.id === pid)) continue;
+            if (!proposal || (p.proposedAt || 0) > (proposal.proposedAt || 0)) { projectId = pid; proposal = p; }
+          }
+        }
         if (!proposal) return null;
+        const by = proposal.proposedBy || 'Someone';
+        const elsewhere = projectId !== s.projectId;
+        const otherName = elsewhere ? ((s.projects.find(m => m.id === projectId) || {}).name || 'another project') : '';
         return {
           forced: false,
-          proposedByLabel: proposal.proposedBy || 'Someone',
+          proposedByLabel: by,
           ageLabel: relativeAge(proposal.proposedAt) || 'just now',
-          onAccept: () => this.acceptLayoutProposal(s.projectId, proposal),
-          onDismiss: () => this.dismissLayoutProposal(s.projectId, proposal)
+          titleText: elsewhere ? by + ' has suggested a layout for ' + otherName : by + ' proposed a table layout',
+          subText: elsewhere ? 'Accept to switch to ' + otherName + ' and apply it' : "Yours won't change unless you accept",
+          acceptLabel: elsewhere ? 'Open and accept' : 'Accept',
+          onAccept: () => this.acceptLayoutProposal(projectId, proposal),
+          onDismiss: () => this.dismissLayoutProposal(projectId, proposal)
         };
       })(),
       onDismissUnknownProjectCold: () => this.dismissUnknownProjectState('unknownProjectCold'),

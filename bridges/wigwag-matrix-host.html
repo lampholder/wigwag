@@ -371,6 +371,11 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         const content = core.matrixStateEventContentFromProjectCreation({ createdAt: new Date().toISOString(), createdBy: createdBy || null });
         return core.sendMatrixProjectStateEvent({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, projectId, content });
       },
+      // Tracker 5adde8ac -- same state event, same moderator gate.
+      async deleteProject(projectId, deletedBy) {
+        const content = core.matrixStateEventContentFromProjectDeletion({ deletedAt: new Date().toISOString(), deletedBy: deletedBy || null });
+        return core.sendMatrixProjectStateEvent({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, projectId, content });
+      },
       // Current-state fetch -- always complete and instant, unlike
       // scanning the timeline, which is what makes this the reliable way
       // to discover every project at connect time (see
@@ -378,8 +383,9 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       async getProjectIndex() {
         const result = await core.getMatrixRoomState({ fetchImpl: fetch, homeserverUrl, accessToken, roomId });
         if (result.status !== 'ok') return result;
-        const projectIds = result.events.map(core.projectIdFromMatrixStateEvent).filter(Boolean);
-        return { status: 'ok', projectIds };
+        const deletedProjectIds = [...core.deletedProjectIdsFromMatrixEvents(result.events)];
+        const projectIds = result.events.map(core.projectIdFromMatrixStateEvent).filter(id => id && !deletedProjectIds.includes(id));
+        return { status: 'ok', projectIds, deletedProjectIds };
       },
       // Layout proposal (tracker #169/4f07e72b): same current-state-read
       // reliability reasoning as getProjectIndex above -- a proposal sent
@@ -979,6 +985,15 @@ if (new URLSearchParams(location.search).get('widgetId')) {
           return { status: 'forbidden', message: e.message };
         }
       },
+      // Tracker 5adde8ac -- same state event, same gate, same error mapping.
+      async deleteProject(projectId, deletedBy) {
+        try {
+          await postToHost('send_event', { type: WIDGET_PROJECT_STATE_TYPE, state_key: projectId, content: core.matrixStateEventContentFromProjectDeletion({ deletedAt: new Date().toISOString(), deletedBy: deletedBy || null }) });
+          return { status: 'ok' };
+        } catch (e) {
+          return { status: 'forbidden', message: e.message };
+        }
+      },
       // Project index / layout proposal (tracker f6b39bf0, #169/4f07e72b):
       // both genuinely need a WILDCARD "every currently-live state_key of
       // this type" read (state_key: true) -- the state_key varies per
@@ -1144,8 +1159,11 @@ if (new URLSearchParams(location.search).get('widgetId')) {
   // below), which instead rely on this function's own timeline scan
   // picking up work.wigwag.project occurrences as they arrive naturally in
   // the poll -- see that event type's own comment in wigwag-core.js.
-  function discoverProjects(rawEvents, legacyDefaultProjectId, legacyDefaultProjectName, indexedProjectIds) {
+  function discoverProjects(rawEvents, legacyDefaultProjectId, legacyDefaultProjectName, indexedProjectIds, deletedIds) {
     const ids = new Set(indexedProjectIds || []);
+    // Deleted projects (tracker 5adde8ac) are never listed, however much
+    // timeline evidence they left behind.
+    const deleted = new Set([...(deletedIds || []), ...core.deletedProjectIdsFromMatrixEvents(rawEvents)]);
     let sawUntagged = false;
     // Bucket project-scope entries by the project they belong to (an
     // untagged entry belongs to the legacy default project, same rule
@@ -1182,7 +1200,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // add is gone, since Room Scoped Widget Mode now has a real "no
     // projects yet" state.
     if (sawUntagged) ids.add(legacyDefaultProjectId);
-    return [...ids].map(id => {
+    return [...ids].filter(id => !deleted.has(id)).map(id => {
       const isDefault = id === legacyDefaultProjectId;
       const derivedName = core.deriveProjectName(projectScopeEntriesById.get(id) || []);
       return {
@@ -1262,6 +1280,31 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // history (reconcileIntoLocal) -- what applyDerivedNamesToProjectList
     // re-applies to the switcher's project list.
     const derivedNameById = new Map();
+    // Projects deleted in the room (tracker 5adde8ac): never listed, their
+    // snapshots never downloaded, their timeline entries dropped on read.
+    const deletedProjectIds = new Set();
+    function isDeletedProjectEntryEvent(ev) {
+      return !!(ev && ev.type === core.WIGWAG_MATRIX_ENTRY_TYPE && ev.content && ev.content.projectId && deletedProjectIds.has(ev.content.projectId));
+    }
+    // A project leaves this session entirely: no longer bridged, gone from
+    // the project list and its doc removed (both notify the iframe, which
+    // moves off it if it was open). Used for a delete made here and one
+    // arriving from someone else.
+    function dropDeletedProject(projectId) {
+      deletedProjectIds.add(projectId);
+      bridgedProjects.delete(projectId);
+      derivedNameById.delete(projectId);
+      remoteRawEvents = remoteRawEvents.filter(ev => !isDeletedProjectEntryEvent(ev));
+      try {
+        const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
+        if (projects && Array.isArray(projects.milestones) && projects.milestones.some(m => m.id === projectId)) {
+          projects.milestones = projects.milestones.filter(m => m.id !== projectId);
+          if (projects.activeMilestoneId === projectId) projects.activeMilestoneId = projects.milestones.length ? projects.milestones[0].id : null;
+          localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
+        }
+      } catch (e) { /* best-effort */ }
+      if (localStorage.getItem(docKey(projectId)) !== null) localStorage.removeItem(docKey(projectId));
+    }
     // Puts every known derived name back into PROJECTS_KEY (what the
     // switcher renders). Live-reported (Tom, 2026-12-05): the iframe writes
     // its whole project list back here (wigwag:local-write) whenever it
@@ -1417,7 +1460,12 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     async function processNewRemoteEvents(newEvents) {
       if (!newEvents.length) return false;
       let discoveredNewProject = false;
-      remoteRawEvents = remoteRawEvents.concat(newEvents);
+      // A delete from anyone (tracker 5adde8ac) takes the project out of
+      // this session before anything else looks at it.
+      for (const id of core.deletedProjectIdsFromMatrixEvents(newEvents)) {
+        if (!deletedProjectIds.has(id) || bridgedProjects.has(id)) dropDeletedProject(id);
+      }
+      remoteRawEvents = remoteRawEvents.concat(newEvents.filter(ev => !isDeletedProjectEntryEvent(ev)));
       for (const id of bridgedProjects.keys()) reconcileIntoLocal(id);
       // Live-reported (Tom, tracker f6b39bf0): a project that first
       // appears in the room AFTER this viewer already connected (someone
@@ -1429,7 +1477,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // known ones. Mirrors openAll's own per-project bootstrap, just
       // triggered reactively instead of once at connect.
       const legacyDefaultProjectId = deriveProjectId(roomId);
-      const discovered = discoverProjects(remoteRawEvents, legacyDefaultProjectId, '');
+      const discovered = discoverProjects(remoteRawEvents, legacyDefaultProjectId, '', null, deletedProjectIds);
       for (const p of discovered) {
         if (bridgedProjects.has(p.id)) continue;
         discoveredNewProject = true;
@@ -2119,16 +2167,35 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       } catch (e) { /* the gate below still runs */ }
       adoptOneLocalProject(projectId, projectName);
     }
-    // wigwag:project-removed -- a delete in the iframe. Same as before
-    // this split: it leaves this session's list only (the room itself
-    // still holds the project, so a reconnect lists it again).
-    function onFrameProjectRemoved(projectId) {
-      try {
-        const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
-        if (!projects || !Array.isArray(projects.milestones) || !projects.milestones.some(m => m.id === projectId)) return;
-        projects.milestones = projects.milestones.filter(m => m.id !== projectId);
-        localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
-      } catch (e) { /* best-effort */ }
+    // wigwag:project-removed -- a delete in the iframe (tracker 5adde8ac).
+    // A project the room knows about is deleted for everyone: the
+    // moderator-gated deleted:true state event, then dropDeletedProject.
+    // A rejection says why and lists the project again, so the iframe puts
+    // it back. A project that never made it into the room (still being
+    // adopted, or rejected) just leaves the list.
+    async function onFrameProjectRemoved(projectId) {
+      if (!projectId) return;
+      if (!bridgedProjects.has(projectId)) {
+        try {
+          const projects = JSON.parse(localStorage.getItem(core.PROJECTS_KEY) || 'null');
+          if (!projects || !Array.isArray(projects.milestones) || !projects.milestones.some(m => m.id === projectId)) return;
+          projects.milestones = projects.milestones.filter(m => m.id !== projectId);
+          localStorage.setItem(core.PROJECTS_KEY, JSON.stringify(projects));
+        } catch (e) { /* best-effort */ }
+        return;
+      }
+      const result = await transport.deleteProject(projectId, resolvedMatrixUserId);
+      if (result.status === 'ok') { dropDeletedProject(projectId); return; }
+      console.warn('[wigwag-matrix-host] project deletion rejected for', projectId, result);
+      localStorage.postMessageToFrame({
+        type: 'wigwag:room-write-rejected',
+        projectId,
+        reason: result.status === 'forbidden'
+          ? 'Only room moderators can delete a project.'
+          : ('Could not delete this project (' + result.status + (result.message ? ': ' + result.message : '') + ').')
+      });
+      const current = localStorage.getItem(core.PROJECTS_KEY);
+      if (current !== null) localStorage.setItem(core.PROJECTS_KEY, current);
     }
     // Moderator-gated (tracker f6b39bf0, live-reported rate-limit
     // incident, Tom's explicit call): creating the room's index entry for
@@ -2295,7 +2362,10 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         let indexedProjectIds = [];
         if (typeof transport.onStateUpdate !== 'function') {
           const indexResult = await transport.getProjectIndex();
-          if (indexResult.status === 'ok') indexedProjectIds = indexResult.projectIds;
+          if (indexResult.status === 'ok') {
+            indexedProjectIds = indexResult.projectIds;
+            (indexResult.deletedProjectIds || []).forEach(id => deletedProjectIds.add(id));
+          }
         }
 
         // Live-reported (Tom, 2026-09-29) -- see isModeratorForStateEvent's
@@ -2352,14 +2422,17 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         // its cost, since it also means there's no partial/incomplete
         // state to reason about any more: a snapshot either fully resolves
         // or it doesn't (see resolveSnapshotPayload's own comment).
+        core.deletedProjectIdsFromMatrixEvents(initialPull.events).forEach(id => deletedProjectIds.add(id));
         const manifestsByProject = core.findLatestSnapshotManifests(initialPull.events);
         const snapshotsByProject = new Map(); // projectId -> {cutoffSortKey, createdAt, items}
         for (const [projectId, manifest] of manifestsByProject) {
+          if (deletedProjectIds.has(projectId)) continue; // tracker 5adde8ac: never downloaded
           const resolved = await core.resolveSnapshotPayload(manifest, { downloadFn: transport.downloadSnapshotBlob });
           if (resolved) snapshotsByProject.set(projectId, { cutoffSortKey: manifest.cutoffSortKey, createdAt: manifest.createdAt, items: resolved.items });
         }
         const tailItems = core.decodeAllMatrixEntryItems(initialPull.events).filter(item => {
           const pid = item.projectId || legacyDefaultProjectId;
+          if (deletedProjectIds.has(pid)) return false;
           const snap = snapshotsByProject.get(pid);
           return !snap || (item.entry.sortKey || 0) > snap.cutoffSortKey;
         });
@@ -2462,7 +2535,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         }
 
         const legacyDefaultProjectName = (await transport.getRoomName()) || ('Matrix room ' + roomId);
-        const projects = discoverProjects(remoteRawEvents, legacyDefaultProjectId, legacyDefaultProjectName, indexedProjectIds);
+        const projects = discoverProjects(remoteRawEvents, legacyDefaultProjectId, legacyDefaultProjectName, indexedProjectIds, deletedProjectIds);
 
         return { status: 'ok', projects, legacyDefaultProjectId };
       },

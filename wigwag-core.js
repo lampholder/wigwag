@@ -5237,6 +5237,26 @@ function projectIdFromMatrixStateEvent(rawEvent) {
   if (typeof rawEvent.state_key !== 'string' || !rawEvent.state_key) return null;
   return rawEvent.state_key;
 }
+// Deleting a project (tracker 5adde8ac): the same state event, rewritten
+// with deleted:true -- so it's moderator-gated exactly like creating one
+// (Matrix's own power-level check on the state event type). A deleted
+// project is hidden for everyone: discovery skips it, its snapshot isn't
+// downloaded and its timeline entries are dropped on read. Those entries
+// stay in the room (nothing is redacted), so a delete is recoverable by
+// hand. Deliberately final in this version: any deleted:true event for
+// an id marks it deleted, regardless of order -- there's no undelete.
+function matrixStateEventContentFromProjectDeletion({ deletedAt, deletedBy }) {
+  return { v: WIGWAG_MATRIX_EVENT_VERSION, deleted: true, deletedAt: deletedAt || null, deletedBy: deletedBy || null };
+}
+function deletedProjectIdFromMatrixStateEvent(rawEvent) {
+  const id = projectIdFromMatrixStateEvent(rawEvent);
+  return id && rawEvent.content && rawEvent.content.deleted === true ? id : null;
+}
+function deletedProjectIdsFromMatrixEvents(rawEvents) {
+  const ids = new Set();
+  for (const ev of (rawEvents || [])) { const id = deletedProjectIdFromMatrixStateEvent(ev); if (id) ids.add(id); }
+  return ids;
+}
 // Layout proposal (tracker #169/4f07e72b, design handoff table_layout.zip):
 // a Matrix STATE event, following the exact same precedent as
 // WIGWAG_MATRIX_PROJECT_STATE_TYPE above -- moderator-gating rides
@@ -5923,7 +5943,7 @@ const WigwagCoreExports = {
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries,
   buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, resolveFieldValueView,
   WIGWAG_MATRIX_ENTRY_TYPE, WIGWAG_MATRIX_EVENT_VERSION, matrixEventContentFromEntry, entryFromMatrixEvent, hydrateProjectFromMatrixTimeline,
-  WIGWAG_MATRIX_PROJECT_STATE_TYPE, matrixStateEventContentFromProjectCreation, projectIdFromMatrixStateEvent, sendMatrixProjectStateEvent, getMatrixRoomState,
+  WIGWAG_MATRIX_PROJECT_STATE_TYPE, matrixStateEventContentFromProjectCreation, projectIdFromMatrixStateEvent, matrixStateEventContentFromProjectDeletion, deletedProjectIdFromMatrixStateEvent, deletedProjectIdsFromMatrixEvents, sendMatrixProjectStateEvent, getMatrixRoomState,
   WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, matrixStateEventContentFromLayoutProposal, layoutProposalFromMatrixStateEvent, layoutProposalProjectId, sendMatrixLayoutProposal, isModeratorForStateEvent,
   WIGWAG_MATRIX_SNAPSHOT_TYPE, encryptSnapshotPayload, decryptSnapshotPayload, matrixEventContentFromSnapshotManifest, snapshotManifestFromMatrixEvent, findLatestSnapshotManifests, resolveSnapshotPayload, decodeAllMatrixEntryItems, sendMatrixSnapshotManifest,
   resolveMatrixRoomAlias, fetchMatrixRoomEntries, sendMatrixEntry, probeMatrixRoomAccess, buildProjectTree, flattenProjectTree,

@@ -1193,6 +1193,16 @@ real **"no projects yet"** state. A brand-new, empty room shows exactly
 that — never a silently-synthesized default project the moment it's
 opened.
 
+**Deleting a project (tracker `5adde8ac`).** The same state event,
+rewritten with `{ v, deleted: true, deletedAt, deletedBy }` — so deleting
+is moderator-gated exactly like creating. A deleted project is hidden for
+everyone: discovery never lists it (even if timeline entries still
+evidence it, overriding the grandfather clause below), its snapshot is
+never downloaded, and its timeline entries are dropped as they're read.
+Nothing is redacted: the entries stay in the room, so a delete can be
+recovered by hand. Final in this version — any `deleted: true` event for
+an id marks it deleted, whatever its order; there is no undelete.
+
 **Backward compatibility.** Every room using wigwag before this event type
 existed has projects with no `work.wigwag.project` state event at all —
 requiring one retroactively would silently orphan them. `discoverProjects`

@@ -723,7 +723,17 @@ class Component extends DCLogic {
       // limit incident): the host already rolled back the optimistic
       // local write on its own side -- this only surfaces WHY to the
       // user, never a silent failure.
-      if (e.data.type === 'wigwag:room-write-rejected') { this.setState({ roomWriteRejectedMessage: e.data.reason || 'Could not add this project to the room.' }); return; }
+      if (e.data.type === 'wigwag:room-write-rejected') {
+        // A rejected add/delete (tracker 37e70ad4/5adde8ac) is no longer
+        // pending -- the host's next list (sent right after this) is
+        // taken as-is for it, so a refused delete brings the project back.
+        if (e.data.projectId) {
+          if (this._pendingProjectAdds) this._pendingProjectAdds.delete(e.data.projectId);
+          if (this._pendingProjectRemoves) this._pendingProjectRemoves.delete(e.data.projectId);
+        }
+        this.setState({ roomWriteRejectedMessage: e.data.reason || 'Could not add this project to the room.' });
+        return;
+      }
       // Tracker #158: purely local, per-device "have my own edits landed
       // yet" state -- see wigwag-matrix-host.html's pendingOutboxByProject
       // comment for the full design. Never broadcast to other room
@@ -2409,6 +2419,18 @@ class Component extends DCLogic {
     const id = this.state.projectId;
     const meta = this.state.projects.find(p => p.id === id);
     if (!meta || this.state.deleteProjectNameDraft !== meta.name) return;
+    // Room mode (tracker 5adde8ac): deleting is a room action -- the host
+    // deletes it for everyone (moderator-gated) once announced
+    // (announceRoomProjectChanges), then removes the doc itself; a
+    // rejection lists it again. Nothing local to clean up first, and the
+    // room never gets a replacement blank project: with none left, the
+    // empty-room screen shows instead.
+    if (ROOM_MODE_CAPABILITIES) {
+      const remaining = this.state.projects.filter(p => p.id !== id);
+      this.setState({ projects: remaining, deleteProjectConfirmOpen: false, deleteProjectNameDraft: '' });
+      if (remaining.length) this.switchProject(remaining[0].id);
+      return;
+    }
     try { await docStore.deleteDoc(id); if (!ROOM_MODE_CAPABILITIES) this._docSyncChannel.postMessage({ type: 'doc-deleted', projectId: id }); } catch (e) { console.warn('[tracker] failed to remove project doc:', e); }
     if (!ROOM_MODE_CAPABILITIES) {
       try {
@@ -3562,8 +3584,11 @@ class Component extends DCLogic {
           const milestones = saved && Array.isArray(saved.milestones) ? (ROOM_MODE_CAPABILITIES ? this.roomModeProjectListFromHost(saved.milestones) : saved.milestones) : null;
           if (milestones && JSON.stringify(milestones) !== JSON.stringify(this.state.projects)) {
             const hadNoMatchingProject = !this.state.projects.some(m => m.id === this.state.projectId);
+            // The open project deleted (by anyone, tracker 5adde8ac): move to
+            // another, or with none left the empty-room screen shows.
+            const lostOpenProject = !hadNoMatchingProject && !milestones.some(m => m.id === this.state.projectId);
             this.setState({ projects: milestones });
-            if (ROOM_MODE_CAPABILITIES && hadNoMatchingProject && saved.milestones.length > 0) this.switchProject(saved.milestones[0].id);
+            if (ROOM_MODE_CAPABILITIES && (hadNoMatchingProject || lostOpenProject) && milestones.length > 0) this.switchProject(milestones[0].id);
           }
         } catch (err) { console.warn('[tracker] failed to sync project list from another tab:', err); }
         return;
@@ -14231,6 +14256,13 @@ class Component extends DCLogic {
         saveEditComment: this.saveEditProjectComment,
         cancelEditComment: this.cancelEditProjectComment,
         onDeleteProject: () => this.openDeleteProjectConfirm(),
+        // Tracker 5adde8ac: in a room, deleting removes the project for
+        // everyone, and only moderators can (same gate as creating one).
+        canDeleteProject: !ROOM_MODE_CAPABILITIES || !!s.isRoomModerator,
+        cannotDeleteProject: !!ROOM_MODE_CAPABILITIES && !s.isRoomModerator,
+        deleteProjectBlurb: ROOM_MODE_CAPABILITIES
+          ? 'Removes this project for everyone in this room. Its history stays in the room, but no one will see the project.'
+          : "Permanently removes this project and everything in it from this browser. This can't be undone.",
         rename: {
           isReading: !s.trackerNameEditing,
           isRenaming: s.trackerNameEditing,
@@ -14941,6 +14973,7 @@ class Component extends DCLogic {
       },
       deleteProjectConfirmOpen: s.deleteProjectConfirmOpen,
       deleteProjectName: (s.projects.find(p => p.id === s.projectId) || {}).name || '',
+      deleteProjectConfirmLead: ROOM_MODE_CAPABILITIES ? 'This removes it for everyone in this room.' : "This permanently removes it from this browser and can't be undone.",
       deleteProjectNameDraft: s.deleteProjectNameDraft,
       onDeleteProjectNameDraftChange: e => this.setState({ deleteProjectNameDraft: e.target.value }),
       deleteProjectConfirmEnabled: !!s.projects.find(p => p.id === s.projectId) && s.deleteProjectNameDraft === (s.projects.find(p => p.id === s.projectId) || {}).name,

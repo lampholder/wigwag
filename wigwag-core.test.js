@@ -2566,6 +2566,15 @@ test('sendMatrixEntry: gives up with a clear error after persistent 429s, never 
   assert.ok(/rate-limited/.test(result.message));
 });
 
+test('deletedProjectIdsFromMatrixEvents: only deleted:true project state events count, in any order', () => {
+  const created = id => ({ type: 'work.wigwag.project', state_key: id, content: core.matrixStateEventContentFromProjectCreation({ createdAt: 't', createdBy: '@a:b' }) });
+  const deleted = id => ({ type: 'work.wigwag.project', state_key: id, content: core.matrixStateEventContentFromProjectDeletion({ deletedAt: 't', deletedBy: '@a:b' }) });
+  const ids = core.deletedProjectIdsFromMatrixEvents([deleted('p1'), created('p1'), created('p2'), { type: 'work.wigwag.entry', content: { deleted: true } }]);
+  assert.deepEqual([...ids], ['p1']);
+  assert.equal(core.deletedProjectIdFromMatrixStateEvent(created('p2')), null);
+  assert.equal(core.projectIdFromMatrixStateEvent(deleted('p3')), 'p3'); // still a project state event
+});
+
 test('projectIdFromMatrixStateEvent: recognizes a real work.wigwag.project state event by state_key, tolerant of anything else', () => {
   assert.equal(core.projectIdFromMatrixStateEvent({ type: 'work.wigwag.project', state_key: 'proj-1', content: core.matrixStateEventContentFromProjectCreation({ createdAt: 't', createdBy: '@a:b' }) }), 'proj-1');
   assert.equal(core.projectIdFromMatrixStateEvent({ type: 'work.wigwag.project', state_key: '' }), null);

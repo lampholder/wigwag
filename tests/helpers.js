@@ -1221,8 +1221,10 @@ function mockMatrixClientApi(page, { homeserverUrl, roomId, initialEntries = [],
     state.uploadedSnapshotBlobs.push({ mxc, bytes });
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ content_uri: mxc }) });
   });
+  state.mediaDownloads = []; // media ids, in request order
   page.route(base + '/_matrix/client/v1/media/download/example.org/*', async (route) => {
     const mediaId = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop());
+    state.mediaDownloads.push(mediaId);
     const bytes = mediaStore.get(mediaId);
     if (!bytes) { await route.fulfill({ status: 404, contentType: 'application/json', body: '{}' }); return; }
     await route.fulfill({ status: 200, contentType: 'application/octet-stream', body: bytes });

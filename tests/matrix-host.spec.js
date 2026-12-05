@@ -3538,3 +3538,110 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
     await expect(frame.locator('[data-testid=btn-switcher-new-project]')).toBeVisible();
   });
 });
+
+// Tracker 5adde8ac: deleting a project in the widget deletes it for
+// everyone in the room (moderator-gated, like creating one): a
+// deleted:true project state event. Its history stays in the room, but
+// it's never listed again, its snapshot is never downloaded and its
+// entries are dropped on read.
+test.describe('wigwag-matrix-host.html: deleting a project', () => {
+  const twoProjects = () => [
+    { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: 'proj-alpha', entry: { id: 'na', field: '__project_name__', value: 'Alpha', sortKey: 1, origin: 'authored' } } },
+    { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: 'proj-beta', entry: { id: 'nb', field: '__project_name__', value: 'Beta', sortKey: 2, origin: 'authored' } } },
+    entryEvent({ issueId: 'a1', field: 'title', entry: { id: 'ha1', value: 'Alpha issue', sortKey: 3 }, projectId: 'proj-alpha' }),
+    entryEvent({ issueId: 'b1', field: 'title', entry: { id: 'hb1', value: 'Beta issue', sortKey: 4 }, projectId: 'proj-beta' }),
+  ];
+  async function connect(page, opts) {
+    const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', ...opts });
+    await page.goto('/bridges/wigwag-matrix-host.html');
+    await page.locator('#homeserverUrl').fill(HOMESERVER);
+    await page.locator('#accessToken').fill('tok123');
+    await page.locator('#roomId').fill(ROOM_ID);
+    await page.locator('#connectBtn').click();
+    await expect(page.frameLocator('#frame').locator('[data-testid=row]').first()).toBeVisible();
+    return state;
+  }
+  async function openProject(frame, name) {
+    await frame.locator('[data-testid=btn-switcher]').first().click();
+    await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: name }).click();
+    await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText(name);
+  }
+  async function deleteOpenProject(frame, name) {
+    await frame.locator('[data-testid=btn-notes]').click();
+    await frame.locator('[data-testid=project-panel-nav-item][data-section-id="danger"]').click();
+    await frame.locator('[data-testid=btn-delete-project]').click();
+    await expect(frame.locator('[data-testid=delete-project-modal]')).toContainText('removes it for everyone in this room');
+    await frame.locator('[data-testid=delete-project-name-input]').fill(name);
+    await frame.locator('[data-testid=btn-confirm-delete-project]').click();
+  }
+
+  test('a moderator deletes a project for everyone: it leaves the switcher, and a fresh session neither lists it nor downloads its snapshot', async ({ page }) => {
+    const state = await connect(page, { initialEntries: twoProjects(), powerLevels: MODERATOR_LEVELS });
+    const frame = page.frameLocator('#frame');
+    await openProject(frame, 'Alpha');
+    // Give Alpha a real snapshot in the room, so the fresh session has one to (not) download.
+    await page.evaluate(() => window.__wigwagTestForcePushSnapshot('proj-alpha'));
+    await expect.poll(() => state.sentSnapshotManifests.filter(m => m.projectId === 'proj-alpha').length).toBeGreaterThan(0);
+    await deleteOpenProject(frame, 'Alpha');
+
+    await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Beta');
+    await expect.poll(() => state.sentProjectStateEvents.filter(e => e.projectId === 'proj-alpha' && e.content.deleted === true).length).toBe(1);
+    await frame.locator('[data-testid=btn-switcher]').first().click();
+    await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(1);
+    await expect(frame.locator('[data-testid=switcher-project-row]')).toContainText('Beta');
+    await page.keyboard.press('Escape');
+
+    // A fresh session over everything the room now holds.
+    const alphaManifests = state.sentSnapshotManifests.filter(m => m.projectId === 'proj-alpha');
+    const roomNow = twoProjects()
+      .concat(state.sentSnapshotManifests.map(content => ({ type: 'work.wigwag.snapshot', content })))
+      .concat(state.sentProjectStateEvents.map(e => ({ type: 'work.wigwag.project', state_key: e.projectId, content: e.content })));
+    const blobs = state.uploadedSnapshotBlobs.map(b => ({ mxc: b.mxc, bytes: Array.from(Object.values(b.bytes)) }));
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    const state2 = await connect(page, { initialEntries: roomNow, powerLevels: MODERATOR_LEVELS, seedMediaBlobs: blobs });
+    const frame2 = page.frameLocator('#frame');
+    await expect(frame2.locator('[data-testid=tracker-name-title]').first()).toHaveText('Beta');
+    await frame2.locator('[data-testid=btn-switcher]').first().click();
+    await expect(frame2.locator('[data-testid=switcher-project-row]')).toHaveCount(1);
+    expect(alphaManifests.length).toBeGreaterThan(0);
+    for (const m of alphaManifests) expect(state2.mediaDownloads).not.toContain(m.mxc.split('/').pop());
+  });
+
+  test('a delete by someone else moves this viewer off the deleted project', async ({ page }) => {
+    const state = await connect(page, { initialEntries: twoProjects(), powerLevels: MODERATOR_LEVELS });
+    const frame = page.frameLocator('#frame');
+    await openProject(frame, 'Beta');
+    state.pendingEntries.push({ type: 'work.wigwag.project', state_key: 'proj-beta', content: core.matrixStateEventContentFromProjectDeletion({ deletedAt: 'x', deletedBy: '@other:example.org' }) });
+    await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Alpha', { timeout: 10000 });
+    await frame.locator('[data-testid=btn-switcher]').first().click();
+    await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(1);
+  });
+
+  test('deleting the last project shows the empty-room screen, not a new blank project', async ({ page }) => {
+    const state = await connect(page, { initialEntries: twoProjects().filter(e => (e.content.projectId || '') === 'proj-alpha'), powerLevels: MODERATOR_LEVELS });
+    const frame = page.frameLocator('#frame');
+    await deleteOpenProject(frame, 'Alpha');
+    await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(state.sentProjectStateEvents.filter(e => !e.content.deleted)).toHaveLength(0); // nothing new created
+  });
+
+  test('a non-moderator sees no Delete, just why', async ({ page }) => {
+    await connect(page, { initialEntries: twoProjects() });
+    const frame = page.frameLocator('#frame');
+    await frame.locator('[data-testid=btn-notes]').click();
+    await frame.locator('[data-testid=project-panel-nav-item][data-section-id="danger"]').click();
+    await expect(frame.locator('[data-testid=btn-delete-project]')).toHaveCount(0);
+    await expect(frame.locator('[data-testid=delete-project-moderator-only]')).toBeVisible();
+  });
+
+  test('a delete the room refuses brings the project back, and says why', async ({ page }) => {
+    await connect(page, { initialEntries: twoProjects(), powerLevels: MODERATOR_LEVELS, projectCreationForbidden: true });
+    const frame = page.frameLocator('#frame');
+    await openProject(frame, 'Alpha');
+    await deleteOpenProject(frame, 'Alpha');
+    await expect(frame.getByText('Only room moderators can delete a project.')).toBeVisible();
+    await frame.locator('[data-testid=btn-switcher]').first().click();
+    await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(2);
+  });
+});

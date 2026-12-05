@@ -141,8 +141,12 @@ async function seedDemoIdentityEmail(page) {
 // underneath. Call this after any navigation that can show it, before
 // interacting -- it resolves immediately if the splash was never present
 // or has already gone, so it's always safe to call.
+// 15s, not 5s: the splash only goes once the app has loaded and read its
+// data, which on a loaded machine (4 workers) can take well over 5s --
+// this one wait was 17 of 30 failures in one full run (tracker 651e4085).
+// Still comfortably inside the 30s test timeout.
 async function waitForBootSplashGone(locatorRoot) {
-  await locatorRoot.locator('[data-testid=boot-splash]').waitFor({ state: 'detached', timeout: 5000 });
+  await locatorRoot.locator('[data-testid=boot-splash]').waitFor({ state: 'detached', timeout: 15000 });
 }
 
 async function gotoTracker(page) {

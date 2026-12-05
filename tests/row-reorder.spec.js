@@ -247,27 +247,46 @@ test.describe('Row reorder: grip and drag (handoff 2a/2b)', () => {
   });
 
   test('a drop settles the rows with a short slide (FLIP), and none under reduced motion', async ({ page }) => {
-    const rowAnims = () => page.evaluate(() => [...document.querySelectorAll('[data-testid="row"]')].map(el => {
-      const a = el.getAnimations().find(x => x.effect && x.effect.getKeyframes().some(k => /translateY/.test(k.transform || '')));
-      return a ? Math.round(parseFloat(/translateY\((-?[\d.]+)px\)/.exec(a.effect.getKeyframes()[0].transform)[1])) : 0;
-    }));
+    // Record each row animation as it STARTS (its starting offset), rather
+    // than catching it mid-flight -- under load a 160ms slide can finish
+    // before the test gets to look.
+    await page.addInitScript(() => {
+      const orig = Element.prototype.animate;
+      window.__rowAnims = [];
+      Element.prototype.animate = function (keyframes, opts) {
+        if (this.matches && this.matches('[data-testid="row"]')) {
+          const m = /translateY\((-?[\d.]+)px\)/.exec((keyframes && keyframes[0] && keyframes[0].transform) || '');
+          window.__rowAnims.push({ i: [...document.querySelectorAll('[data-testid="row"]')].indexOf(this), dy: m ? Math.round(parseFloat(m[1])) : 0 });
+        }
+        return orig.call(this, keyframes, opts);
+      };
+    });
+    const startOffsets = async () => {
+      const anims = await page.evaluate(() => window.__rowAnims);
+      const offs = Array(9).fill(0);
+      anims.forEach(a => { if (a.i >= 0) offs[a.i] = a.dy; });
+      return offs;
+    };
     await h.gotoTracker(page);
     await dragGripTo(page, 0, 3, 0.8); // i1 -> between i4 and i5
     await page.mouse.up();
-    const offs = await rowAnims();
+    await expect.poll(() => page.evaluate(() => window.__rowAnims.length)).toBeGreaterThan(0);
     expect(await rowOrder(page)).toEqual(['i2', 'i3', 'i4', 'i1', 'i5', 'i6', 'i7', 'i8', 'i9']);
+    const offs = await startOffsets();
     // i2..i4 each slide up one row: they start one row-height lower.
     for (const k of [0, 1, 2]) expect(offs[k]).toBeGreaterThan(25);
-    // The moved row settles from the card; rows below the drop don't move.
+    // Rows below the drop don't move.
     expect(offs.slice(4).every(o => o === 0)).toBe(true);
 
     // Let the settle finish: the next drag aims at live row positions.
     await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="row"]')].every(el => !el.getAnimations().length));
     await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.evaluate(() => { window.__rowAnims = []; });
     await dragGripTo(page, 3, 0, 0.2);
     await page.mouse.up();
     expect(await rowOrder(page)).toEqual(['i1', 'i2', 'i3', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
-    expect((await rowAnims()).every(o => o === 0)).toBe(true);
+    await page.waitForTimeout(400); // past when a settle would have started
+    expect(await page.evaluate(() => window.__rowAnims.length)).toBe(0);
   });
 
   test('Esc cancels the drag: nothing moves, nothing is written, the selection is untouched', async ({ page }) => {

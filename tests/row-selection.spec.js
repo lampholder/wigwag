@@ -421,8 +421,11 @@ test.describe('Bulk actions: Refresh -- staged job (2+ rows)', () => {
         'acme/demo/issues/1': JSON.stringify({ title: 'Fresh 1', labels: [], state: 'open', body: '' }),
         'acme/demo/issues/2': JSON.stringify({ title: 'Fresh 2', labels: [], state: 'open', body: '' })
       },
-      delayMsByUrlSubstring: { 'acme/demo/issues/1': 100, 'acme/demo/issues/2': 100 }
+      delayMsByUrlSubstring: { 'acme/demo/issues/1': 1500, 'acme/demo/issues/2': 1500 } // long enough that the mid-job checks below really are mid-job, even under load
     });
+    // Not a timeout test: the suite's 300ms refresh timeout could expire a
+    // fetch under load (dropping the row) -- give it plenty of headroom.
+    await page.addInitScript(() => { window.__wigwagRefreshTimeoutMs = 10000; });
     await seedTwoLinkedRows(page);
 
     const histLenBefore = h.issueHistoryEntryCount((await h.readActiveMilestoneDoc(page)).issues[0]);
@@ -439,10 +442,9 @@ test.describe('Bulk actions: Refresh -- staged job (2+ rows)', () => {
     expect(title0Mid).toContain('Old 0');
     expect(h.issueHistoryEntryCount((await h.readActiveMilestoneDoc(page)).issues[0])).toBe(histLenBefore);
 
-    await page.waitForTimeout(600);
-
-    await expect(page.locator('[data-testid=merge-card]')).toBeVisible();
+    await expect(page.locator('[data-testid=merge-card]')).toBeVisible({ timeout: 10000 });
     await expect(page.locator('[data-testid=merge-provenance]')).toHaveAttribute('data-sig-state', 'signed');
+    await expect(page.locator('[data-testid=merge-field-row]').first()).toContainText(/Fresh/); // rows fill in just after the card appears
     const settledTexts = (await page.locator('[data-testid=merge-field-row]').allTextContents()).join(' ');
     expect(settledTexts).toContain('Fresh 1');
     expect(settledTexts).toContain('Fresh 2');

@@ -276,7 +276,7 @@ test.describe('Project panel sections', () => {
     await page.waitForTimeout(300);
 
     const navLabels = (await page.locator('[data-testid=project-panel-nav-item]').allTextContents()).map(t => t.trim());
-    expect(navLabels).toEqual(['Notes', 'Sync & Export', 'Merge history', 'Media', 'Danger Zone']); // tracker #124 (5c3051e9); Media added for e16588b6
+    expect(navLabels).toEqual(['Notes', 'Sync & Export', 'Merge history', 'Media', 'Share with AI', 'Danger Zone']); // tracker #124 (5c3051e9); Media added for e16588b6; Share with AI for MCP (it explains it needs the desktop app elsewhere)
     await expect(page.locator('[data-testid=notes-body-wrap]')).toBeVisible();
     await expect(page.locator('[data-testid=settings-github-repo]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-delete-project]')).toHaveCount(0);

@@ -668,6 +668,9 @@ test.describe('GitHub sync: 401 (rejected token) handling', () => {
     const indicator = page.locator('[data-testid=footer-github-sync]');
     await expect(indicator).toHaveAttribute('title', /rejected this token/);
 
+    // Never the real github.com (it redirects a logged-out browser to its
+    // login page) -- only which URL the app opened matters here.
+    await page.context().route('https://github.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<html></html>' }));
     const [popup] = await Promise.all([
       page.waitForEvent('popup'),
       indicator.click()

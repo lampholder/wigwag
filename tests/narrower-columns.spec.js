@@ -73,14 +73,19 @@ test.describe('Responsive column narrowing', () => {
     expect(await h.titleCell(page, 1).evaluate(el => getComputedStyle(el).paddingLeft)).toBe('6px');
   });
 
-  test('select-cell dropdown caret fades and shrinks to zero below 100px width', async ({ page }) => {
-    await dragResizeHandle(page, 'rag', 160);
-    expect(await h.fieldCell(page, 1, 'rag').innerHTML()).not.toContain('opacity: 0;');
-    await dragResizeHandle(page, 'rag', 95);
-    expect(await h.fieldCell(page, 1, 'rag').innerHTML()).toContain('opacity: 0;');
+  // The select/multiselect down arrow left the table entirely (074df44 --
+  // the whole cell is clickable; the slide-over keeps the arrow), so
+  // there's no caret left to fade at narrow widths.
+  test('table select and multiselect cells show no dropdown arrow, wide or narrow', async ({ page }) => {
+    for (const width of [160, 95]) {
+      await dragResizeHandle(page, 'rag', width);
+      await dragResizeHandle(page, 'teams', width);
+      await expect(h.fieldCell(page, 1, 'rag').locator('[data-testid=select-cell-arrow]')).toHaveCount(0);
+      await expect(h.fieldCell(page, 1, 'teams').locator('[data-testid=select-cell-arrow]')).toHaveCount(0);
+    }
   });
 
-  test('a bound select cell shows the bound glyph alongside the (still-present) caret, with the same fade treatment', async ({ page }) => {
+  test('a bound select cell shows the bound glyph (and, like every table select cell, no arrow)', async ({ page }) => {
     // Bound-field visibility redesign: the glyph is purely a local-record
     // lookup now -- a fresh project has no local derive recorded for
     // anything yet, so seed one directly (same local-only store a real
@@ -98,19 +103,10 @@ test.describe('Responsive column narrowing', () => {
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(300);
 
-    // The cell is always editable now, caret included -- the bound glyph
-    // is purely an informational annotation alongside it, not a
-    // replacement for it (unlike the old lock icon, which used to be
-    // the ONE thing shown in place of the caret on a locked cell).
+    // The bound glyph is purely informational; the cell stays editable.
     const html = await h.fieldCell(page, 1, 'type').innerHTML();
     expect(html).toContain('Linked to Issue');
-    expect(html).toContain('border-top: 7px solid var(--text-tertiary)');
-  });
-
-  test('multiselect-cell caret fades below 100px width, same as select', async ({ page }) => {
-    await dragResizeHandle(page, 'teams', 95);
-    const html = await h.fieldCell(page, 1, 'teams').innerHTML();
-    expect(html).toContain('opacity: 0');
+    await expect(h.fieldCell(page, 1, 'type').locator('[data-testid=select-cell-arrow]')).toHaveCount(0);
   });
 
   test('column resize floor is 28px, not 80px', async ({ page }) => {

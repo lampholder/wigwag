@@ -4984,6 +4984,11 @@ async function pushGithubFile({ fetchImpl, repo, path, branch, token, text, sha,
     const fileRes = await call('GET', buildGithubContentsUrl(repo, path, resolvedBranch));
     if (fileRes.ok && fileRes.data) {
       if (!sha || fileRes.data.sha !== sha) return { status: 'conflict' };
+    } else if (fileRes.status === 401) {
+      // A rejected token, same as everywhere else in this sequence -- a
+      // generic error here used to overwrite connect's clear "GitHub
+      // rejected this token" message with "GitHub returned 401".
+      return { status: 'unauthorized' };
     } else if (!fileRes.ok && fileRes.status !== 404) {
       return { status: 'error', message: 'GitHub returned ' + fileRes.status };
     }

@@ -14914,7 +14914,9 @@ class Component extends DCLogic {
       newIdentityEmailDraft: s.newIdentityEmailDraft,
       onNewIdentityEmailDraftChange: e => this.setState({ newIdentityEmailDraft: e.target.value }),
       onSubmitAddIdentity: () => { this.createIdentity(s.newIdentityLabelDraft, s.newIdentityEmailDraft); this.setState({ mobileAddIdentityOpen: false, newIdentityLabelDraft: '', newIdentityEmailDraft: '', mobileActiveSheet: null }); },
-      settingsSectionsList: settingsSectionDefs.map(d => ({
+      // AI Clients has no mobile page (it's for an assistant on the desktop
+      // app); listing it here opened a blank screen.
+      settingsSectionsList: settingsSectionDefs.filter(d => d.id !== 'aiClients').map(d => ({
         id: d.id, label: d.label, configured: d.configured,
         onPick: () => this.setState({ mobileSettingsSection: d.id })
       })),

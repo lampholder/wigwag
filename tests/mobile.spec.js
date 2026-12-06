@@ -484,7 +484,7 @@ test.describe('M5: add issue', () => {
   // (not just covered by an element Playwright still finds "behind").
   test('the composer renders on a real opaque background -- the list behind it is not visible', async ({ page }) => {
     await page.locator('[data-testid=mobile-add-fab]').click();
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.locator('[data-testid=mobile-add-page]').evaluate(el => getComputedStyle(el).backgroundColor)).not.toMatch(/^(rgba\(0, 0, 0, 0\)|transparent)?$/);
     const bg = await page.locator('[data-testid=mobile-add-page]').evaluate(el => getComputedStyle(el).backgroundColor);
     expect(bg).not.toBe('rgba(0, 0, 0, 0)');
     expect(bg).not.toBe('');

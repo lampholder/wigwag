@@ -202,8 +202,7 @@ test.describe('Kanban grouping', () => {
     const before = await noneCol.locator('[data-testid=kanban-card]').count();
 
     await sourceCard.dragTo(noneCol);
-    await page.waitForTimeout(400);
-
+    await expect(noneCol.locator('[data-testid=kanban-card]')).toHaveCount(before + 1);
     const after = await noneCol.locator('[data-testid=kanban-card]').count();
     expect(after).toBe(before + 1);
   });

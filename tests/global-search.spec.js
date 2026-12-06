@@ -249,8 +249,8 @@ test.describe('Global search: matching and results', () => {
   test('ArrowDown/ArrowUp move the active row, and only the active row shows the enter keycap', async ({ page }) => {
     await openGlobalSearch(page);
     await page.locator('[data-testid=global-search-input]').fill('es'); // matches several demo titles
-    await page.waitForTimeout(250);
     const rows = page.locator('[data-testid=global-search-result]');
+    await expect.poll(() => rows.count()).toBeGreaterThan(1);
     const count = await rows.count();
     expect(count).toBeGreaterThan(1);
 
@@ -273,8 +273,7 @@ test.describe('Global search: matching and results', () => {
     await expect.poll(() => rows.count()).toBeGreaterThan(1);
     const bg1Before = await rows.nth(1).evaluate(el => getComputedStyle(el).backgroundColor);
     await rows.nth(1).hover();
-    await page.waitForTimeout(100);
-    expect(await rows.nth(1).evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(bg1Before);
+    await expect.poll(() => rows.nth(1).evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(bg1Before);
   });
 });
 

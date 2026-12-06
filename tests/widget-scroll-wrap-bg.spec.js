@@ -14,7 +14,7 @@ test.describe('table-scroll-wrap background', () => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
     const widgetFrame = page.frameLocator('#widget').frameLocator('#frame');
     await widgetFrame.locator('[data-testid=btn-create-first-room-project]').click();
-    await page.waitForTimeout(600);
+    await expect.poll(() => widgetFrame.locator('[data-testid=table-scroll-wrap]').evaluate(el => getComputedStyle(el).backgroundColor)).not.toMatch(/^(rgba\(0, 0, 0, 0\)|transparent)$/);
 
     const bg = await widgetFrame.locator('[data-testid=table-scroll-wrap]').evaluate(el => getComputedStyle(el).backgroundColor);
     expect(bg).not.toBe('rgba(0, 0, 0, 0)');

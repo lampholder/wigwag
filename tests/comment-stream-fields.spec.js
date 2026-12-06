@@ -240,7 +240,7 @@ test.describe('Comment stream fields', () => {
     const targetCell = h.fieldCell(page, 1, colId);
     const heightBefore = (await targetCell.boundingBox()).height;
     await wrapItem.click();
-    await page.waitForTimeout(200);
+    await expect.poll(async () => (await targetCell.boundingBox()).height).toBeGreaterThan(heightBefore);
     const heightAfter = (await targetCell.boundingBox()).height;
     expect(heightAfter).toBeGreaterThan(heightBefore);
   });

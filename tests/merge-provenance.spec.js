@@ -912,7 +912,7 @@ test.describe('Merge provenance: the pre-merge gate and Merge History (tracker #
 
     await openMergeHistory(page);
     await page.locator('[data-testid=merge-history-item]').first().click();
-    await page.waitForTimeout(200);
+    await expect.poll(async () => (await page.locator('[data-testid=merge-field-row]').evaluateAll(els => els.map(e => e.getAttribute('data-field')))).sort()).toEqual(['title', 'type']);
     const fieldsShown = await page.locator('[data-testid=merge-field-row]').evaluateAll(els => els.map(e => e.getAttribute('data-field')));
     expect(fieldsShown.sort()).toEqual(['title', 'type']); // one bundle covers both the explicit and derived change
 

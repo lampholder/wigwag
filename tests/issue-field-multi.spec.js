@@ -360,7 +360,7 @@ test.describe('Multi-issue linking: a non-Title issue field holding 2+ entries',
       const row = page.locator('[data-testid="issues-popover-row"]').first();
       const bgBefore = await row.evaluate(el => getComputedStyle(el).backgroundColor);
       await row.hover();
-      await page.waitForTimeout(100);
+      await expect.poll(() => row.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(bgBefore);
       const bgDuring = await row.evaluate(el => getComputedStyle(el).backgroundColor);
       expect(bgDuring).not.toBe(bgBefore);
     });

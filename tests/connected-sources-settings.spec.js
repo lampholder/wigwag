@@ -344,7 +344,7 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
     await expect(page.locator('[data-testid=connector-name-input]')).toHaveValue('Broken');
 
     await page.locator('[data-testid=connector-pattern-regex-input]').first().fill('^BRK-\\d+$');
-    await page.waitForTimeout(150);
+    await expect.poll(() => page.locator('[data-testid=btn-save-connector]').evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe(disabledBg);
     const enabledBg = await page.locator('[data-testid=btn-save-connector]').evaluate(el => getComputedStyle(el).backgroundColor);
     expect(enabledBg).not.toBe(disabledBg);
   });
@@ -663,7 +663,8 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
     const settingsBefore = await page.locator('[data-testid=settings-modal]').boundingBox();
 
     await openBlankConnectorForm(page);
-    await page.waitForTimeout(350);
+    await expect.poll(async () => (await page.locator('[data-testid=settings-modal]').boundingBox()).x).toBeLessThan(-100); // slide finished
+    await expect.poll(async () => { const b = await page.locator('[data-testid=connector-form-modal]').boundingBox(); return Math.abs(b.x + b.width / 2 - 1280 / 2); }).toBeLessThan(10);
     const settingsDuring = await page.locator('[data-testid=settings-modal]').boundingBox();
     const editorSettled = await page.locator('[data-testid=connector-form-modal]').boundingBox();
     expect(settingsDuring.x).toBeLessThan(-100); // shifted fully off-screen left

@@ -103,8 +103,7 @@ test.describe('AI Access (wigwag-mcp-spec.md)', () => {
       await h.openSettingsSection(page, 'aiClients');
       await expect(page.locator('[data-testid=ai-client-name-input]')).toHaveValue('Claude Code');
       await page.locator('[data-testid=ai-client-revoke]').click();
-      await page.waitForTimeout(150);
-      expect(await page.locator('[data-testid=ai-client-row]').count()).toBe(0);
+      await expect(page.locator('[data-testid=ai-client-row]')).toHaveCount(0); // it was there -- waits for the revoke
     });
 
     test('sharing a project creates a grant visible in "currently shared with", revocable from there', async ({ page }) => {
@@ -113,8 +112,7 @@ test.describe('AI Access (wigwag-mcp-spec.md)', () => {
       await expect(page.locator('[data-testid=ai-access-grant-row]')).toHaveCount(1);
       await expect(page.locator('[data-testid=ai-access-grant-row]')).toContainText('Claude desktop');
       await page.locator('[data-testid=ai-access-revoke-grant]').click();
-      await page.waitForTimeout(150);
-      expect(await page.locator('[data-testid=ai-access-grant-row]').count()).toBe(0);
+      await expect(page.locator('[data-testid=ai-access-grant-row]')).toHaveCount(0); // it was there -- waits for the revoke
     });
 
     // Regression: openShareWithAiDialog() (seeds aiShareClientId with

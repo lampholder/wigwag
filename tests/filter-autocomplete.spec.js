@@ -391,20 +391,19 @@ test.describe('Filter bar: field:value autocomplete', () => {
   test('two tokens on the SAME field OR together; two tokens on DIFFERENT fields AND together', async ({ page }) => {
     const input = page.locator('[data-testid=filter-input]');
     await input.fill('RAG:"On track" RAG:"At risk"');
-    await page.waitForTimeout(300);
-    const orCount = await page.locator('[data-testid=row]').count();
-    let onTrack = 0, atRisk = 0;
-    for (const cell of await page.locator('[data-testid=field-cell][data-col=rag]').all()) {
-      const text = await cell.textContent();
-      if (text.includes('On track')) onTrack++;
-      if (text.includes('At risk')) atRisk++;
-    }
-    expect(orCount).toBe(onTrack + atRisk);
-    expect(orCount).toBeGreaterThan(0);
+    let orCount, onTrack, atRisk;
+    await expect(async () => { // retries until the filter has landed
+      orCount = await page.locator('[data-testid=row]').count();
+      const texts = await page.locator('[data-testid=field-cell][data-col=rag]').allTextContents();
+      onTrack = texts.filter(t => t.includes('On track')).length;
+      atRisk = texts.filter(t => t.includes('At risk')).length;
+      expect(orCount).toBe(onTrack + atRisk);
+      expect(orCount).toBeGreaterThan(0);
+    }).toPass();
 
     // AND across fields: combine with a Type that has zero overlap with RAG:On track
     await input.fill('RAG:"On track" Type:Chore');
-    await page.waitForTimeout(300);
+    await expect.poll(async () => (await page.locator('[data-testid=field-cell][data-col=type]').allTextContents()).every(t => t.includes('Chore'))).toBe(true);
     const bothCount = await page.locator('[data-testid=row]').count();
     expect(bothCount).toBeLessThanOrEqual(onTrack);
     for (const row of await page.locator('[data-testid=row]').all()) {
@@ -422,7 +421,7 @@ test.describe('Filter bar: field:value autocomplete', () => {
 
     // seed row 7's mitigation text is "Fallback to plain text export until fixed"
     await input.fill('Mitigation:fallback');
-    await page.waitForTimeout(300);
+    await expect.poll(async () => { const t = await page.locator('[data-testid=field-cell][data-col=mitigation]').allTextContents(); return t.length > 0 && t.every(x => /fallback/i.test(x)); }).toBe(true);
     const rowCount = await page.locator('[data-testid=row]').count();
     expect(rowCount).toBeGreaterThan(0);
     for (const cell of await page.locator('[data-testid=field-cell][data-col=mitigation]').all()) {
@@ -471,7 +470,7 @@ test.describe('Filter bar: field:value autocomplete', () => {
       const input = page.locator('[data-testid=filter-input]');
       await expect(page.locator('[data-testid=row]')).toHaveCount(9);
       await input.fill('RAG:"On track"');
-      await page.waitForTimeout(150);
+      await expect.poll(() => page.locator('[data-testid=row]').count()).toBeLessThan(9); // started at 9 -- waits for the filter
       const positiveCount = await page.locator('[data-testid=row]').count();
       expect(positiveCount).toBeGreaterThan(0);
       expect(positiveCount).toBeLessThan(9);

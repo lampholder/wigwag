@@ -50,10 +50,7 @@ test.describe('Cross-tab sync', () => {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(300);
-
-    const after = await h.colHeader(pageB, 'rag').boundingBox();
-    expect(after.width).toBeGreaterThan(before.width + 30);
+    await expect.poll(async () => (await h.colHeader(pageB, 'rag').boundingBox()).width).toBeGreaterThan(before.width + 30);
   });
 
   // Regression: persistColumnWidths() used to write unconditionally on

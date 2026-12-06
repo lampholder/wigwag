@@ -273,8 +273,7 @@ test.describe('Project panel sections', () => {
 
   test('the panel opens on Notes by default, and switching sections shows only that section\'s content', async ({ page }) => {
     await page.locator('[data-testid=btn-notes]').click();
-    await page.waitForTimeout(300);
-
+    await expect(page.locator('[data-testid=project-panel-nav-item]')).toHaveText(['Notes', 'Sync & Export', 'Merge history', 'Media', 'Share with AI', 'Danger Zone']);
     const navLabels = (await page.locator('[data-testid=project-panel-nav-item]').allTextContents()).map(t => t.trim());
     expect(navLabels).toEqual(['Notes', 'Sync & Export', 'Merge history', 'Media', 'Share with AI', 'Danger Zone']); // tracker #124 (5c3051e9); Media added for e16588b6; Share with AI for MCP (it explains it needs the desktop app elsewhere)
     await expect(page.locator('[data-testid=notes-body-wrap]')).toBeVisible();

@@ -28,7 +28,7 @@ test.describe('Header generated background', () => {
 
     await h.openTrackerSwitcher(page);
     await h.createNamedBlankProject(page, 'A second project for its own mesh');
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.locator('[data-testid=header-pattern-mount] canvas').evaluate(el => el.toDataURL())).not.toBe(before);
 
     const after = await page.locator('[data-testid=header-pattern-mount] canvas').evaluate(el => el.toDataURL());
     expect(after).not.toBe(before);
@@ -69,7 +69,7 @@ test.describe('Header generated background', () => {
 
     await page.evaluate(() => localStorage.setItem('wigwag.appearance', 'dark'));
     await page.reload();
-    await page.waitForTimeout(200);
+    await expect.poll(async () => lightness(await page.locator('[data-testid=identity-title-prefix]').evaluate(el => getComputedStyle(el).color))).toBeGreaterThan(0.6);
     const darkPrefixColor = await page.locator('[data-testid=identity-title-prefix]').evaluate(el => getComputedStyle(el).color);
     const darkTitleColor = await page.locator('[data-testid=tracker-name-title]').evaluate(el => getComputedStyle(el).color);
     expect(lightness(darkPrefixColor)).toBeGreaterThan(0.6); // near-white ink over the dark wash

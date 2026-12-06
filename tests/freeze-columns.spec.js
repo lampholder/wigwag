@@ -127,7 +127,7 @@ test.describe('Freeze columns', () => {
     const ragHeader = page.locator('[data-testid=col-header][data-col=rag]');
     await ragHeader.hover();
     await page.mouse.wheel(0, 300);
-    await page.waitForTimeout(150);
+    await expect.poll(() => wrap.evaluate(el => el.scrollTop)).toBeGreaterThan(before);
     const after = await wrap.evaluate(el => el.scrollTop);
     expect(after).toBeGreaterThan(before);
   });

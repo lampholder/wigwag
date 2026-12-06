@@ -30,7 +30,7 @@ test.describe('Tracker switcher', () => {
 
     await h.openTrackerSwitcher(page);
     await page.mouse.move(700, 700);
-    await page.waitForTimeout(150);
+    await expect.poll(() => pill.evaluate(el => getComputedStyle(el).borderColor)).not.toBe('rgba(0, 0, 0, 0)');
     const openBorder = await pill.evaluate(el => getComputedStyle(el).borderColor);
     expect(openBorder).not.toBe('rgba(0, 0, 0, 0)');
 

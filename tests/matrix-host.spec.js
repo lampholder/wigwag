@@ -86,7 +86,7 @@ test.describe('wigwag-matrix-host.html: connecting', () => {
     await page.locator('#connectBtn').click();
 
     await expect(page.locator('#setup')).toBeHidden();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     // Project creation is moderator-gated now (Tom's explicit call) --
     // Room Scoped Widget Mode has a real "no projects yet" state instead
     // of always synthesizing a default project the moment a room is
@@ -142,7 +142,7 @@ test.describe('wigwag-matrix-host.html: connecting', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill('#my-alias:example.org');
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
   });
 
   test('existing history in the room is reflected in the tracker on first connect', async ({ page }) => {
@@ -176,7 +176,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     return state;
   }
 
@@ -389,7 +389,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const projectCountAfterSecond = await page.evaluate((key) => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.length, milestonesKey);
     expect(projectCountAfterSecond).toBe(projectCountAfterFirst);
@@ -426,7 +426,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame2 = page.frameLocator('#frame');
     await expect(frame2.locator('[data-testid=col-header][data-col="type"]')).toHaveCount(0);
@@ -464,7 +464,7 @@ test.describe('wigwag-matrix-host.html: Room Scoped Widget Mode never persists c
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame = page.frameLocator('#frame');
     await frame.locator('body').click();
@@ -1294,7 +1294,7 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await expect(page.frameLocator('#frame').locator('[data-testid=row]')).toContainText('Untagged issue');
   });
 
@@ -1316,7 +1316,7 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await page.waitForTimeout(300);
 
     const frame = page.frameLocator('#frame');
@@ -1346,7 +1346,7 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await page.waitForTimeout(300);
 
     // The room's own default (untagged) project opens first automatically.
@@ -1387,7 +1387,7 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await page.waitForTimeout(300);
 
     const frame = page.frameLocator('#frame');
@@ -1513,7 +1513,7 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await page.waitForTimeout(300);
 
     const frame = page.frameLocator('#frame');
@@ -2008,7 +2008,7 @@ test.describe('wigwag-matrix-host.html: connect pulls the FULL room history, not
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame = page.frameLocator('#frame');
     await frame.locator('[data-testid=btn-switcher]').first().click();
@@ -2072,7 +2072,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame = page.frameLocator('#frame');
     await frame.locator('[data-testid=btn-switcher]').first().click();
@@ -2098,7 +2098,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame = page.frameLocator('#frame');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(2);
@@ -2122,7 +2122,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame = page.frameLocator('#frame');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1); // only the plain entry's issue -- the unresolvable snapshot contributed nothing
@@ -2144,7 +2144,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame = page.frameLocator('#frame');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
@@ -2161,7 +2161,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     // 40 issues -- large enough that the OLD chunked design (25/chunk)
     // would have needed 2+ chunk events plus a manifest; the media-blob
@@ -2214,7 +2214,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await expect.poll(() => page.evaluate(() => ((JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
     const existingProjectId = await page.evaluate(() =>
       JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
@@ -2272,7 +2272,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     // First real poll tick (~5s after connect): lazily seeds this
     // project's "last snapshotted at" clock to roughly now (never having
@@ -2358,7 +2358,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await expect.poll(() => page.evaluate(() => ((JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
     const projectId = await page.evaluate(() =>
       JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
@@ -2385,7 +2385,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     // Tracker #149, live-reported: this exact scenario (a large import
     // hitting real homeserver rate limiting) used to drop the project's
@@ -2434,7 +2434,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     // A real, SIGNED field:__project_name__ history entry, not just the
     // local-only PROJECTS_KEY.milestones[].name metadata a bare `name:`
@@ -2471,7 +2471,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
 
     const frame2 = page.frameLocator('#frame');
     await frame2.locator('[data-testid=btn-switcher]').first().click();
@@ -2525,7 +2525,7 @@ test.describe('wigwag-matrix-host.html: a deleted issue survives a real reconnec
       await page.locator('#accessToken').fill('tok123');
       await page.locator('#roomId').fill(ROOM_ID);
       await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible();
+      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
       await page.waitForTimeout(300);
     };
 
@@ -2571,7 +2571,7 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await page.waitForTimeout(300);
 
     // Drives wigwag.html's REAL import flow (same file-based "genuinely
@@ -2787,7 +2787,7 @@ test.describe('wigwag-matrix-host.html: cosmetic prefs are scoped per room, not 
       await page.locator('#accessToken').fill('tok123');
       await page.locator('#roomId').fill(roomId);
       await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible();
+      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
       await page.waitForTimeout(300);
     };
 
@@ -2855,7 +2855,7 @@ test.describe('wigwag-matrix-host.html: a project adopted in one room never leak
       await page.locator('#accessToken').fill('tok123');
       await page.locator('#roomId').fill(roomId);
       await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible();
+      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
       await page.waitForTimeout(300);
     };
 
@@ -2946,7 +2946,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await h.waitForBootSplashGone(page.frameLocator('#frame'));
     await page.waitForTimeout(300);
     return state;
@@ -3414,7 +3414,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       await page.locator('#accessToken').fill('tok123');
       await page.locator('#roomId').fill(ROOM_ID);
       await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible();
+      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
       await page.waitForTimeout(600);
       await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
     });
@@ -3517,7 +3517,7 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await page.waitForTimeout(300);
     const frame = page.frameLocator('#frame');
     await frame.locator('[data-testid=btn-switcher]').first().click();
@@ -3532,7 +3532,7 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
     await page.locator('#accessToken').fill('tok123');
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     await page.waitForTimeout(300);
     const frame = page.frameLocator('#frame');
     await frame.locator('[data-testid=btn-switcher]').first().click();

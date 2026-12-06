@@ -429,8 +429,7 @@ test.describe('GitHub repo sync', () => {
     const beforePush = gh.pushCount;
     await h.clickFieldToEdit(page, 4, 'rag');
     await page.locator('div[style*="z-index: 75"]').getByText('Off track').click();
-    await page.waitForTimeout(500); // past the (shrunk) push debounce
-    expect(gh.pushCount).toBeGreaterThan(beforePush);
+    await expect.poll(() => gh.pushCount, { timeout: 10000 }).toBeGreaterThan(beforePush); // past the (shrunk) push debounce
   });
 
   // The footer is the only sync-status indicator now (the header pill it

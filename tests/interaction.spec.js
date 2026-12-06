@@ -3051,7 +3051,7 @@ test.describe('Wrap vs truncate per column', () => {
     expect(after.height).toBeGreaterThan(before.height + 10);
   });
 
-  test('a text-type column gets its own "Wrap text" item in the column menu', async ({ page }) => {
+  test('a text-type column gets its own Lines choice in the column menu', async ({ page }) => {
     // 'mitigation' is a multiline markdown field -- its at-rest display is
     // a rendered-markdown div, not a plain white-space:nowrap span (see
     // select-fields.spec.js's "Text fields: multiline markdown" for the
@@ -3073,7 +3073,7 @@ test.describe('Wrap vs truncate per column', () => {
     await expect.poll(() => md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
 
     await h.openColumnMenu(page, 'mitigation');
-    const wrapItem = page.locator('[data-testid=col-wrap-toggle]');
+    const wrapItem = page.locator('[data-testid=col-lines-six]');
     await expect(wrapItem).toBeVisible();
     await wrapItem.click();
     await page.waitForTimeout(150);
@@ -3087,6 +3087,7 @@ test.describe('Wrap vs truncate per column', () => {
   test('a select-type column has no "Wrap text" item -- it renders as pills, not truncatable prose', async ({ page }) => {
     await h.openColumnMenu(page, 'rag');
     await expect(page.locator('[data-testid=col-wrap-toggle]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=col-lines]')).toHaveCount(0);
   });
 
   test('wrap preferences persist across reload and are excluded from export', async ({ page }) => {
@@ -3097,7 +3098,7 @@ test.describe('Wrap vs truncate per column', () => {
     await h.clickFieldToEdit(page, 2, 'mitigation');
     await h.typeAndCommit(page, LONG_TEXT);
     await h.openColumnMenu(page, 'mitigation');
-    await page.locator('[data-testid=col-wrap-toggle]').click();
+    await page.locator('[data-testid=col-lines-six]').click();
     await page.waitForTimeout(150);
 
     await page.reload();
@@ -4052,4 +4053,24 @@ test.describe('measureTableOverflow perf gate', () => {
     const calls = await page.evaluate(() => window.__rowQueryCalls);
     expect(calls).toBeGreaterThanOrEqual(1);
   });
+});
+
+// Live-reported (Tom): the add-item bar's "+" drifted 6px left of the row
+// checkboxes once the row gutter made room for the drag grip. Both now take
+// the same offset, in the browser and in the Tauri window alike.
+test.describe('add-item bar alignment', () => {
+  for (const tauri of [false, true]) {
+    test('the + is centred on the row checkboxes' + (tauri ? ' (Tauri window)' : ''), async ({ page }) => {
+      if (tauri) await page.addInitScript(() => { window.__TAURI__ = window.__TAURI__ || {}; window.__TAURI__.window = { getCurrentWindow: () => ({ minimize() {}, toggleMaximize() {}, close() {}, setTitle: () => Promise.resolve() }) }; });
+      await h.gotoTracker(page);
+      const centres = await page.evaluate(() => {
+        const plus = document.querySelector('[data-testid=add-item-plus]');
+        const r = document.createRange(); r.selectNodeContents(plus);
+        const p = r.getBoundingClientRect();
+        const cb = document.querySelector('[data-testid=row-select-checkbox]').getBoundingClientRect();
+        return { plus: p.left + p.width / 2, checkbox: cb.left + cb.width / 2 };
+      });
+      expect(Math.abs(centres.plus - centres.checkbox)).toBeLessThanOrEqual(1);
+    });
+  }
 });

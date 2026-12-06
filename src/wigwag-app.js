@@ -1659,8 +1659,6 @@ class Component extends DCLogic {
       localStorage.setItem(WRAP_KEY, JSON.stringify(all));
     } catch (e) { console.warn('[tracker] failed to save wrap preferences:', e); }
   }
-  // Turning Wrap text off also turns No truncation off (tracker f900d357):
-  // No truncation only means anything while wrapping is on.
   toggleColumnWrap(colId) {
     this.setState(s => {
       const wrapOn = !s.columnWrap[colId];
@@ -1669,8 +1667,34 @@ class Component extends DCLogic {
       return next;
     });
   }
-  // "No truncation" (tracker f900d357): a sub-option of Wrap text, stored
-  // per device and per project exactly like columnWrap.
+  // A markdown column's Lines choice (tracker f900d357): 1 line, 6 lines or
+  // All. Stored as the same two per-device settings it replaced (columnWrap,
+  // columnNoTruncate), so earlier preferences carry over: 'one' = wrap off,
+  // 'six' = wrap on, 'all' = wrap on + no truncation.
+  columnLinesFor(colId) {
+    if (!this.state.columnWrap[colId]) return 'one';
+    return this.state.columnNoTruncate[colId] ? 'all' : 'six';
+  }
+  setColumnLines(colId, mode) {
+    this.setState(s => ({
+      columnWrap: { ...s.columnWrap, [colId]: mode !== 'one' },
+      columnNoTruncate: { ...s.columnNoTruncate, [colId]: mode === 'all' }
+    }));
+  }
+  linesChoiceProps(colId) {
+    const cur = this.columnLinesFor(colId);
+    const props = {};
+    [['One', 'one'], ['Six', 'six'], ['All', 'all']].forEach(([k, mode]) => {
+      const on = cur === mode;
+      props['lines' + k + 'Checked'] = on ? 'true' : 'false';
+      props['lines' + k + 'Style'] = on
+        ? 'background: var(--surface); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,0.12); font-weight:600;'
+        : 'background: transparent; color: var(--text-secondary);';
+      props['onLines' + k] = () => this.setColumnLines(colId, mode);
+    });
+    return props;
+  }
+  // Stored per device and per project exactly like columnWrap.
   columnNoTruncateFor(id) {
     try {
       const raw = localStorage.getItem(NO_TRUNCATE_KEY);
@@ -1689,10 +1713,6 @@ class Component extends DCLogic {
       all[key] = this.state.columnNoTruncate;
       localStorage.setItem(NO_TRUNCATE_KEY, JSON.stringify(all));
     } catch (e) { console.warn('[tracker] failed to save no-truncation preferences:', e); }
-  }
-  toggleColumnNoTruncate(colId) {
-    if (!this.state.columnWrap[colId]) return; // disabled while Wrap text is off
-    this.setState(s => ({ columnNoTruncate: { ...s.columnNoTruncate, [colId]: !s.columnNoTruncate[colId] } }));
   }
   columnShowsAllLines(colId) { return !!(this.state.columnWrap[colId] && this.state.columnNoTruncate[colId]); }
   wrapStyleFor(colId) {
@@ -14045,14 +14065,11 @@ class Component extends DCLogic {
         onSelectAllFilter: () => this.selectAllColumnFilter(id, allFilterIds),
         isTextLike, wrapEnabled: !!s.columnWrap[id],
         onToggleWrap: () => this.toggleColumnWrap(id),
-        // No truncation sits under Wrap text for the markdown-rendered
-        // columns only -- issue-type columns wrap with no clamp already.
-        hasNoTruncate: def.type === 'text' || def.type === 'commentStream',
-        noTruncateEnabled: !!(s.columnWrap[id] && s.columnNoTruncate[id]),
-        noTruncateDisabled: !s.columnWrap[id],
-        noTruncateAriaDisabled: s.columnWrap[id] ? 'false' : 'true',
-        noTruncateStyle: s.columnWrap[id] ? 'cursor:pointer;' : 'cursor:default; opacity:0.45;',
-        onToggleNoTruncate: () => this.toggleColumnNoTruncate(id)
+        // Markdown-rendered columns get a three-way Lines choice in place of
+        // Wrap text; issue-type columns keep Wrap text, which has no line cap.
+        hasLinesChoice: def.type === 'text' || def.type === 'commentStream',
+        hasWrapToggle: isTextLike && !(def.type === 'text' || def.type === 'commentStream'),
+        ...this.linesChoiceProps(id)
       };
       return col;
     });

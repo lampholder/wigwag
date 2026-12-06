@@ -223,7 +223,7 @@ test.describe('Comment stream fields', () => {
     await expect(page.locator('[data-testid=bulk-field-row]').filter({ hasText: 'Update' })).toHaveCount(0);
   });
 
-  test('offers "Wrap text" like any other text-like column, and toggling it grows the cell to fit multi-line text', async ({ page }) => {
+  test('offers the Lines choice like any other markdown column, and 6 lines grows the cell to fit multi-line text', async ({ page }) => {
     await addCommentStreamField(page, 'Update');
     const colId = await colIdFor(page, 'Update');
     const longText = 'This is a fairly long update message that should wrap across multiple lines once wrapping is turned on for this column, rather than staying truncated with an ellipsis on one line only.';
@@ -234,7 +234,7 @@ test.describe('Comment stream fields', () => {
 
     await page.locator('[data-testid=col-header]').filter({ hasText: 'Update' }).locator('[data-testid=col-menu-trigger]').click();
     await page.waitForTimeout(150);
-    const wrapItem = page.locator('[data-testid=col-wrap-toggle]');
+    const wrapItem = page.locator('[data-testid=col-lines-six]');
     await expect(wrapItem).toBeVisible();
 
     const targetCell = h.fieldCell(page, 1, colId);

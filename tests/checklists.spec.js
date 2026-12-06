@@ -95,7 +95,7 @@ test.describe('Checklists: ticking', () => {
   test.beforeEach(async ({ page }) => {
     await h.gotoTracker(page);
     await h.openColumnMenu(page, 'mitigation');
-    await page.locator('[data-testid=col-wrap-toggle]').click();
+    await page.locator('[data-testid=col-lines-six]').click();
     await page.keyboard.press('Escape');
     await page.mouse.click(5, 880);
   });
@@ -202,50 +202,56 @@ test.describe('Checklists: ticking', () => {
   });
 });
 
-test.describe('Checklists: No truncation', () => {
+test.describe('Checklists: Lines (1 line / 6 lines / All)', () => {
   test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
   const LONG = Array.from({ length: 10 }, (_, i) => '- [ ] item ' + (i + 1)).join('\n');
+  const checked = page => page.locator('[data-testid=col-lines] [aria-checked=true]');
 
-  test('No truncation sits under Wrap text, disabled until wrap is on; with both on the cell shows every line', async ({ page }) => {
+  test('a markdown column offers one three-way Lines choice; each setting gives its own height', async ({ page }) => {
     await setMitigation(page, 1, LONG);
     const md = h.fieldCell(page, 1, 'mitigation').locator('[data-testid=text-field-md]');
     await h.openColumnMenu(page, 'mitigation');
-    const nt = page.locator('[data-testid=col-no-truncate-toggle]');
-    await expect(nt).toHaveAttribute('aria-disabled', 'true');
-    await nt.dispatchEvent('click'); // does nothing while wrap is off (Playwright itself won't click an aria-disabled item)
-    await expect(nt).not.toContainText('✓');
+    await expect(page.locator('[data-testid=col-wrap-toggle]')).toHaveCount(0);
+    await expect(checked(page)).toHaveCount(1);
+    await expect(checked(page)).toHaveAttribute('data-testid', 'col-lines-one');
+    const oneHeight = (await md.boundingBox()).height;
 
-    await page.locator('[data-testid=col-wrap-toggle]').click();
+    await page.locator('[data-testid=col-lines-six]').click();
+    await expect(checked(page)).toHaveAttribute('data-testid', 'col-lines-six');
     await expect(md).toHaveClass(/md-body-wrapped/);
-    const clampedHeight = (await md.boundingBox()).height;
-    await expect(nt).toHaveAttribute('aria-disabled', 'false');
-    await nt.click();
-    await expect(nt).toContainText('✓');
+    await expect.poll(async () => (await md.boundingBox()).height).toBeGreaterThan(oneHeight + 30);
+    const sixHeight = (await md.boundingBox()).height;
+
+    await page.locator('[data-testid=col-lines-all]').click();
+    await expect(checked(page)).toHaveAttribute('data-testid', 'col-lines-all');
     await expect(md).toHaveClass(/md-body-full/);
-    await expect.poll(async () => (await md.boundingBox()).height).toBeGreaterThan(clampedHeight + 30);
+    await expect.poll(async () => (await md.boundingBox()).height).toBeGreaterThan(sixHeight + 30);
     await expect(md.locator('li.md-task').last()).toBeVisible();
+
+    // Straight from All back to 1 line, no intermediate step needed.
+    await page.locator('[data-testid=col-lines-one]').click();
+    await expect(checked(page)).toHaveAttribute('data-testid', 'col-lines-one');
+    await expect.poll(async () => (await md.boundingBox()).height).toBeLessThan(oneHeight + 2);
   });
 
-  test('turning Wrap text off clears No truncation, and both settings persist across reload', async ({ page }) => {
+  test('the choice persists across reload, and 6 lines after All really is 6 again', async ({ page }) => {
     await h.openColumnMenu(page, 'mitigation');
-    await page.locator('[data-testid=col-wrap-toggle]').click();
-    await page.locator('[data-testid=col-no-truncate-toggle]').click();
+    await page.locator('[data-testid=col-lines-all]').click();
+    await expect(checked(page)).toHaveAttribute('data-testid', 'col-lines-all');
     await page.reload({ waitUntil: 'networkidle' });
     await h.waitForBootSplashGone(page);
     await h.openColumnMenu(page, 'mitigation');
-    await expect(page.locator('[data-testid=col-wrap-toggle]')).toContainText('✓');
-    await expect(page.locator('[data-testid=col-no-truncate-toggle]')).toContainText('✓');
-
-    await page.locator('[data-testid=col-wrap-toggle]').click(); // wrap off
-    await expect(page.locator('[data-testid=col-no-truncate-toggle]')).not.toContainText('✓');
-    await expect(page.locator('[data-testid=col-no-truncate-toggle]')).toHaveAttribute('aria-disabled', 'true');
-    await page.locator('[data-testid=col-wrap-toggle]').click(); // wrap back on: No truncation stays off
-    await expect(page.locator('[data-testid=col-no-truncate-toggle]')).not.toContainText('✓');
+    await expect(checked(page)).toHaveAttribute('data-testid', 'col-lines-all');
+    await page.locator('[data-testid=col-lines-six]').click();
+    await page.reload({ waitUntil: 'networkidle' });
+    await h.waitForBootSplashGone(page);
+    await h.openColumnMenu(page, 'mitigation');
+    await expect(checked(page)).toHaveAttribute('data-testid', 'col-lines-six');
   });
 
-  test('only markdown text columns offer No truncation', async ({ page }) => {
-    await h.openColumnMenu(page, 'linked'); // an issue-type column: wraps with no clamp already
+  test('an issue-type column keeps the plain Wrap text toggle and no Lines choice', async ({ page }) => {
+    await h.openColumnMenu(page, 'linked'); // wraps with no line cap already
     await expect(page.locator('[data-testid=col-wrap-toggle]')).toHaveCount(1);
-    await expect(page.locator('[data-testid=col-no-truncate-toggle]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=col-lines]')).toHaveCount(0);
   });
 });

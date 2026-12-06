@@ -563,14 +563,14 @@ test.describe('Text fields: multiline markdown', () => {
   // even when the content fit -- now a plain single-line nowrap+ellipsis
   // (md-body-oneline). "Wrap text" on is unchanged: a genuine
   // -webkit-line-clamp:6 (md-body-wrapped).
-  test('"Wrap text" toggles between a single-line ellipsis and a 6-line clamp', async ({ page }) => {
+  test('Lines switches between a single-line ellipsis and a 6-line clamp', async ({ page }) => {
     const md = h.fieldCell(page, 7, 'mitigation').locator('[data-testid=text-field-md]');
     await expect(md).toHaveClass(/md-body-oneline/);
     await expect.poll(() => md.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('nowrap');
     await expect.poll(() => md.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
 
     await h.openColumnMenu(page, 'mitigation');
-    await page.locator('[data-testid=col-wrap-toggle]').click();
+    await page.locator('[data-testid=col-lines-six]').click();
     await expect(md).toHaveClass(/md-body-wrapped/);
     await expect.poll(() => md.evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('6');
   });
@@ -746,6 +746,7 @@ test.describe('Date fields', () => {
     const colId = await addDateField(page, 'Due date');
     await h.openColumnMenu(page, colId);
     await expect(page.locator('[data-testid=col-wrap-toggle]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=col-lines]')).toHaveCount(0);
     await expect(page.locator('[data-testid=col-filter-option]')).toHaveCount(0);
   });
 

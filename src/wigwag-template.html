@@ -62,6 +62,9 @@
     .md-body p { margin:0 0 10px; }
     .md-body p:last-child { margin-bottom:0; }
     .md-body ul, .md-body ol { margin:0 0 10px; padding-left:20px; }
+    /* A list ending the body gets no trailing gap, like a last <p> -- it
+       left a blank line's worth of space at the bottom of a cell. */
+    .md-body ul:last-child, .md-body ol:last-child { margin-bottom:0; }
     .md-body li { margin-bottom:4px; }
     .md-body code { font-family:ui-monospace,monospace; font-size:12px; background:var(--surface-selected); padding:1px 5px; border-radius:4px; }
     .md-body pre { margin:0 0 10px; padding:10px 12px; background:var(--surface-hover); border-radius:6px; overflow:auto; }
@@ -83,7 +86,7 @@
     .md-body-oneline { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .md-body-oneline p { display:inline; margin:0; }
     .md-body-wrapped { display:-webkit-box; -webkit-line-clamp:6; -webkit-box-orient:vertical; overflow:hidden; }
-    /* Wrap text + No truncation (tracker f900d357): no clamp at all, the
+    /* Lines: All (tracker f900d357): no clamp at all, the
        cell shows every line and the row grows to fit. */
     .md-body-full { white-space:normal; overflow:visible; }
     /* Checklists (tracker f900d357): GitHub task-list items rendered as
@@ -91,12 +94,13 @@
        made of tasks loses its indent so boxes line up with the prose;
        nested task lists indent under their parent's text. */
     .md-body ul:has(> li.md-task), .md-body ol:has(> li.md-task) { padding-left:0; }
-    /* Block (not flex) with the box absolutely placed in a hanging indent:
+    /* Block (not flex) with the box absolutely placed in a hanging indent
+       (centred on the first line, 1px low to match lowercase text):
        the item's text stays ordinary line boxes, so Wrap text's 6-line
        clamp counts it like any other text. Nested lists indent under it. */
     .md-body li.md-task { list-style:none; position:relative; padding-left:20px; margin-bottom:1px; }
     .md-body li.md-task > ul, .md-body li.md-task > ol { margin:2px 0 0; padding-left:0; }
-    .md-task-box { -webkit-appearance:none; appearance:none; position:absolute; left:0; top:calc(0.5lh - 6.5px); box-sizing:border-box; width:13px; height:13px; margin:0; border:1.5px solid var(--text-tertiary); border-radius:3px; background:var(--surface) center / 85% no-repeat; cursor:pointer; transition:box-shadow 0.12s ease, border-color 0.12s ease; }
+    .md-task-box { -webkit-appearance:none; appearance:none; position:absolute; left:0; top:calc(0.5lh - 5.5px); box-sizing:border-box; width:13px; height:13px; margin:0; border:1.5px solid var(--text-tertiary); border-radius:3px; background:var(--surface) center / 85% no-repeat; cursor:pointer; transition:box-shadow 0.12s ease, border-color 0.12s ease; }
     .md-task-box:checked { background-color:var(--accent-fill); border-color:var(--accent-fill); background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
     .md-task-box:focus-visible { outline:2px solid var(--accent-fill); outline-offset:1px; }
     .md-task-box:disabled { cursor:default; opacity:0.55; }
@@ -106,7 +110,7 @@
     [data-task-mode="line"] li.md-task:hover:not(:has(li.md-task:hover)):not(:has(> .md-task-box:disabled)) { background:var(--surface-hover); }
     [data-task-mode="line"] li.md-task:has(> .md-task-box:disabled) { cursor:default; }
     [data-task-mode="line"] li.md-task:hover > .md-task-box:not(:checked):not(:disabled) { border-color:var(--text-secondary); }
-    [data-task-mode="line"] .md-task-box { left:6px; top:calc(2px + 0.5lh - 7.5px); width:15px; height:15px; border-radius:4px; }
+    [data-task-mode="line"] .md-task-box { left:6px; top:calc(2px + 0.5lh - 6.5px); width:15px; height:15px; border-radius:4px; }
     /* Wrap text off: lists flow inline like paragraphs already do (see
        .md-body-oneline p above), so the cell really is one line with an
        ellipsis -- a block list used to show every item regardless. */
@@ -964,20 +968,26 @@
                 </div>
                 <sc-if value="{{ seg.col.isTextLike }}">
                   <div style="border-top:1px solid var(--border-subtle);"></div>
-                  <div data-testid="col-wrap-toggle" sc-camel-on-click="{{ seg.col.onToggleWrap }}" style="padding:8px 14px; font-size:13px; cursor:pointer; display:flex; align-items:center; gap:10px; justify-content:space-between;" style-hover="background: var(--surface-hover);">
-                    <span style="display:flex; align-items:center; gap:10px; color: var(--n10);">
-                      <svg width="15" height="15" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="4" x2="14" y2="4"></line><line x1="2" y1="8" x2="14" y2="8"></line><path d="M2 12h8a2 2 0 0 0 0-4"></path><path d="M8 10.5L6.5 12L8 13.5"></path></svg>
-                      <span>Wrap text</span>
-                    </span>
-                    <sc-if value="{{ seg.col.wrapEnabled }}"><span>✓</span></sc-if>
-                  </div>
-                  <sc-if value="{{ seg.col.hasNoTruncate }}">
-                    <div data-testid="col-no-truncate-toggle" role="menuitemcheckbox" aria-checked="{{ seg.col.noTruncateEnabled }}" aria-disabled="{{ seg.col.noTruncateAriaDisabled }}" sc-camel-on-click="{{ seg.col.onToggleNoTruncate }}" style="padding:8px 14px 8px 38px; font-size:13px; display:flex; align-items:center; gap:10px; justify-content:space-between; {{ seg.col.noTruncateStyle }}" style-hover="background: var(--surface-hover);">
+                  <sc-if value="{{ seg.col.hasWrapToggle }}">
+                    <div data-testid="col-wrap-toggle" sc-camel-on-click="{{ seg.col.onToggleWrap }}" style="padding:8px 14px; font-size:13px; cursor:pointer; display:flex; align-items:center; gap:10px; justify-content:space-between;" style-hover="background: var(--surface-hover);">
                       <span style="display:flex; align-items:center; gap:10px; color: var(--n10);">
-                        <svg width="15" height="15" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="3" x2="14" y2="3"></line><line x1="2" y1="6.5" x2="14" y2="6.5"></line><line x1="2" y1="10" x2="8" y2="10"></line><path d="M11.5 8.5v6"></path><path d="M9.5 12.5l2 2 2-2"></path></svg>
-                        <span>No truncation</span>
+                        <svg width="15" height="15" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="4" x2="14" y2="4"></line><line x1="2" y1="8" x2="14" y2="8"></line><path d="M2 12h8a2 2 0 0 0 0-4"></path><path d="M8 10.5L6.5 12L8 13.5"></path></svg>
+                        <span>Wrap text</span>
                       </span>
-                      <sc-if value="{{ seg.col.noTruncateEnabled }}"><span>✓</span></sc-if>
+                      <sc-if value="{{ seg.col.wrapEnabled }}"><span>✓</span></sc-if>
+                    </div>
+                  </sc-if>
+                  <sc-if value="{{ seg.col.hasLinesChoice }}">
+                    <div data-testid="col-lines" style="padding:8px 14px 10px; font-size:13px; display:flex; flex-direction:column; align-items:stretch; gap:7px;">
+                      <span style="display:flex; align-items:center; gap:10px; color: var(--n10); white-space:nowrap;">
+                        <svg width="15" height="15" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="3" x2="14" y2="3"></line><line x1="2" y1="6.5" x2="14" y2="6.5"></line><line x1="2" y1="10" x2="8" y2="10"></line><path d="M11.5 8.5v6"></path><path d="M9.5 12.5l2 2 2-2"></path></svg>
+                        <span>Lines</span>
+                      </span>
+                      <span role="radiogroup" aria-label="Lines shown per cell" style="display:flex; gap:2px; padding:2px; border-radius:6px; background: var(--surface-selected);">
+                        <span data-testid="col-lines-one" role="menuitemradio" aria-checked="{{ seg.col.linesOneChecked }}" sc-camel-on-click="{{ seg.col.onLinesOne }}" style="flex:1; text-align:center; padding:3px 0; border-radius:4px; cursor:pointer; font-size:12px; {{ seg.col.linesOneStyle }}">1 line</span>
+                        <span data-testid="col-lines-six" role="menuitemradio" aria-checked="{{ seg.col.linesSixChecked }}" sc-camel-on-click="{{ seg.col.onLinesSix }}" style="flex:1; text-align:center; padding:3px 0; border-radius:4px; cursor:pointer; font-size:12px; {{ seg.col.linesSixStyle }}">6 lines</span>
+                        <span data-testid="col-lines-all" role="menuitemradio" aria-checked="{{ seg.col.linesAllChecked }}" sc-camel-on-click="{{ seg.col.onLinesAll }}" style="flex:1; text-align:center; padding:3px 0; border-radius:4px; cursor:pointer; font-size:12px; {{ seg.col.linesAllStyle }}">All</span>
+                      </span>
                     </div>
                   </sc-if>
                 </sc-if>
@@ -1616,7 +1626,7 @@
   <sc-if value="{{ !bulkPaste }}" hint-placeholder-val="{{ true }}">
   <div style="padding: 16px 28px; flex-shrink:0;">
     <div sc-camel-on-click="{{ onAddItemBoxClick }}" style="display:flex; align-items:center; border:1px solid {{ addItemBorderColor }}; box-shadow: 0 1px 3px var(--sh7); border-radius:8px; background:var(--surface-page); padding:10px 14px 10px 0; cursor: {{ addItemCursor }};">
-      <span sc-camel-on-click="{{ onAddItemPlusClick }}" style="cursor:pointer; color: var(--text-muted); font-size:16px; line-height:1; width:56px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">+</span>
+      <span data-testid="add-item-plus" sc-camel-on-click="{{ onAddItemPlusClick }}" style="cursor:pointer; color: var(--text-muted); font-size:16px; line-height:1; width:56px; box-sizing:border-box; padding-left: {{ gutterCheckboxMarginLeft }}; flex-shrink:0; display:flex; align-items:center; justify-content:center;">+</span>
       <sc-if value="{{ addItemOpen }}" hint-placeholder-val="{{ false }}">
         <div style="position:relative; flex:1; min-width:0;">
           <input data-testid="add-item-input" sc-camel-auto-focus="{{ true }}" placeholder="{{ addItemNativePlaceholder }}" value="{{ addItemDraft }}" sc-camel-on-change="{{ onAddItemDraftChange }}" sc-camel-on-key-down="{{ onAddItemKeyDown }}" sc-camel-on-blur="{{ onAddItemBlur }}" sc-camel-on-paste="{{ onAddItemPaste }}" style="position:relative; z-index:1; width:100%; box-sizing:border-box; border:none; outline:none; font-size:13px; font-family:inherit; color: var(--n43); padding-left:12px; background:transparent;">

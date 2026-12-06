@@ -50,9 +50,12 @@ async function shareProjectWithScopes(page, clientName, scopeIds) {
   await page.waitForTimeout(150);
 }
 
+// Waits for THIS request's own reply (matched by requestId) rather than
+// sleeping and reading whatever the last reply was -- under load a fixed
+// sleep read a stale or missing reply (tracker 651e4085).
 async function fireMcp(page, payload) {
-  await page.evaluate((p) => window.__fireMcpRequest(p), payload);
-  await page.waitForTimeout(250);
+  await page.evaluate((p) => { window.__lastMcpResult = undefined; window.__fireMcpRequest(p); }, payload);
+  await page.waitForFunction((rid) => window.__lastMcpResult && window.__lastMcpResult.requestId === rid, payload.requestId);
   return page.evaluate(() => window.__lastMcpResult);
 }
 

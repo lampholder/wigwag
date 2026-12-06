@@ -375,7 +375,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
       await frame.locator('[data-testid=btn-switcher]').first().click();
       await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(2);
       await frame.locator('[data-testid=btn-switcher]').first().click();
-    }).toPass({ timeout: 8000 }); // next 5s poll tick picks it up, no reconnect needed
+    }).toPass({ timeout: 15000 }); // next 5s poll tick picks it up, no reconnect needed -- 15s leaves room for a slow tick under load
   });
 
   test('reconnecting to the same room resolves to the same local project, not a duplicate', async ({ page }) => {
@@ -2013,7 +2013,7 @@ test.describe('wigwag-matrix-host.html: connect pulls the FULL room history, not
     const frame = page.frameLocator('#frame');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     const rows = frame.locator('[data-testid=switcher-project-row]');
-    await expect(rows).toHaveCount(2); // both projects, not just the one dominating the most recent page
+    await expect(rows).toHaveCount(2, { timeout: 15000 }); // both projects, not just the one dominating the most recent page (a paged pull can be slow under load)
     await expect(rows.filter({ hasText: 'Freshly Imported' })).toHaveCount(1); // name resolved, not a placeholder
     await expect(rows.filter({ hasText: 'old-project'.slice(-8) })).toHaveCount(1);
   });

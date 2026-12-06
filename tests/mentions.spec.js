@@ -168,6 +168,7 @@ test.describe('Settings: mention notifications toggle', () => {
     h.pushCommentEntry(remoteNew.find(l => l.type === 'issue' && l.id === 'i5'), 'following up @tom@example.com', { id: 'cm_after_enable', actor: 'jordan@example.com', sortKey: Date.now() + 2000 });
     gh.getResponses = [{ status: 200, sha: 'sha-3-genuinely-new', text: remoteNew.map(l => JSON.stringify(l)).join('\n') }];
     await h.waitUntil(() => page.evaluate(() => window.__notifications.length > 0), 12000);
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1);
   });
 
@@ -199,6 +200,7 @@ test.describe('Settings: "Send test notification" button', () => {
     await expect(page.locator('[data-testid=settings-test-notification-result]')).toHaveCount(0); // no result yet
 
     await page.locator('[data-testid=settings-send-test-notification]').click();
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect.poll(() => page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })))).toHaveLength(1);
     const notifications = await page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })));
     expect(notifications).toHaveLength(1);
@@ -213,6 +215,7 @@ test.describe('Settings: "Send test notification" button', () => {
     await h.openSettingsSection(page, 'notifications');
     await expect(page.locator('[data-testid=settings-mention-toggle] span span')).toHaveCount(0); // toggle is off
     await page.locator('[data-testid=settings-send-test-notification]').click();
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1);
   });
 
@@ -284,6 +287,7 @@ test.describe('Settings: mention notifications via the Tauri runtime', () => {
 
     await h.openSettingsSection(page, 'notifications');
     await page.locator('[data-testid=settings-send-test-notification]').click();
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect.poll(() => page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })))).toHaveLength(1);
     const notifications = await page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })));
     expect(notifications).toHaveLength(1);
@@ -376,6 +380,7 @@ test.describe('Mention notifications: firing on a background poll', () => {
     // produce. The real browser (and this suite's stub, mirroring it)
     // collapses same-tag notifications rather than stacking them.
     await page.evaluate(() => new Notification('jordan mentioned you', { body: 'tagging test', tag: 'wigwag-mention-cm_tagtest' }));
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1); // still just one, not two
   });
 
@@ -568,6 +573,7 @@ test.describe('Mention notifications: firing on a background poll', () => {
     gh.getResponses = [{ status: 200, sha: remoteSha, text: remote.map(l => JSON.stringify(l)).join('\n') }];
 
     await h.waitUntil(() => page.evaluate(() => window.__notifications.length > 0), 12000);
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect.poll(() => page.evaluate(() => window.__notifications.length)).toBe(1);
 
     // Reload -- the same comment is already in local state (and already

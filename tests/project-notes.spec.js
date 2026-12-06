@@ -496,6 +496,7 @@ test.describe('Project Notes participates in real merge (not silently overwritte
     await h.writeActiveMilestoneDoc(page, doc);
     await page.reload();
     await h.waitForBootSplashGone(page);
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     let notesHistory, localBackfillId;
     await expect(async () => {
       doc = await h.readActiveMilestoneDoc(page);
@@ -598,6 +599,7 @@ test.describe('Project comments merge by union, not by presence', () => {
     await importLines(page, lines, { filename: 'adopt-comments.jsonl' });
     await expect(page.locator('[data-testid=btn-merge-primary]')).toBeEnabled();
     await page.locator('[data-testid=btn-merge-primary]').click();
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect(async () => {
       const doc = await h.readActiveMilestoneDoc(page);
       expect(doc.projectComments.length).toBe(1);

@@ -97,6 +97,7 @@ test.describe('Media attachments: reference rendering', () => {
     // as any other attachment -- the inline preview is additive, not a
     // separate interaction model.
     await imageCard.click();
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect(async () => {
       const calls = await page.evaluate(() => window.__openerCalls);
       expect(calls.length).toBe(1);
@@ -132,10 +133,7 @@ test.describe('Media attachments: the comment composer attach affordance', () =>
       page.locator('[data-testid=comment-attach-btn]').click()
     ]);
     await chooser.setFiles({ name: 'diagram.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3, 4]) });
-    await page.waitForTimeout(300);
-
-    const draft = await input.inputValue();
-    expect(draft).toMatch(/^before\[diagram\.png\]\(wigwag-media:[a-f0-9]{64}\) after$/);
+    await expect(input).toHaveValue(/^before\[diagram\.png\]\(wigwag-media:[a-f0-9]{64}\) after$/);
   });
 
   test('dropping a file onto the composer attaches it the same way as the paperclip', async ({ page }) => {
@@ -148,10 +146,7 @@ test.describe('Media attachments: the comment composer attach affordance', () =>
       return dt;
     }, Array.from(buffer));
     await page.locator('[data-testid=new-comment-input]').dispatchEvent('drop', { dataTransfer });
-    await page.waitForTimeout(300);
-
-    const draft = await page.locator('[data-testid=new-comment-input]').inputValue();
-    expect(draft).toMatch(/^\[dropped\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
+    await expect(page.locator('[data-testid=new-comment-input]')).toHaveValue(/^\[dropped\.txt\]\(wigwag-media:[a-f0-9]{64}\)$/);
   });
 
   test('dropping two files at once attaches both, one reference each', async ({ page }) => {
@@ -163,8 +158,7 @@ test.describe('Media attachments: the comment composer attach affordance', () =>
       return dt;
     });
     await page.locator('[data-testid=new-comment-input]').dispatchEvent('drop', { dataTransfer });
-    await page.waitForTimeout(300);
-
+    await expect(page.locator('[data-testid=new-comment-input]')).toHaveValue(/\[b\.txt\]\(wigwag-media:/);
     const draft = await page.locator('[data-testid=new-comment-input]').inputValue();
     expect(draft).toContain('[a.txt](wigwag-media:');
     expect(draft).toContain('[b.txt](wigwag-media:');
@@ -221,10 +215,10 @@ test.describe('Media attachments: the comment composer attach affordance', () =>
       { name: '', type: 'image/tiff', bytes: [9, 9, 9] },
       { name: '', type: 'image/png', bytes: [9, 9, 9] }
     ]);
-    await page.waitForTimeout(300);
-
-    const matches = (await input.inputValue()).match(/\(wigwag-media:[a-f0-9]{64}\)/g) || [];
-    expect(matches.length).toBe(1);
+    const attachmentCount = async () => ((await input.inputValue()).match(/\(wigwag-media:[a-f0-9]{64}\)/g) || []).length;
+    await expect.poll(attachmentCount).toBe(1); // the first lands...
+    await page.waitForTimeout(300); // ...then give a duplicate the chance to show up
+    expect(await attachmentCount()).toBe(1);
   });
 
   // Pasting ordinary text (no file/image data at all) must be completely
@@ -271,10 +265,7 @@ test.describe('Media attachments: the comment composer attach affordance', () =>
         }
       });
     }, { box });
-    await page.waitForTimeout(400);
-
-    const draft = await page.locator('[data-testid=new-comment-input]').inputValue();
-    expect(draft).toMatch(/^\[photo\.png\]\(wigwag-media:[a-f0-9]{64}\)$/);
+    await expect(page.locator('[data-testid=new-comment-input]')).toHaveValue(/^\[photo\.png\]\(wigwag-media:[a-f0-9]{64}\)$/);
   });
 
   test('a native drop landing outside the comment composer is ignored, not attached to whatever happens to be focused', async ({ page }) => {

@@ -353,6 +353,7 @@ test.describe('Comment stream fields: mentions are uniform across every field', 
 
     await h.openTrackerSwitcher(page);
     await page.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Other local project' }).click();
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     await expect(async () => {
       const notifications = await page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })));
       expect(notifications).toHaveLength(1);

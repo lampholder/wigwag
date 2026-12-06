@@ -426,18 +426,14 @@ test.describe('wigwag: links -- prose (comments, notes, multiline text fields)',
     await page.locator('[data-testid=notes-edit-btn]').click();
     await page.fill('[data-testid=notes-textarea]', 'Kickoff notes: http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i1');
     await page.locator('[data-testid=notes-save-btn]').click();
-    await page.waitForTimeout(300);
-    const notes = (await h.readActiveMilestoneDoc(page)).projectNotes;
-    expect(notes).toBe('Kickoff notes: wigwag:/project/demo-milestone/issue/i1');
+    await expect.poll(async () => (await h.readActiveMilestoneDoc(page)).projectNotes).toBe('Kickoff notes: wigwag:/project/demo-milestone/issue/i1');
   });
 
   test('a project comment translates an embedded raw link on post', async ({ page }) => {
     await h.openProjectPanel(page);
     await page.locator('[data-testid=project-comment-input]').fill('Filed as http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i3');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(400);
-    const comments = (await h.readActiveMilestoneDoc(page)).projectComments;
-    expect(comments[comments.length - 1].text).toBe('Filed as wigwag:/project/demo-milestone/issue/i3');
+    await expect.poll(async () => { const c = (await h.readActiveMilestoneDoc(page)).projectComments; return c.length ? c[c.length - 1].text : null; }).toBe('Filed as wigwag:/project/demo-milestone/issue/i3');
   });
 });
 

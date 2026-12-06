@@ -602,6 +602,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     await fc.setFiles({ name: 'widget-snapshot.jsonl', mimeType: 'application/octet-stream', buffer: Buffer.from(pastedJsonl) });
     await expect(frame.locator('[data-testid=confirm-dialog-modal]')).toBeVisible();
     await frame.locator('[data-testid=btn-confirm-dialog-confirm]').click();
+    await page.waitForTimeout(300); // "exactly one": give a duplicate the chance to show up first
     let fakeHostState, manifest;
     await expect(async () => {
       fakeHostState = await page.evaluate(() => window.__state);
@@ -1436,8 +1437,7 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
       { id: 'proj-b-22222222', name: 'Project 22222222', identityId: null }
     ] };
     await page.frame({ url: /wigwag\.html/ }).evaluate(([key, value]) => window.parent.postMessage({ type: 'wigwag:local-write', key, newValue: value }, '*'), [core.PROJECTS_KEY, JSON.stringify(stale)]);
-    await page.waitForTimeout(300);
-
+    await expect.poll(() => page.evaluate(key => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.map(m => m.name).sort(), core.PROJECTS_KEY)).toEqual(['Alpha', 'Beta']);
     const hostNames = await page.evaluate(key => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.map(m => m.name).sort(), core.PROJECTS_KEY);
     expect(hostNames).toEqual(['Alpha', 'Beta']);
     await frame.locator('[data-testid=btn-switcher]').first().click();
@@ -1906,8 +1906,7 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
     const frame = page.frameLocator('#frame');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
-    await page.waitForTimeout(300);
-
+    await expect.poll(() => page.evaluate(() => (JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).activeMilestoneId)).toBeTruthy();
     const projectId = await page.evaluate(() =>
       JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).activeMilestoneId);
     // Past at least one full poll tick (5s) -- reconcileIntoLocal's own
@@ -2216,8 +2215,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
     await expect(page.locator('#frame')).toBeVisible();
-    await page.waitForTimeout(300);
-
+    await expect.poll(() => page.evaluate(() => ((JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
     const existingProjectId = await page.evaluate(() =>
       JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
 
@@ -2361,8 +2359,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await page.locator('#roomId').fill(ROOM_ID);
     await page.locator('#connectBtn').click();
     await expect(page.locator('#frame')).toBeVisible();
-    await page.waitForTimeout(300);
-
+    await expect.poll(() => page.evaluate(() => ((JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
     const projectId = await page.evaluate(() =>
       JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
 

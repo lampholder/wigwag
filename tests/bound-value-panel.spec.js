@@ -105,8 +105,7 @@ test.describe('Bound value panel: row-based conditions', () => {
     await expect(page.locator('[data-testid=rule-expression]')).toContainText('"P0"');
 
     await row.locator('[data-testid=rule-row-remove]').click();
-    await page.waitForTimeout(200);
-    expect(await page.locator('[data-testid=rule-row]').count()).toBe(0);
+    await expect(page.locator('[data-testid=rule-row]')).toHaveCount(0); // it existed a moment ago -- this waits for the removal
     await expect(page.locator('[data-testid=rule-expression]')).toHaveText('null');
   });
 
@@ -125,8 +124,7 @@ test.describe('Bound value panel: row-based conditions', () => {
     await row.locator('[data-testid=rule-row-then]').selectOption({ label: 'P0' });
     await page.waitForTimeout(150);
     await page.locator('[data-testid=rule-fallback-then]').selectOption({ label: 'P2' });
-    await page.waitForTimeout(300);
-
+    await expect(page.locator('[data-testid=rule-expression]')).toContainText('"P2"');
     const expr = await page.locator('[data-testid=rule-expression]').textContent();
     expect(expr).toContain('"P0"');
     expect(expr).toContain('"P2"');
@@ -220,8 +218,7 @@ test.describe('Bound value panel: row-based conditions', () => {
     // via Playwright's dragTo() driving real mouse events end to end) as
     // the column-header drag-reorder regression in interaction.spec.js.
     await rows.nth(0).locator('[data-testid=rule-row-drag-handle]').dragTo(rows.nth(2));
-    await page.waitForTimeout(300);
-
+    await expect.poll(() => rows.locator('[data-testid=rule-row-then]').evaluateAll(els => els.map(e => e.value))).not.toEqual(['p0', 'p1', 'p2']);
     const after = await rows.locator('[data-testid=rule-row-then]').evaluateAll(els => els.map(e => e.value));
     expect(after).not.toEqual(['p0', 'p1', 'p2']);
     expect([...after].sort()).toEqual(['p0', 'p1', 'p2']); // same three rows, just reordered -- none lost or duplicated
@@ -255,9 +252,7 @@ test.describe('Bound value panel: row-based conditions', () => {
     expect(ops).toEqual(['includes', 'does not include', 'is not empty', 'is empty']);
 
     await row.locator('[data-testid=rule-row-subject]').selectOption('source.github?.status'); // text
-    await page.waitForTimeout(150);
-    ops = await row.locator('[data-testid=rule-row-op] option').allTextContents();
-    expect(ops).toEqual(['is', 'is not', 'contains', 'does not contain', 'starts with', 'matches regex', 'is not empty', 'is empty']);
+    await expect(row.locator('[data-testid=rule-row-op] option')).toHaveText(['is', 'is not', 'contains', 'does not contain', 'starts with', 'matches regex', 'is not empty', 'is empty']);
   });
 
   test('subject options are prefixed with their source, so a selected item stays identifiable once the dropdown is closed', async ({ page }) => {
@@ -428,8 +423,8 @@ test.describe('Bound value panel: row-based conditions', () => {
   test('"Other fields in this row" excludes the field currently being edited (can\'t read itself) and excludes Title', async ({ page }) => {
     await openRowsFor(page, 'priority', 'Issue');
     await page.locator('[data-testid=rule-add-row]').click();
-    await page.waitForTimeout(150);
     const otherFieldsGroup = page.locator('[data-testid=rule-row-subject] optgroup[label="Other fields in this row"]');
+    await expect(otherFieldsGroup.locator('option').first()).toBeAttached(); // rendered before reading the list
     const labels = await otherFieldsGroup.locator('option').allTextContents();
     expect(labels).not.toContain('Priority');
     expect(labels.length).toBeGreaterThan(0); // other bindable-target fields are still offered
@@ -667,12 +662,10 @@ test.describe('Bound value panel: ANDing multiple criteria within one row', () =
 
     await h.openFieldEditor(page, 'priority');
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-
-    expect(await page.locator('[data-testid=rule-criterion]').count()).toBe(1);
+    await expect(page.locator('[data-testid=rule-criterion]')).toHaveCount(1);
     const crit = page.locator('[data-testid=rule-criterion]').first();
-    expect(await crit.locator('[data-testid=rule-row-subject]').inputValue()).toBe('source.github?.labels');
-    expect(await crit.locator('[data-testid=rule-row-operand]').inputValue()).toBe('bug');
+    await expect(crit.locator('[data-testid=rule-row-subject]')).toHaveValue('source.github?.labels');
+    await expect(crit.locator('[data-testid=rule-row-operand]')).toHaveValue('bug');
 
     // Editing it (adding a second AND condition) must not lose the
     // original criterion -- confirms the legacy shape upgrades cleanly.
@@ -704,9 +697,8 @@ test.describe('Bound value panel: the null-fallback rule (do not seed the first 
     await expect.poll(() => page.locator('[data-testid=rule-advanced-textarea]').count()).toBe(1);
 
     await page.locator('[data-testid=rule-rebuild-rows]').click();
-    await page.waitForTimeout(300);
-    expect(await page.locator('[data-testid=rule-row]').count()).toBe(0);
-    expect(await page.locator('[data-testid=rule-advanced-textarea]').count()).toBe(0);
+    await expect(page.locator('[data-testid=rule-advanced-textarea]')).toHaveCount(0); // was showing -- waits for the switch
+    await expect(page.locator('[data-testid=rule-row]')).toHaveCount(0);
     // The fallback select must NOT default to the field's first configured
     // option -- it must be the explicit "leave blank" (null) choice.
     expect(await page.locator('[data-testid=rule-fallback-then]').inputValue()).toBe('');
@@ -753,10 +745,9 @@ test.describe('Bound value panel: advanced (hand-written expression) mode', () =
   test('a field with a pre-existing hand-authored rule and no ruleRows opens directly in advanced mode', async ({ page }) => {
     await h.openFieldEditor(page, 'type');
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-    expect(await page.locator('[data-testid=rule-row]').count()).toBe(0);
-    expect(await page.locator('[data-testid=rule-advanced-textarea]').count()).toBe(1);
-    expect(await page.locator('[data-testid=rule-advanced-textarea]').inputValue()).toContain('source.github.labels.includes("bug")');
+    await expect(page.locator('[data-testid=rule-advanced-textarea]')).toHaveCount(1); // panel rendered...
+    expect(await page.locator('[data-testid=rule-row]').count()).toBe(0); // ...with no rows
+    await expect(page.locator('[data-testid=rule-advanced-textarea]')).toHaveValue(/source\.github\.labels\.includes\("bug"\)/);
   });
 
   test('"Edit directly" from a fresh (never-compiled) row editor still reaches advanced mode', async ({ page }) => {
@@ -837,8 +828,7 @@ test.describe('Bound value panel: expression-mode insertion chips (tracker 7dd22
   test('built-in field chips insert at the textarea\'s caret, not always appended to the end', async ({ page }) => {
     await h.openFieldEditor(page, 'type'); // ships pre-bound, advanced mode
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-
+    await expect(page.locator('[data-testid=rule-insert-chip]', { hasText: 'source.github?.status' }).first()).toBeAttached();
     const chipLabels = await page.locator('[data-testid=rule-insert-chip]').allTextContents();
     expect(chipLabels).toContain('source.text');
     expect(chipLabels).toContain('source.github?.status');
@@ -848,18 +838,13 @@ test.describe('Bound value panel: expression-mode insertion chips (tracker 7dd22
     const before = await textarea.inputValue();
     await textarea.evaluate(el => { el.focus(); el.setSelectionRange(0, 0); });
     await page.locator('[data-testid=rule-insert-chip]', { hasText: 'source.isLinked' }).first().click();
-    await page.waitForTimeout(200);
-    const after = await textarea.inputValue();
-    expect(after).toBe('source.isLinked' + before);
+    await expect(textarea).toHaveValue('source.isLinked' + before);
   });
 
   test('this field\'s own option chips (select/multiselect targets only) insert a quoted label literal at the caret', async ({ page }) => {
     await h.openFieldEditor(page, 'type'); // select target: Bug/Enhancement/Chore
     await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-
-    const optionChips = await page.locator('[data-testid=rule-target-option-chip]').allTextContents();
-    expect(optionChips).toEqual(['Bug', 'Enhancement', 'Chore']);
+    await expect(page.locator('[data-testid=rule-target-option-chip]')).toHaveText(['Bug', 'Enhancement', 'Chore']);
 
     const textarea = page.locator('[data-testid=rule-advanced-textarea]');
     await textarea.evaluate(el => { el.focus(); el.setSelectionRange(0, 0); });

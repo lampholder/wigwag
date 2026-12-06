@@ -800,7 +800,7 @@ test.describe('Import / Apply-update: shared project-identity warnings', () => {
   test('"Apply update..." for a file matching a DIFFERENT existing project offers to switch there and apply it, never merging into the currently open one', async ({ page }) => {
     await h.openTrackerSwitcher(page);
     await h.createNamedBlankProject(page, 'Other Project');
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1')).activeMilestoneId)).not.toBe('demo-milestone');
     const otherProjectId = await page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1')).activeMilestoneId);
 
     await h.openTrackerSwitcher(page);
@@ -1070,7 +1070,7 @@ test.describe('Full history log vs. latest-state export', () => {
   test('the View Source size label updates after an edit changes the export size', async ({ page }) => {
     await h.gotoTracker(page);
     await page.getByText('{ } View source', { exact: true }).click();
-    await page.waitForTimeout(200);
+    await page.locator('[data-testid=source-view-size]').waitFor();
     const before = await page.locator('[data-testid=source-view-size]').textContent();
 
     await page.getByText('✕', { exact: true }).click(); // close the source view
@@ -1080,7 +1080,7 @@ test.describe('Full history log vs. latest-state export', () => {
     await page.waitForTimeout(150);
 
     await page.getByText('{ } View source', { exact: true }).click();
-    await page.waitForTimeout(200);
+    await expect(page.locator('[data-testid=source-view-size]')).not.toHaveText(before);
     const after = await page.locator('[data-testid=source-view-size]').textContent();
     expect(after).not.toBe(before);
   });
@@ -1096,7 +1096,7 @@ test.describe('Full history log vs. latest-state export', () => {
   test('View Source skips per-token syntax highlighting for a large project (plain text instead), but keeps it for a normal-sized one', async ({ page }) => {
     await h.gotoTracker(page);
     await page.getByText('{ } View source', { exact: true }).click();
-    await page.waitForTimeout(200);
+    await page.locator('[data-testid=source-view-pre] > div').first().waitFor();
     const smallTotalSpans = await page.locator('[data-testid=source-view-pre] span').count();
     const smallLineCount = await page.locator('[data-testid=source-view-pre] > div').count();
     expect(smallTotalSpans).toBeGreaterThan(smallLineCount); // real per-token highlighting present
@@ -1123,7 +1123,7 @@ test.describe('Full history log vs. latest-state export', () => {
     await page.waitForTimeout(300);
 
     await page.getByText('{ } View source', { exact: true }).click();
-    await page.waitForTimeout(200);
+    await page.locator('[data-testid=source-view-pre] > div').first().waitFor();
     const bigTotalSpans = await page.locator('[data-testid=source-view-pre] span').count();
     const bigLineCount = await page.locator('[data-testid=source-view-pre] > div').count();
     expect(bigTotalSpans).toBe(bigLineCount); // only the newline-indicator spans, no per-token highlighting

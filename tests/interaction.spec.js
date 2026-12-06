@@ -245,7 +245,7 @@ test.describe('Title: click to peek vs. click to edit', () => {
     const titleSpan = h.titleCell(page, 1).locator('span').first();
     const colorBefore = await titleSpan.evaluate(el => getComputedStyle(el).color);
     await titleSpan.hover();
-    await page.waitForTimeout(150);
+    await expect.poll(() => titleSpan.evaluate(el => getComputedStyle(el).color)).toBe('oklch(0.5 0.13 235)');
     const colorAfter = await titleSpan.evaluate(el => getComputedStyle(el).color);
     expect(colorAfter).not.toBe(colorBefore);
     expect(colorAfter).toBe('oklch(0.5 0.13 235)'); // the app's standard accent blue
@@ -638,10 +638,7 @@ test.describe('Comment-indicator column', () => {
     await h.typeAndCommit(page, 'A title long enough that, once wrapping is enabled, this row becomes considerably taller than a normal single-line row');
     await h.openTitleMenu(page);
     await page.locator('[data-testid=title-menu-wrap]').click();
-    await page.waitForTimeout(200);
-
-    const rowBox = await h.row(page, 2).boundingBox();
-    expect(rowBox.height).toBeGreaterThan(60); // confirm the row actually grew
+    await expect.poll(async () => (await h.row(page, 2).boundingBox()).height).toBeGreaterThan(60); // confirm the row actually grew
 
     const after = await measure();
     expect(Math.abs(after.topDelta - before.topDelta)).toBeLessThan(0.5);
@@ -767,9 +764,7 @@ test.describe('Detail slide-over', () => {
   test('is 87.5vw wide, not a fixed pixel width', async ({ page }) => {
     await page.setViewportSize({ width: 1600, height: 900 });
     const slideover = await h.openSlideover(page, 1);
-    await page.waitForTimeout(300);
-    const box = await slideover.boundingBox();
-    expect(Math.abs(box.width - 1600 * 0.875)).toBeLessThan(2);
+    await expect.poll(async () => Math.abs((await slideover.boundingBox()).width - 1600 * 0.875)).toBeLessThan(2);
   });
 
   test('header shows a stable short ref (first 8 chars of the issue id), not the positional row number', async ({ page }) => {
@@ -791,8 +786,7 @@ test.describe('Detail slide-over', () => {
     await page.reload({ waitUntil: 'networkidle' });
     await page.waitForTimeout(300);
 
-    const slideover = await h.openSlideover(page, 1);
-    await page.waitForTimeout(300);
+    const slideover = await h.openSlideover(page, 1); // waits out the slide-in itself
     const header = slideover.locator('[data-testid=slideover-title-wrap]');
     const title = await header.textContent();
 
@@ -1109,10 +1103,8 @@ test.describe('Select/multiselect popover flips above the field when there is no
     await cell.click();
     await page.waitForTimeout(150);
     await cell.click();
-    await page.waitForTimeout(200);
     const popover = page.getByText('Select an item', { exact: true }).locator('../..');
-    const popoverBox = await popover.boundingBox();
-    expect(popoverBox.y).toBeLessThan(cellBox.y);
+    await expect.poll(async () => (await popover.boundingBox() || { y: Infinity }).y).toBeLessThan(cellBox.y);
   });
 
   test('still opens below a field near the top of the viewport', async ({ page }) => {
@@ -1123,10 +1115,8 @@ test.describe('Select/multiselect popover flips above the field when there is no
     await cell.click();
     await page.waitForTimeout(150);
     await cell.click();
-    await page.waitForTimeout(200);
     const popover = page.getByText('Select an item', { exact: true }).locator('../..');
-    const popoverBox = await popover.boundingBox();
-    expect(popoverBox.y).toBeGreaterThan(cellBox.y);
+    await expect.poll(async () => (await popover.boundingBox() || { y: -Infinity }).y).toBeGreaterThan(cellBox.y);
   });
 
   // Regression test: the flip decision used to measure "room below" against
@@ -1186,10 +1176,8 @@ test.describe('Select/multiselect popover flips above the field when there is no
     await field.click();
     await page.waitForTimeout(150);
     await field.click();
-    await page.waitForTimeout(200);
     const popover = page.locator('div[style*="z-index: 75"]');
-    const popoverBox = await popover.boundingBox();
-    expect(Math.abs(popoverBox.x - fieldBox.x)).toBeLessThan(20); // exact alignment isn't the point -- ruling out the ~180px panel-offset drift is
+    await expect.poll(async () => Math.abs((await popover.boundingBox() || { x: Infinity }).x - fieldBox.x)).toBeLessThan(20); // exact alignment isn't the point -- ruling out the ~180px panel-offset drift is
   });
 });
 
@@ -1713,7 +1701,7 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     expect(radius).not.toBe('0px');
 
     await wrap.evaluate(el => { el.scrollTop = 300; });
-    await page.waitForTimeout(200);
+    await expect.poll(async () => (await header.evaluate(el => el.getBoundingClientRect().top)) - (await wrap.evaluate(el => el.getBoundingClientRect().top))).toBe(0);
     const wrapTop = await wrap.evaluate(el => el.getBoundingClientRect().top);
     const headerTopAt300 = await header.evaluate(el => el.getBoundingClientRect().top);
     expect(headerTopAt300).toBe(wrapTop); // flush against the pane's own top, no gap
@@ -1727,7 +1715,7 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     expect(headerTopAt700).toBe(headerTopAt300); // stays put at further scroll positions too
 
     await wrap.evaluate(el => { el.scrollTop = 0; });
-    await page.waitForTimeout(200);
+    await expect.poll(() => header.evaluate(el => getComputedStyle(el).borderTopLeftRadius)).not.toBe('0px');
     radius = await header.evaluate(el => getComputedStyle(el).borderTopLeftRadius);
     expect(radius).not.toBe('0px'); // still rounded back at the top
   });
@@ -1771,7 +1759,7 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     // to the pane's own top with zero gap -- only the geometric position
     // changes, never the shape.
     await wrap.evaluate(el => { el.scrollTop = 13; });
-    await page.waitForTimeout(150);
+    await expect.poll(async () => (await header.evaluate(el => el.getBoundingClientRect().top)) - (await wrap.evaluate(el => el.getBoundingClientRect().top))).toBe(0);
     const wrapTop = await wrap.evaluate(el => el.getBoundingClientRect().top);
     const headerTop = await header.evaluate(el => el.getBoundingClientRect().top);
     expect(headerTop).toBe(wrapTop);
@@ -2034,9 +2022,7 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     // Mid-text: ArrowDown is a plain no-op, same row stays focused.
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(100);
-    active = await page.evaluate(() => ({ value: document.activeElement.value }));
-    expect(active.value).toBe(trimmed[0]);
+    await expect.poll(() => page.evaluate(() => document.activeElement.value)).toBe(trimmed[0]);
     await page.keyboard.press('End'); // back to the boundary before the real walk
 
     for (let i = 1; i < n; i++) {
@@ -2052,10 +2038,8 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     // One more ArrowDown from the bottommost row hands focus back to the
     // add-item box, opening it if it wasn't already.
     await page.keyboard.press('ArrowDown');
-    await page.waitForTimeout(150);
     const addItemInput = page.locator('[data-testid=add-item-input]');
-    const isFocused = await addItemInput.evaluate(el => el === document.activeElement);
-    expect(isFocused).toBe(true);
+    await expect(addItemInput).toBeFocused();
   });
 
   test('adding a new row below the fold scrolls the table pane down to it', async ({ page }) => {
@@ -2092,7 +2076,7 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
 
-    expect(await wrap.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect.poll(() => wrap.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
     await expect(page.locator('[data-testid=row]').filter({ hasText: 'Newly added row' })).toBeVisible();
   });
 });
@@ -2439,7 +2423,7 @@ test.describe('Column value filters', () => {
     await expect(page.locator('[data-testid=col-filter-clear]')).toHaveCount(0); // nothing to clear yet
 
     await page.locator('[data-testid=col-filter-select-all]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(async () => (await page.locator('[data-testid=col-filter-option]').filter({ hasText: '✓' }).count()) === (await page.locator('[data-testid=col-filter-option]').count())).toBe(true);
     const optionCount = await page.locator('[data-testid=col-filter-option]').count();
     const checkedCount = await page.locator('[data-testid=col-filter-option]').filter({ hasText: '✓' }).count();
     expect(checkedCount).toBe(optionCount); // every option, including "(No value)", now checked
@@ -2457,7 +2441,7 @@ test.describe('Column value filters', () => {
     await expect(page.locator('[data-testid=col-filter-clear]')).toBeVisible();
 
     await page.locator('[data-testid=col-filter-select-all]').click();
-    await page.waitForTimeout(150);
+    await expect.poll(async () => (await page.locator('[data-testid=col-filter-option]').filter({ hasText: '✓' }).count()) === (await page.locator('[data-testid=col-filter-option]').count())).toBe(true);
     const optionCount = await page.locator('[data-testid=col-filter-option]').count();
     const checkedCount = await page.locator('[data-testid=col-filter-option]').filter({ hasText: '✓' }).count();
     expect(checkedCount).toBe(optionCount);
@@ -2780,8 +2764,7 @@ test.describe('Column order', () => {
 
     await h.openTrackerSwitcher(page);
     await h.milestoneRow(page, 'Delivery tracker').click();
-    await page.waitForTimeout(300);
-
+    await expect.poll(() => page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col))).toEqual(moved);
     const backOnOriginal = await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col));
     expect(backOnOriginal).toEqual(moved);
   });
@@ -2795,8 +2778,7 @@ test.describe('Column order', () => {
     await page.locator('[data-testid=add-field-wrap] span').first().click();
     await page.waitForTimeout(150);
     await page.locator('div', { hasText: 'Show "Mitigation"' }).last().click();
-    await page.waitForTimeout(150);
-
+    await expect.poll(async () => (await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col))).slice(-1)[0]).toBe('mitigation');
     const order = await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col));
     expect(order[order.length - 1]).toBe('mitigation'); // last in the default sequence
   });
@@ -2861,7 +2843,7 @@ test.describe('Column order', () => {
     // path directly too.
     const before = await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col));
     await h.colHeader(page, 'teams').dragTo(h.colHeader(page, 'type'));
-    await page.waitForTimeout(150);
+    await expect.poll(async () => (await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col))).slice(0, 2)).toEqual(['type', 'teams']);
     const afterDrag = await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.dataset.col));
     expect(afterDrag).not.toEqual(before);
     expect(afterDrag[0]).toBe('type');
@@ -2984,8 +2966,7 @@ test.describe('Column resize', () => {
     const widened = await h.colHeader(page, 'rag').boundingBox();
 
     await page.reload();
-    await page.waitForTimeout(300);
-
+    await expect.poll(async () => Math.abs((await h.colHeader(page, 'rag').boundingBox()).width - widened.width)).toBeLessThan(2);
     const reloaded = await h.colHeader(page, 'rag').boundingBox();
     expect(Math.abs(reloaded.width - widened.width)).toBeLessThan(2);
   });
@@ -3010,8 +2991,7 @@ test.describe('Column resize', () => {
 
     await h.openTrackerSwitcher(page);
     await h.milestoneRow(page, 'Delivery tracker').click();
-    await page.waitForTimeout(300);
-
+    await expect.poll(async () => Math.abs((await h.colHeader(page, 'rag').boundingBox()).width - widenedOnFirst.width)).toBeLessThan(2);
     const backOnFirst = await h.colHeader(page, 'rag').boundingBox();
     expect(Math.abs(backOnFirst.width - widenedOnFirst.width)).toBeLessThan(2);
   });
@@ -3025,8 +3005,7 @@ test.describe('Column resize', () => {
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 80, box.y + box.height / 2, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(100);
-
+    await expect.poll(async () => (await titleHeader.boundingBox()).width).toBeGreaterThan(before.width + 50);
     const after = await titleHeader.boundingBox();
     expect(after.width).toBeGreaterThan(before.width + 50);
 
@@ -3034,7 +3013,7 @@ test.describe('Column resize', () => {
     expect(Math.round(rowCellWidth)).toBe(Math.round(after.width));
 
     await page.reload();
-    await page.waitForTimeout(300);
+    await expect.poll(async () => Math.abs(((await titleHeader.boundingBox()) || { width: -999 }).width - after.width)).toBeLessThan(2);
     const reloaded = await titleHeader.boundingBox();
     expect(Math.abs(reloaded.width - after.width)).toBeLessThan(2);
   });
@@ -3684,7 +3663,7 @@ test.describe('Post-Phase-1 fixes: Open file removed, Project button is a peer b
     // (no more submenu) -- it's centered by its own overlay, but still
     // worth confirming it renders fully within the viewport.
     await receive.click();
-    await page.waitForTimeout(150);
+    await page.locator('[data-testid=paste-merge-modal]').waitFor();
     const menuBox = await page.locator('[data-testid=paste-merge-modal]').boundingBox();
     const viewportWidth = page.viewportSize().width;
     expect(menuBox.x).toBeGreaterThanOrEqual(0);
@@ -3991,7 +3970,7 @@ test.describe('Signalling rows below the fold', () => {
     const before = await page.locator('[data-testid=more-below-pill]').innerText();
 
     await page.locator('[data-testid=table-scroll-wrap]').evaluate(el => { el.scrollTop = el.scrollHeight / 2; });
-    await page.waitForTimeout(300);
+    await expect.poll(() => page.locator('[data-testid=more-below-pill]').innerText()).not.toBe(before);
     const mid = await page.locator('[data-testid=more-below-pill]').innerText();
     expect(mid).not.toBe(before); // decremented, not static
 

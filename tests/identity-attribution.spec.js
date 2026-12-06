@@ -128,11 +128,11 @@ test.describe('Late-bound identity: the attribution gate', () => {
     await expect(northwindOption).toContainText('✓'); // pre-selected after creation
 
     await page.locator('[data-testid=btn-save-attribution-gate]').click();
-    await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const entry = h.latestFieldHistoryEntry(doc.issues[0], 'mitigation');
-    expect(entry.actor).toBe('ben@northwind.com');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const entry = h.latestFieldHistoryEntry(doc.issues[0], 'mitigation');
+      expect(entry.actor).toBe('ben@northwind.com');
+    }).toPass();
   });
 
   test('a write while a different identity is active than the project\'s own derived identity re-prompts with mismatch copy, pre-selecting the project\'s stored identity', async ({ page, context }) => {

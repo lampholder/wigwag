@@ -40,16 +40,16 @@ test.describe('CSV re-import', () => {
     await page.waitForTimeout(300);
     await expect(page.locator('[data-testid=merge-card]')).toBeVisible();
     await page.locator('[data-testid=btn-merge-primary]').click();
-    await page.waitForTimeout(500);
-
-    const doc1 = await h.readActiveMilestoneDoc(page);
-    const sevColId = Object.keys(doc1.fieldDefs).find(id => doc1.fieldDefs[id].label === 'Severity Score');
-    expect(sevColId).toBeTruthy();
-    const priColId = Object.keys(doc1.fieldDefs).find(id => doc1.fieldDefs[id].label === 'Priority');
-    expect(doc1.fieldDefs[priColId].options.some(o => o.label === 'P3')).toBe(true);
-    const issue4 = doc1.issues.find(i => i.id === 'i4');
-    expect(h.latestFieldHistoryEntry(issue4, priColId).value).toBe(doc1.fieldDefs[priColId].options.find(o => o.label === 'P3').id);
-    expect(h.latestFieldHistoryEntry(issue4, sevColId).value).toBe('7');
+    await expect(async () => {
+      const doc1 = await h.readActiveMilestoneDoc(page);
+      const sevColId = Object.keys(doc1.fieldDefs).find(id => doc1.fieldDefs[id].label === 'Severity Score');
+      expect(sevColId).toBeTruthy();
+      const priColId = Object.keys(doc1.fieldDefs).find(id => doc1.fieldDefs[id].label === 'Priority');
+      expect(doc1.fieldDefs[priColId].options.some(o => o.label === 'P3')).toBe(true);
+      const issue4 = doc1.issues.find(i => i.id === 'i4');
+      expect(h.latestFieldHistoryEntry(issue4, priColId).value).toBe(doc1.fieldDefs[priColId].options.find(o => o.label === 'P3').id);
+      expect(h.latestFieldHistoryEntry(issue4, sevColId).value).toBe('7');
+    }).toPass();
   });
 
   test('a "Wigwag ID" column whose values match nothing real is not trusted, and falls back to matching by the default key column (title)', async ({ page }) => {
@@ -79,12 +79,12 @@ test.describe('CSV re-import', () => {
     await page.locator('[data-testid=btn-csv-import-confirm]').click();
     await page.waitForTimeout(300);
     await page.locator('[data-testid=btn-merge-primary]').click();
-    await page.waitForTimeout(500);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const priColId = Object.keys(doc.fieldDefs).find(id => doc.fieldDefs[id].label === 'Priority');
-    const issue4 = doc.issues.find(i => i.id === 'i4');
-    expect(h.latestFieldHistoryEntry(issue4, priColId).value).toBe('p1');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const priColId = Object.keys(doc.fieldDefs).find(id => doc.fieldDefs[id].label === 'Priority');
+      const issue4 = doc.issues.find(i => i.id === 'i4');
+      expect(h.latestFieldHistoryEntry(issue4, priColId).value).toBe('p1');
+    }).toPass();
   });
 
   test('a row matching nothing becomes a brand-new issue, and every existing issue the CSV omits is left completely untouched', async ({ page }) => {
@@ -104,14 +104,15 @@ test.describe('CSV re-import', () => {
     await page.waitForTimeout(300);
     await page.locator('[data-testid=btn-merge-primary]').click();
     await page.waitForTimeout(500);
-
-    const docAfter = await h.readActiveMilestoneDoc(page);
-    expect(docAfter.issues.length).toBe(docBefore.issues.length + 1);
-    const newIssue = docAfter.issues.find(i => h.latestFieldHistoryEntry(i, 'title') && h.latestFieldHistoryEntry(i, 'title').value === 'Brand new row from a spreadsheet');
-    expect(newIssue).toBeTruthy();
-    // The pre-existing i1 round-trips byte-for-byte -- never touched,
-    // never re-signed, never re-dated, just absent from the CSV.
-    expect(JSON.stringify(docAfter.issues.find(i => i.id === 'i1'))).toBe(i1Before);
+    await expect(async () => {
+      const docAfter = await h.readActiveMilestoneDoc(page);
+      expect(docAfter.issues.length).toBe(docBefore.issues.length + 1);
+      const newIssue = docAfter.issues.find(i => h.latestFieldHistoryEntry(i, 'title') && h.latestFieldHistoryEntry(i, 'title').value === 'Brand new row from a spreadsheet');
+      expect(newIssue).toBeTruthy();
+      // The pre-existing i1 round-trips byte-for-byte -- never touched,
+      // never re-signed, never re-dated, just absent from the CSV.
+      expect(JSON.stringify(docAfter.issues.find(i => i.id === 'i1'))).toBe(i1Before);
+    }).toPass();
   });
 
   test('pasting CSV text into the "Apply update" paste modal is sniffed as CSV, not misparsed as JSONL', async ({ page }) => {
@@ -185,11 +186,12 @@ test.describe('CSV re-import', () => {
     await page.waitForTimeout(300);
     await page.locator('[data-testid=btn-merge-primary]').click();
     await page.waitForTimeout(500);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    expect(Object.keys(doc.fieldDefs).some(id => doc.fieldDefs[id].label === 'Summary')).toBe(false);
-    const newIssue = doc.issues.find(i => h.latestFieldHistoryEntry(i, 'title') && h.latestFieldHistoryEntry(i, 'title').value === 'Brand new row via mismatched header');
-    expect(newIssue).toBeTruthy();
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      expect(Object.keys(doc.fieldDefs).some(id => doc.fieldDefs[id].label === 'Summary')).toBe(false);
+      const newIssue = doc.issues.find(i => h.latestFieldHistoryEntry(i, 'title') && h.latestFieldHistoryEntry(i, 'title').value === 'Brand new row via mismatched header');
+      expect(newIssue).toBeTruthy();
+    }).toPass();
   });
 
   test('Cancel on the CSV review leaves the project completely untouched', async ({ page }) => {

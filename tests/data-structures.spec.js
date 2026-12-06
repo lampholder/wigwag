@@ -413,12 +413,14 @@ test.describe('Redaction (two-signature squashing)', () => {
     await h.clickFieldToEdit(page, 1, 'mitigation');
     await h.typeAndCommit(page, 'a real note');
     await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const entry = h.latestFieldHistoryEntry(doc.issues[0], 'mitigation');
-    expect(entry.sig.full).toBeTruthy();
-    expect(entry.sig.redacted).toBeTruthy();
-    expect(entry.sig.full).not.toBe(entry.sig.redacted); // genuinely different signatures, not the same value twice
+    let doc, entry;
+    await expect(async () => {
+      doc = await h.readActiveMilestoneDoc(page);
+      entry = h.latestFieldHistoryEntry(doc.issues[0], 'mitigation');
+      expect(entry.sig.full).toBeTruthy();
+      expect(entry.sig.redacted).toBeTruthy();
+      expect(entry.sig.full).not.toBe(entry.sig.redacted); // genuinely different signatures, not the same value twice
+    }).toPass();
 
     const { fullOk, redactedOk } = await verifyBoth(page, entry, doc.issues[0].id);
     expect(fullOk).toBe(true);
@@ -470,12 +472,12 @@ test.describe('Redaction (two-signature squashing)', () => {
     await h.openFieldEditor(page, 'priority');
     await page.locator('[data-testid=field-editor] input').first().fill('Priority level');
     await page.locator('button', { hasText: 'Done' }).click();
-    await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const entry = doc.projectHistory.filter(hh => hh.field === 'priority').slice(-1)[0];
-    expect(entry.sig.full).toBeTruthy();
-    expect(entry.sig.redacted).toBeTruthy();
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const entry = doc.projectHistory.filter(hh => hh.field === 'priority').slice(-1)[0];
+      expect(entry.sig.full).toBeTruthy();
+      expect(entry.sig.redacted).toBeTruthy();
+    }).toPass();
   });
 });
 
@@ -533,13 +535,15 @@ test.describe('Comment signing & redaction', () => {
     await page.locator('[data-testid=new-comment-input]').fill('a real comment');
     await page.keyboard.press('Control+Enter');
     await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues[0];
-    const entry = h.latestFieldHistoryEntry(issue, 'comments');
-    expect(entry.sig.full).toBeTruthy();
-    expect(entry.sig.redacted).toBeTruthy();
-    expect(entry.sig.full).not.toBe(entry.sig.redacted);
+    let issue, entry;
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      issue = doc.issues[0];
+      entry = h.latestFieldHistoryEntry(issue, 'comments');
+      expect(entry.sig.full).toBeTruthy();
+      expect(entry.sig.redacted).toBeTruthy();
+      expect(entry.sig.full).not.toBe(entry.sig.redacted);
+    }).toPass();
 
     const { fullOk, redactedOk } = await verifyCommentBoth(page, entry, issue.id);
     expect(fullOk).toBe(true);
@@ -555,14 +559,15 @@ test.describe('Comment signing & redaction', () => {
     await page.locator('[data-testid=comment-edit-btn]').first().click();
     await page.locator('[data-testid=comment-edit-input]').fill('edited draft');
     await page.locator('[data-testid=comment-edit-save]').click();
-    await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues[0];
-    const commentHistory = h.issueFieldHistory(issue, 'comments');
-    const commentId = commentHistory[commentHistory.length - 1].id;
-    const revisions = commentHistory.filter(c => c.id === commentId);
-    expect(revisions.length).toBe(2);
+    let issue, revisions;
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      issue = doc.issues[0];
+      const commentHistory = h.issueFieldHistory(issue, 'comments');
+      const commentId = commentHistory[commentHistory.length - 1].id;
+      revisions = commentHistory.filter(c => c.id === commentId);
+      expect(revisions.length).toBe(2);
+    }).toPass();
 
     const tombstone = revisions.find(c => c.redacted);
     const live = revisions.find(c => !c.redacted);
@@ -590,12 +595,14 @@ test.describe('Comment signing & redaction', () => {
     await page.locator('[data-testid=activity-redact-btn]').first().click();
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
     await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues[0];
-    const entry = h.latestFieldHistoryEntry(issue, 'comments');
-    expect(entry.redacted).toBe(true);
-    expect(entry.text).toBeUndefined();
+    let entry;
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues[0];
+      entry = h.latestFieldHistoryEntry(issue, 'comments');
+      expect(entry.redacted).toBe(true);
+      expect(entry.text).toBeUndefined();
+    }).toPass();
 
     await expect(page.locator('[data-testid=activity-redacted-placeholder]')).toHaveCount(1);
     // No crash: the rest of the activity feed still renders.
@@ -616,11 +623,12 @@ test.describe('Comment signing & redaction', () => {
     await page.locator('[data-testid=activity-redact-btn]').first().click();
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
     await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const entry = h.latestFieldHistoryEntry(doc.issues[0], 'mitigation');
-    expect(entry.redacted).toBe(true);
-    expect(entry.value).toBeUndefined();
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const entry = h.latestFieldHistoryEntry(doc.issues[0], 'mitigation');
+      expect(entry.redacted).toBe(true);
+      expect(entry.value).toBeUndefined();
+    }).toPass();
 
     await expect(page.locator('[data-testid=activity-redacted-placeholder]').first()).toBeVisible();
   });
@@ -665,13 +673,14 @@ test.describe('Comment signing & redaction', () => {
     await page.waitForTimeout(300);
     await page.locator('[data-testid=project-comment-input]').fill('a project-wide note');
     await page.locator('[data-testid=project-comment-post-btn]').click();
-    await page.waitForTimeout(300);
-
-    let doc = await h.readActiveMilestoneDoc(page);
-    let entry = doc.projectComments[doc.projectComments.length - 1];
-    expect(entry.id).toBeTruthy();
-    expect(entry.sig.full).toBeTruthy();
-    expect(entry.sig.redacted).toBeTruthy();
+    let doc, entry;
+    await expect(async () => {
+      doc = await h.readActiveMilestoneDoc(page);
+      entry = doc.projectComments[doc.projectComments.length - 1];
+      expect(entry.id).toBeTruthy();
+      expect(entry.sig.full).toBeTruthy();
+      expect(entry.sig.redacted).toBeTruthy();
+    }).toPass();
 
     const projectId = await page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1')).activeMilestoneId);
     const { fullOk, redactedOk } = await verifyCommentBoth(page, { ...entry, projectId }, null);
@@ -681,12 +690,13 @@ test.describe('Comment signing & redaction', () => {
     await page.locator('[data-testid=project-activity-redact-btn]').first().click();
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
     await page.waitForTimeout(300);
-
-    doc = await h.readActiveMilestoneDoc(page);
-    entry = doc.projectComments.find(c => c.id === entry.id);
-    expect(entry.redacted).toBe(true);
-    expect(entry.text).toBeUndefined();
-    await expect(page.locator('[data-testid=project-activity-redacted-placeholder]')).toHaveCount(1);
+    await expect(async () => {
+      doc = await h.readActiveMilestoneDoc(page);
+      entry = doc.projectComments.find(c => c.id === entry.id);
+      expect(entry.redacted).toBe(true);
+      expect(entry.text).toBeUndefined();
+      await expect(page.locator('[data-testid=project-activity-redacted-placeholder]')).toHaveCount(1);
+    }).toPass();
   });
 
   // Tracker issue 2791a473: project comments previously had no edit
@@ -703,12 +713,13 @@ test.describe('Comment signing & redaction', () => {
     await page.locator('[data-testid=project-comment-edit-btn]').first().click();
     await page.locator('[data-testid=project-comment-edit-input]').fill('edited draft');
     await page.locator('[data-testid=project-comment-edit-save]').click();
-    await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const commentId = doc.projectComments[doc.projectComments.length - 1].id;
-    const revisions = doc.projectComments.filter(c => c.id === commentId);
-    expect(revisions.length).toBe(2);
+    let revisions;
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const commentId = doc.projectComments[doc.projectComments.length - 1].id;
+      revisions = doc.projectComments.filter(c => c.id === commentId);
+      expect(revisions.length).toBe(2);
+    }).toPass();
 
     const tombstone = revisions.find(c => c.redacted);
     const live = revisions.find(c => !c.redacted);
@@ -934,11 +945,12 @@ test.describe('Merge: union history, auto-resolve, lightweight notice', () => {
     await page.waitForTimeout(400);
     await page.locator('[data-testid=btn-merge-primary]').click(); // tracker #124: Apply Update now gates on a real confirm
     await page.waitForTimeout(300);
-
-    const state = await h.readActiveMilestoneDoc(page);
-    const i2After = state.issues.find(i => i.id === 'i2');
-    expect(h.issueFieldHistory(i2After, 'comments').length).toBe(localCommentCountBefore + 1);
-    expect(h.issueFieldHistory(i2After, 'comments').some(c => c.text === 'External note from incoming file')).toBe(true);
+    await expect(async () => {
+      const state = await h.readActiveMilestoneDoc(page);
+      const i2After = state.issues.find(i => i.id === 'i2');
+      expect(h.issueFieldHistory(i2After, 'comments').length).toBe(localCommentCountBefore + 1);
+      expect(h.issueFieldHistory(i2After, 'comments').some(c => c.text === 'External note from incoming file')).toBe(true);
+    }).toPass();
   });
 
   // Tracker #112 (predates format v2 entirely -- see applyLinkedRules'
@@ -1319,9 +1331,10 @@ test.describe('Project-level schema history (Batch 3)', () => {
     expect(doc.fieldDefs.priority.label).toBe('Priority'); // display unaffected
 
     await page.reload({ waitUntil: 'networkidle' });
-    await page.waitForTimeout(300);
-    doc = await readDoc();
-    expect(doc.projectHistory.filter(h => h.origin === 'legacy-backfill')).toHaveLength(5); // stable, not re-added
+    await expect(async () => {
+      doc = await readDoc();
+      expect(doc.projectHistory.filter(h => h.origin === 'legacy-backfill')).toHaveLength(5); // stable, not re-added
+    }).toPass();
   });
 
   test('renaming a field via the field editor persists through projectHistory, not a direct fieldDefs overwrite, and survives reload', async ({ page }) => {
@@ -1417,19 +1430,21 @@ test.describe('Project-level schema history (Batch 3)', () => {
     await page.locator('input[placeholder="Field name"]').fill('Severity');
     await page.locator('select').selectOption('select');
     await page.locator('button', { hasText: 'Add field' }).click();
-    await page.waitForTimeout(200);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const newId = Object.keys(doc.fieldDefs).find(k => doc.fieldDefs[k].label === 'Severity');
-    expect(newId).toBeTruthy();
-    const entry = doc.projectHistory.slice().sort((a, b) => a.sortKey - b.sortKey).reverse().find(h => h.field === newId);
-    expect(entry).toBeTruthy();
-    expect(entry.value).toMatchObject({ label: 'Severity', type: 'select' });
+    let newId;
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      newId = Object.keys(doc.fieldDefs).find(k => doc.fieldDefs[k].label === 'Severity');
+      expect(newId).toBeTruthy();
+      const entry = doc.projectHistory.slice().sort((a, b) => a.sortKey - b.sortKey).reverse().find(h => h.field === newId);
+      expect(entry).toBeTruthy();
+      expect(entry.value).toMatchObject({ label: 'Severity', type: 'select' });
+    }).toPass();
 
     await page.reload({ waitUntil: 'networkidle' });
-    await page.waitForTimeout(300);
-    const doc2 = await h.readActiveMilestoneDoc(page);
-    expect(Object.keys(doc2.fieldDefs)).toContain(newId);
+    await expect(async () => {
+      const doc2 = await h.readActiveMilestoneDoc(page);
+      expect(Object.keys(doc2.fieldDefs)).toContain(newId);
+    }).toPass();
   });
 });
 

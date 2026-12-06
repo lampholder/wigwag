@@ -130,10 +130,10 @@ test.describe('Issue field is genuinely type:\'issue\'', () => {
       localStorage.setItem('git_native_tracker_secrets_v1', JSON.stringify({ identityEmail: email }));
     }, h.DEMO_IDENTITY_EMAIL);
     await page.goto(h.TRACKER_PATH, { waitUntil: 'networkidle' });
-    await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    expect(doc.fieldDefs.title).toMatchObject({ label: 'Ticket', type: 'issue' });
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      expect(doc.fieldDefs.title).toMatchObject({ label: 'Ticket', type: 'issue' });
+    }).toPass();
 
     // And it now genuinely behaves as issue-typed: paste-to-resolve linking works.
     await h.mockGithubApi(page);

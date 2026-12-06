@@ -196,14 +196,16 @@ test.describe('wigwag: links -- issue-type fields', () => {
     await page.fill('[data-testid=add-item-input]', 'wigwag:/project/demo-milestone/issue/i3/');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
-    const doc = await h.readActiveMilestoneDoc(page);
-    const created = doc.issues[doc.issues.length - 1];
-    // A linked title's value is {title, href} -- the display text is
-    // the .title half of it, not the raw value itself.
-    const title = h.latestFieldRef(created, 'title').title;
-    expect(title).toContain('Delivery tracker');
-    expect(title).not.toContain('Fetching');
-    expect(h.parseWigwagHref(h.latestFieldRef(created, 'title').href)).toEqual({ projectId: 'demo-milestone', issueId: 'i3', from: null, path: null, ref: null });
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const created = doc.issues[doc.issues.length - 1];
+      // A linked title's value is {title, href} -- the display text is
+      // the .title half of it, not the raw value itself.
+      const title = h.latestFieldRef(created, 'title').title;
+      expect(title).toContain('Delivery tracker');
+      expect(title).not.toContain('Fetching');
+      expect(h.parseWigwagHref(h.latestFieldRef(created, 'title').href)).toEqual({ projectId: 'demo-milestone', issueId: 'i3', from: null, path: null, ref: null });
+    }).toPass();
   });
 });
 
@@ -293,11 +295,12 @@ test.describe('wigwag: links -- embedded partway through a title', () => {
     await h.pasteText(page, 'See http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i2 before shipping');
     await page.keyboard.press('Tab');
     await page.waitForTimeout(400);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const iss = doc.issues.find(i => i.id === 'i1');
-    expect(h.latestFieldValue(iss, 'title')).toBe('See wigwag:/project/demo-milestone/issue/i2 before shipping');
-    await expect(h.titleCell(page, 1).locator('[data-testid=wigwag-title-pill]')).toHaveCount(1);
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const iss = doc.issues.find(i => i.id === 'i1');
+      expect(h.latestFieldValue(iss, 'title')).toBe('See wigwag:/project/demo-milestone/issue/i2 before shipping');
+      await expect(h.titleCell(page, 1).locator('[data-testid=wigwag-title-pill]')).toHaveCount(1);
+    }).toPass();
   });
 
   test('clicking the embedded pill navigates to the referenced issue, not the title\'s own row/slide-over', async ({ page, context }) => {
@@ -365,13 +368,13 @@ test.describe('wigwag: links -- prose (comments, notes, multiline text fields)',
     await h.openSlideover(page, 1);
     await page.fill('[data-testid=new-comment-input]', 'See http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i2 for context.');
     await page.keyboard.press('Control+Enter');
-    await page.waitForTimeout(400);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const iss = doc.issues.find(i => i.id === 'i1');
-    const comments = h.issueFieldHistory(iss, 'comments');
-    const lastComment = comments[comments.length - 1];
-    expect(lastComment.text).toBe('See wigwag:/project/demo-milestone/issue/i2 for context.');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const iss = doc.issues.find(i => i.id === 'i1');
+      const comments = h.issueFieldHistory(iss, 'comments');
+      const lastComment = comments[comments.length - 1];
+      expect(lastComment.text).toBe('See wigwag:/project/demo-milestone/issue/i2 for context.');
+    }).toPass();
 
     const commentMd = page.locator('[data-testid=comment-md]').last();
     const pill = commentMd.locator('.wigwag-ref-pill');
@@ -398,11 +401,12 @@ test.describe('wigwag: links -- prose (comments, notes, multiline text fields)',
     await page.locator('[data-testid=comment-edit-btn]').first().click();
     await page.fill('[data-testid=comment-edit-input]', 'Updated: http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i1');
     await page.keyboard.press('Control+Enter');
-    await page.waitForTimeout(400);
-    const doc = await h.readActiveMilestoneDoc(page);
-    const iss = doc.issues.find(i => i.id === 'i2');
-    const live = h.issueFieldHistory(iss, 'comments').filter(c => !c.redacted);
-    expect(live[live.length - 1].text).toBe('Updated: wigwag:/project/demo-milestone/issue/i1');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const iss = doc.issues.find(i => i.id === 'i2');
+      const live = h.issueFieldHistory(iss, 'comments').filter(c => !c.redacted);
+      expect(live[live.length - 1].text).toBe('Updated: wigwag:/project/demo-milestone/issue/i1');
+    }).toPass();
   });
 
   test('a multiline type:\'text\' field (Mitigation) translates an embedded raw link on commit', async ({ page }) => {
@@ -410,10 +414,11 @@ test.describe('wigwag: links -- prose (comments, notes, multiline text fields)',
     await page.keyboard.press('Control+A');
     await page.keyboard.type('Tracked at http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i2');
     await page.keyboard.press('Control+Enter');
-    await page.waitForTimeout(300);
-    const doc = await h.readActiveMilestoneDoc(page);
-    const iss = doc.issues.find(i => i.id === 'i1');
-    expect(h.latestFieldValue(iss, 'mitigation')).toBe('Tracked at wigwag:/project/demo-milestone/issue/i2');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const iss = doc.issues.find(i => i.id === 'i1');
+      expect(h.latestFieldValue(iss, 'mitigation')).toBe('Tracked at wigwag:/project/demo-milestone/issue/i2');
+    }).toPass();
   });
 
   test('project notes translate an embedded raw link on save', async ({ page }) => {
@@ -450,10 +455,11 @@ test.describe('wigwag: links -- grammar (?from=, wigwag:/remote/..., unknown-pro
     await h.openSlideover(page, 1);
     await page.fill('[data-testid=new-comment-input]', 'See http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i2 for context.');
     await page.keyboard.press('Control+Enter');
-    await page.waitForTimeout(400);
-    const doc = await h.readActiveMilestoneDoc(page);
-    const lastComment = h.issueFieldHistory(doc.issues.find(i => i.id === 'i1'), 'comments').slice(-1)[0];
-    expect(lastComment.text).toBe('See wigwag:/project/demo-milestone/issue/i2?from=github.com%2Facme%2Fdemo&path=tracker.jsonl for context.');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const lastComment = h.issueFieldHistory(doc.issues.find(i => i.id === 'i1'), 'comments').slice(-1)[0];
+      expect(lastComment.text).toBe('See wigwag:/project/demo-milestone/issue/i2?from=github.com%2Facme%2Fdemo&path=tracker.jsonl for context.');
+    }).toPass();
   });
 
   test('a wigwag:/project/... link with a trailing slash (the old canonical form) still resolves -- backward compatible with anything already persisted', async ({ page }) => {
@@ -526,20 +532,22 @@ test.describe('wigwag: links -- grammar (?from=, wigwag:/remote/..., unknown-pro
     await h.clickFieldToEdit(page, 2, 'linked');
     await h.pasteText(page, 'wigwag:/project/does-not-exist-here?from=github.com%2Flampholder%2Fwigwag&path=projects%2Froadmap%2Ftracker.jsonl&ref=main');
     await page.keyboard.press('Tab');
-    await page.waitForTimeout(300);
-
-    let doc = await h.readActiveMilestoneDoc(page);
-    let ref = h.latestFieldRef(doc.issues.find(i => i.id === 'i2'), 'linked');
-    expect(h.parseWigwagHref(ref.href)).toMatchObject({
-      projectId: 'does-not-exist-here',
-      from: 'github.com/lampholder/wigwag', path: 'projects/roadmap/tracker.jsonl', ref: 'main'
+    let doc, ref;
+    await expect(async () => {
+      doc = await h.readActiveMilestoneDoc(page);
+      ref = h.latestFieldRef(doc.issues.find(i => i.id === 'i2'), 'linked');
+      expect(h.parseWigwagHref(ref.href)).toMatchObject({
+        projectId: 'does-not-exist-here',
+        from: 'github.com/lampholder/wigwag', path: 'projects/roadmap/tracker.jsonl', ref: 'main'
+    }).toPass();
     });
 
     await h.refreshRow(page, 2);
-    await page.waitForTimeout(300);
-    doc = await h.readActiveMilestoneDoc(page);
-    ref = h.latestFieldRef(doc.issues.find(i => i.id === 'i2'), 'linked');
-    expect(h.parseWigwagHref(ref.href)).toMatchObject({ from: 'github.com/lampholder/wigwag', path: 'projects/roadmap/tracker.jsonl', ref: 'main' });
+    await expect(async () => {
+      doc = await h.readActiveMilestoneDoc(page);
+      ref = h.latestFieldRef(doc.issues.find(i => i.id === 'i2'), 'linked');
+      expect(h.parseWigwagHref(ref.href)).toMatchObject({ from: 'github.com/lampholder/wigwag', path: 'projects/roadmap/tracker.jsonl', ref: 'main' });
+    }).toPass();
   });
 
   test('clicking an unresolvable project/ field pill opens the inline notice with Connect Remote pre-fillable from its own from=/path=/ref=', async ({ page }) => {

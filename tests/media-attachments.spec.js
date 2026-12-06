@@ -65,11 +65,13 @@ test.describe('Media attachments: reference rendering', () => {
 
     await page.locator('[data-testid=media-card-present]').click();
     await page.waitForTimeout(300);
-    const calls = await page.evaluate(() => window.__openerCalls);
-    expect(calls.length).toBe(1);
-    expect(calls[0].fn).toBe('openPath');
-    expect(calls[0].path.endsWith('/report.pdf')).toBe(true);
-    expect(calls[0].path).not.toContain('report.pdf.pdf');
+    await expect(async () => {
+      const calls = await page.evaluate(() => window.__openerCalls);
+      expect(calls.length).toBe(1);
+      expect(calls[0].fn).toBe('openPath');
+      expect(calls[0].path.endsWith('/report.pdf')).toBe(true);
+      expect(calls[0].path).not.toContain('report.pdf.pdf');
+    }).toPass();
   });
 
   test('an image attachment renders inline as a real <img>, not the generic file card', async ({ page }) => {
@@ -95,11 +97,12 @@ test.describe('Media attachments: reference rendering', () => {
     // as any other attachment -- the inline preview is additive, not a
     // separate interaction model.
     await imageCard.click();
-    await page.waitForTimeout(300);
-    const calls = await page.evaluate(() => window.__openerCalls);
-    expect(calls.length).toBe(1);
-    expect(calls[0].fn).toBe('openPath');
-    expect(calls[0].path.endsWith('/photo.png')).toBe(true);
+    await expect(async () => {
+      const calls = await page.evaluate(() => window.__openerCalls);
+      expect(calls.length).toBe(1);
+      expect(calls[0].fn).toBe('openPath');
+      expect(calls[0].path.endsWith('/photo.png')).toBe(true);
+    }).toPass();
   });
 
   test('a plain [label](https://...) link is unaffected -- the new reference type only intercepts wigwag-media: URLs', async ({ page }) => {

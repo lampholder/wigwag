@@ -572,14 +572,15 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     await page.keyboard.type('A brand new issue from the widget');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
-
-    const state = await page.evaluate(() => window.__state);
-    const titleEvent = state.sentEntries.find(c => c.field === 'title' && c.entry.value === 'A brand new issue from the widget');
-    expect(titleEvent).toBeTruthy();
-    expect(typeof titleEvent.projectId).toBe('string'); // tracker #149 -- same tagging as the direct transport
-    expect(titleEvent.projectId.length).toBeGreaterThan(0);
-    const ids = state.sentEntries.map(c => c.entry.id);
-    expect(new Set(ids).size).toBe(ids.length); // same reentrancy guard as the direct transport, exercised through send_event this time
+    await expect(async () => {
+      const state = await page.evaluate(() => window.__state);
+      const titleEvent = state.sentEntries.find(c => c.field === 'title' && c.entry.value === 'A brand new issue from the widget');
+      expect(titleEvent).toBeTruthy();
+      expect(typeof titleEvent.projectId).toBe('string'); // tracker #149 -- same tagging as the direct transport
+      expect(titleEvent.projectId.length).toBeGreaterThan(0);
+      const ids = state.sentEntries.map(c => c.entry.id);
+      expect(new Set(ids).size).toBe(ids.length); // same reentrancy guard as the direct transport, exercised through send_event this time
+    }).toPass();
   });
 
   test('a bulk-adopted project through the widget transport uploads its snapshot via MSC4039 upload_file, not send_event chunking', async ({ page }) => {
@@ -601,14 +602,15 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     await fc.setFiles({ name: 'widget-snapshot.jsonl', mimeType: 'application/octet-stream', buffer: Buffer.from(pastedJsonl) });
     await expect(frame.locator('[data-testid=confirm-dialog-modal]')).toBeVisible();
     await frame.locator('[data-testid=btn-confirm-dialog-confirm]').click();
-    await page.waitForTimeout(500);
-
-    const fakeHostState = await page.evaluate(() => window.__state);
-    expect(fakeHostState.uploadedSnapshotBlobs.length).toBe(1); // one MSC4039 upload_file call, not one send_event per chunk
-    const manifest = fakeHostState.sentEntries.find(c => c.mxc); // the snapshot manifest is the only sent entry carrying an mxc
-    expect(manifest).toBeTruthy();
-    expect(manifest.projectId).toBe('widget-snapshot-proj');
-    expect(manifest.mxc).toBe(fakeHostState.uploadedSnapshotBlobs[0].mxc);
+    let fakeHostState, manifest;
+    await expect(async () => {
+      fakeHostState = await page.evaluate(() => window.__state);
+      expect(fakeHostState.uploadedSnapshotBlobs.length).toBe(1); // one MSC4039 upload_file call, not one send_event per chunk
+      manifest = fakeHostState.sentEntries.find(c => c.mxc); // the snapshot manifest is the only sent entry carrying an mxc
+      expect(manifest).toBeTruthy();
+      expect(manifest.projectId).toBe('widget-snapshot-proj');
+      expect(manifest.mxc).toBe(fakeHostState.uploadedSnapshotBlobs[0].mxc);
+    }).toPass();
 
     // Decrypt the real uploaded blob (via download_file's own store) and
     // confirm the actual entry survived the round trip through MSC4039.
@@ -644,15 +646,16 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     const frame = widget.frameLocator('#frame');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
-    await page.waitForTimeout(500);
-
-    const stateAfterCreate = await page.evaluate(() => window.__state);
-    const stateEvent = stateAfterCreate.sentStateEvents.find(e => e.type === 'work.wigwag.project');
-    expect(stateEvent).toBeTruthy();
-    const manifest = stateAfterCreate.sentEntries.find(c => c.mxc);
-    expect(manifest).toBeTruthy();
-    const blob = stateAfterCreate.uploadedSnapshotBlobs.find(b => b.mxc === manifest.mxc);
-    expect(blob).toBeTruthy();
+    let stateEvent, manifest, blob;
+    await expect(async () => {
+      const stateAfterCreate = await page.evaluate(() => window.__state);
+      stateEvent = stateAfterCreate.sentStateEvents.find(e => e.type === 'work.wigwag.project');
+      expect(stateEvent).toBeTruthy();
+      manifest = stateAfterCreate.sentEntries.find(c => c.mxc);
+      expect(manifest).toBeTruthy();
+      blob = stateAfterCreate.uploadedSnapshotBlobs.find(b => b.mxc === manifest.mxc);
+      expect(blob).toBeTruthy();
+    }).toPass();
 
     // A genuinely fresh page -- mediaStore, bridgedProjects, everything
     // wiped -- seeded with exactly what the room would actually hold:
@@ -1718,13 +1721,14 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
     await frame.locator('[data-testid=btn-submit-room-no-projects-receive]').click();
     await expect(frame.locator('[data-testid=row]')).toHaveCount(30);
     await page.waitForTimeout(3000); // long enough for a follow-up resend, if the bug regressed, to actually happen
-
-    const trace = await page.evaluate(() => window.__wigwagTestTracePendingUpdates);
-    expect(trace.length).toBeGreaterThan(0);
-    expect(Object.keys(trace[0].issues).length).toBeGreaterThan(0); // the import really did mark things pending first
-    const lastSummary = trace[trace.length - 1];
-    expect(lastSummary.issues).toEqual({});
-    expect(lastSummary.project).toEqual({});
+    await expect(async () => {
+      const trace = await page.evaluate(() => window.__wigwagTestTracePendingUpdates);
+      expect(trace.length).toBeGreaterThan(0);
+      expect(Object.keys(trace[0].issues).length).toBeGreaterThan(0); // the import really did mark things pending first
+      const lastSummary = trace[trace.length - 1];
+      expect(lastSummary.issues).toEqual({});
+      expect(lastSummary.project).toEqual({});
+    }).toPass();
 
     expect(state.sentSnapshotManifests.length).toBe(1);
     expect(state.sentEntries.length).toBe(0);

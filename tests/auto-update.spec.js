@@ -111,11 +111,11 @@ test.describe('Auto-update (Tauri desktop)', () => {
     // The actions disappear immediately -- downloading/installing has
     // nothing left to click, only a status to show.
     await expect(page.locator('[data-testid=btn-update-now]')).toHaveCount(0);
-    await page.waitForTimeout(300);
-
-    const calls = await page.evaluate(() => window.__updaterCalls);
-    expect(calls.downloadAndInstall).toBe(1);
-    expect(calls.relaunch).toBe(1);
+    await expect(async () => {
+      const calls = await page.evaluate(() => window.__updaterCalls);
+      expect(calls.downloadAndInstall).toBe(1);
+      expect(calls.relaunch).toBe(1);
+    }).toPass();
   });
 
   test('a download/install failure shows an error state and never calls relaunch', async ({ page }) => {

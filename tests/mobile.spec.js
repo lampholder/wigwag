@@ -381,10 +381,10 @@ test.describe('Project settings page (mobile)', () => {
     const repoInput = page.locator('[data-testid=mobile-settings-github-repo]');
     await repoInput.fill('acme/demo-repo');
     await repoInput.dispatchEvent('change');
-    await page.waitForTimeout(150);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    expect(doc.githubRepo).toBe('acme/demo-repo');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      expect(doc.githubRepo).toBe('acme/demo-repo');
+    }).toPass();
   });
 
   test('the back button closes the page, and reopening still works', async ({ page }) => {

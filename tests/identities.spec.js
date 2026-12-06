@@ -598,13 +598,14 @@ test.describe('Settings is scoped to the active identity', () => {
     await page.waitForTimeout(120);
     await page.locator('[data-testid=settings-github-token]').fill('ghp_renamed');
     await page.locator('[data-testid=settings-github-token-save]').click();
-    await page.waitForTimeout(200);
-
-    let idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
-    let ids = JSON.parse(idsRaw);
-    let personal = ids.identities.find(i => i.id === 'identity-a');
-    expect(personal.email).toBe('tom-changed@personal.com');
-    expect(personal.githubToken).toBe('ghp_renamed');
+    let personal;
+    await expect(async () => {
+      let idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
+      let ids = JSON.parse(idsRaw);
+      personal = ids.identities.find(i => i.id === 'identity-a');
+      expect(personal.email).toBe('tom-changed@personal.com');
+      expect(personal.githubToken).toBe('ghp_renamed');
+    }).toPass();
 
     await page.mouse.click(10, 10);
     await page.waitForTimeout(150);
@@ -644,15 +645,15 @@ test.describe('Per-identity signing keys', () => {
     await page.locator('[data-testid=switcher-scope-row]').filter({ hasText: 'Northwind' }).click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=switcher-project-row]').first().click();
-    await page.waitForTimeout(500);
-
-    idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
-    ids = JSON.parse(idsRaw);
-    const personal = ids.identities.find(i => i.id === 'identity-a');
-    const northwind = ids.identities.find(i => i.id === 'identity-b');
-    expect(JSON.stringify(personal.signingPublicKeyJwk)).toBe(JSON.stringify(personalKeyAtBoot)); // not regenerated
-    expect(northwind.signingPublicKeyJwk).toBeTruthy();
-    expect(northwind.signingPrivateKeyJwk).toBeTruthy();
+    await expect(async () => {
+      idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
+      ids = JSON.parse(idsRaw);
+      const personal = ids.identities.find(i => i.id === 'identity-a');
+      const northwind = ids.identities.find(i => i.id === 'identity-b');
+      expect(JSON.stringify(personal.signingPublicKeyJwk)).toBe(JSON.stringify(personalKeyAtBoot)); // not regenerated
+      expect(northwind.signingPublicKeyJwk).toBeTruthy();
+      expect(northwind.signingPrivateKeyJwk).toBeTruthy();
+    }).toPass();
   });
 
   test('two different identities end up with two different signing keys', async ({ page }) => {
@@ -670,14 +671,15 @@ test.describe('Per-identity signing keys', () => {
     await page.waitForTimeout(150);
     await h.milestoneRow(page, 'Project A').click(); // -> back to Personal (already had a key)
     await page.waitForTimeout(500);
-
-    const idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
-    const ids = JSON.parse(idsRaw);
-    const personal = ids.identities.find(i => i.id === 'identity-a');
-    const northwind = ids.identities.find(i => i.id === 'identity-b');
-    expect(personal.signingPublicKeyJwk).toBeTruthy();
-    expect(northwind.signingPublicKeyJwk).toBeTruthy();
-    expect(JSON.stringify(personal.signingPublicKeyJwk)).not.toBe(JSON.stringify(northwind.signingPublicKeyJwk));
+    await expect(async () => {
+      const idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
+      const ids = JSON.parse(idsRaw);
+      const personal = ids.identities.find(i => i.id === 'identity-a');
+      const northwind = ids.identities.find(i => i.id === 'identity-b');
+      expect(personal.signingPublicKeyJwk).toBeTruthy();
+      expect(northwind.signingPublicKeyJwk).toBeTruthy();
+      expect(JSON.stringify(personal.signingPublicKeyJwk)).not.toBe(JSON.stringify(northwind.signingPublicKeyJwk));
+    }).toPass();
   });
 });
 
@@ -802,13 +804,14 @@ test.describe('Editable identity label', () => {
     await slideover.locator('[data-testid=new-comment-input]').fill('A fresh comment');
     await slideover.getByText('Post', { exact: true }).click();
     await page.waitForTimeout(300);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues.find(i => i.id === 'i1'); // row 1 in the demo fixture's own creation order
-    const newComment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'A fresh comment');
-    expect(newComment).toBeTruthy();
-    expect(newComment.actor).not.toBe('Acme Corp');
-    expect(newComment.actor).toBe('tom@example.com');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === 'i1'); // row 1 in the demo fixture's own creation order
+      const newComment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'A fresh comment');
+      expect(newComment).toBeTruthy();
+      expect(newComment.actor).not.toBe('Acme Corp');
+      expect(newComment.actor).toBe('tom@example.com');
+    }).toPass();
   });
 });
 
@@ -827,12 +830,12 @@ test.describe('Identity name (AI assistant display name)', () => {
     await page.locator('[data-testid=settings-identity-name]').fill('Tom');
     await page.waitForTimeout(200);
     await page.mouse.click(10, 10);
-    await page.waitForTimeout(150);
-
-    const idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
-    const ids = JSON.parse(idsRaw);
-    expect(ids.identities[0].name).toBe('Tom');
-    expect(ids.identities[0].label).toBe('Personal'); // unchanged
+    await expect(async () => {
+      const idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
+      const ids = JSON.parse(idsRaw);
+      expect(ids.identities[0].name).toBe('Tom');
+      expect(ids.identities[0].label).toBe('Personal'); // unchanged
+    }).toPass();
 
     await page.reload({ waitUntil: 'networkidle' });
     await h.waitForBootSplashGone(page);
@@ -845,11 +848,12 @@ test.describe('Identity name (AI assistant display name)', () => {
     const slideover = await h.openSlideover(page, 1);
     await slideover.locator('[data-testid=new-comment-input]').fill('Another comment');
     await slideover.getByText('Post', { exact: true }).click();
-    await page.waitForTimeout(300);
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues.find(i => i.id === 'i1');
-    const newComment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'Another comment');
-    expect(newComment.actor).toBe('tom@example.com'); // name doesn't change comment authorship either
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === 'i1');
+      const newComment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'Another comment');
+      expect(newComment.actor).toBe('tom@example.com'); // name doesn't change comment authorship either
+    }).toPass();
   });
 
   test('when set, drives the AI assistant display name attributed to AI-authored comments; falls back to the old label-based name when blank', async ({ page }) => {

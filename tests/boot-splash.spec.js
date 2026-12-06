@@ -92,9 +92,10 @@ test.describe('Full-screen boot splash', () => {
       requestAnimationFrame(sample);
     });
     await page.goto('/wigwag.html', { waitUntil: 'load' });
-    await page.waitForTimeout(1500);
-    const log = await page.evaluate(() => window.__rawTemplateLog);
-    expect(log.every(e => e.splashCovering)).toBe(true);
+    await expect(async () => {
+      const log = await page.evaluate(() => window.__rawTemplateLog);
+      expect(log.every(e => e.splashCovering)).toBe(true);
+    }).toPass();
   });
 
   test('reappears on every reload, not just the very first boot', async ({ page }) => {

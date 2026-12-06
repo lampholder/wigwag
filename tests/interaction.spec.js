@@ -1265,22 +1265,22 @@ test.describe('Activity history', () => {
     await page.waitForTimeout(150);
     await page.locator('[data-testid=add-item-input]').fill('https://github.com/octocat/Hello-World/issues/1');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(600);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues[doc.issues.length - 1];
-    const allEntries = [];
-    for (const colId in issue.fields) allEntries.push(...issue.fields[colId].history);
-    expect(allEntries.length).toBeGreaterThan(1); // title fetch + at least one bound-rule-derived field
-    const sortKeys = allEntries.map(e => e.sortKey);
-    expect(new Set(sortKeys).size).toBe(sortKeys.length); // every sortKey distinct, never tied
-    const title = h.latestFieldHistoryEntry(issue, 'title');
-    // title fetch is the oldest activity -- everything else derives from
-    // it. The up-front __rank__ entry (manual row order, written at
-    // creation) is older still, but by design isn't activity: it never
-    // counts towards Created/Updated (issueActivitySortKeys).
-    const activityKeys = allEntries.filter(e => !(issue.fields.__rank__ && issue.fields.__rank__.history.includes(e))).map(e => e.sortKey);
-    expect(Math.min(...activityKeys)).toBe(title.sortKey);
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues[doc.issues.length - 1];
+      const allEntries = [];
+      for (const colId in issue.fields) allEntries.push(...issue.fields[colId].history);
+      expect(allEntries.length).toBeGreaterThan(1); // title fetch + at least one bound-rule-derived field
+      const sortKeys = allEntries.map(e => e.sortKey);
+      expect(new Set(sortKeys).size).toBe(sortKeys.length); // every sortKey distinct, never tied
+      const title = h.latestFieldHistoryEntry(issue, 'title');
+      // title fetch is the oldest activity -- everything else derives from
+      // it. The up-front __rank__ entry (manual row order, written at
+      // creation) is older still, but by design isn't activity: it never
+      // counts towards Created/Updated (issueActivitySortKeys).
+      const activityKeys = allEntries.filter(e => !(issue.fields.__rank__ && issue.fields.__rank__.history.includes(e))).map(e => e.sortKey);
+      expect(Math.min(...activityKeys)).toBe(title.sortKey);
+    }).toPass();
   });
 
   test('select/multiselect field changes show a coloured pill in the activity timeline, not plain text', async ({ page }) => {
@@ -1353,22 +1353,23 @@ test.describe('Activity history', () => {
     const optionList = page.locator('div[style*="max-height: 220px"]');
     await optionList.getByText('P2', { exact: true }).click();
     await page.waitForTimeout(150);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues.find(i => i.id === 'i3');
-    const newest = h.latestFieldHistoryEntry(issue, 'priority');
-    // A new entry's real timestamp lives SOLELY in its numeric sortKey
-    // (epoch ms) now -- Tom: "if the real ts is in the sortKey, why
-    // store a formatted version at all in the file? Don't do that."
-    // There's no separate `time` field at all any more for an entry
-    // created from here on (the UI derives its own human-readable label
-    // from sortKey at render time instead, see timeLabelFor); an old
-    // entry's pre-existing `time` string (anything signed before this
-    // change) keeps reading correctly forever, read-forward only.
-    expect(newest.time).toBeUndefined();
-    expect(typeof newest.sortKey).toBe('number');
-    expect(newest.sortKey).toBeGreaterThan(Date.now() - 60000);
-    expect(newest.sortKey).toBeLessThanOrEqual(Date.now());
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === 'i3');
+      const newest = h.latestFieldHistoryEntry(issue, 'priority');
+      // A new entry's real timestamp lives SOLELY in its numeric sortKey
+      // (epoch ms) now -- Tom: "if the real ts is in the sortKey, why
+      // store a formatted version at all in the file? Don't do that."
+      // There's no separate `time` field at all any more for an entry
+      // created from here on (the UI derives its own human-readable label
+      // from sortKey at render time instead, see timeLabelFor); an old
+      // entry's pre-existing `time` string (anything signed before this
+      // change) keeps reading correctly forever, read-forward only.
+      expect(newest.time).toBeUndefined();
+      expect(typeof newest.sortKey).toBe('number');
+      expect(newest.sortKey).toBeGreaterThan(Date.now() - 60000);
+      expect(newest.sortKey).toBeLessThanOrEqual(Date.now());
+    }).toPass();
   });
 });
 
@@ -1846,11 +1847,11 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     await page.keyboard.down('Control'); await page.keyboard.press('Space'); await page.keyboard.up('Control');
     await page.waitForTimeout(150);
     await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(150);
-
-    const active = await page.evaluate(() => ({ tag: document.activeElement && document.activeElement.tagName, value: document.activeElement && document.activeElement.value }));
-    expect(active.tag).toBe('INPUT');
-    expect(beforeTitle).toContain(active.value); // the LAST row's own title, not the add-item draft
+    await expect(async () => {
+      const active = await page.evaluate(() => ({ tag: document.activeElement && document.activeElement.tagName, value: document.activeElement && document.activeElement.value }));
+      expect(active.tag).toBe('INPUT');
+      expect(beforeTitle).toContain(active.value); // the LAST row's own title, not the add-item draft
+    }).toPass();
 
     await h.typeAndCommit(page, 'Retitled via ArrowUp from the composer');
     await page.waitForTimeout(200);
@@ -1884,10 +1885,11 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     expect(afterFirstUp.start).toBe(0);
 
     await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(150);
-    const afterSecondUp = await page.evaluate(() => ({ tag: document.activeElement && document.activeElement.tagName, value: document.activeElement && document.activeElement.value }));
-    expect(afterSecondUp.tag).toBe('INPUT');
-    expect(beforeTitle).toContain(afterSecondUp.value); // the LAST row's own title, not the add-item draft
+    await expect(async () => {
+      const afterSecondUp = await page.evaluate(() => ({ tag: document.activeElement && document.activeElement.tagName, value: document.activeElement && document.activeElement.value }));
+      expect(afterSecondUp.tag).toBe('INPUT');
+      expect(beforeTitle).toContain(afterSecondUp.value); // the LAST row's own title, not the add-item draft
+    }).toPass();
 
     // The add-item box's own draft survives untouched throughout.
     await expect(page.locator('[data-testid=add-item-input]')).toHaveValue('hello');
@@ -1902,10 +1904,10 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     await page.keyboard.press('ArrowUp');
     await page.waitForTimeout(150);
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(200);
-
-    const active = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-testid'));
-    expect(active).toBe('add-item-input');
+    await expect(async () => {
+      const active = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-testid'));
+      expect(active).toBe('add-item-input');
+    }).toPass();
   });
 
   // Tracker 69502216, follow-up: Tom asked whether this chains like
@@ -1948,39 +1950,43 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     await lastTitleCell.dispatchEvent('click');
     await page.waitForTimeout(120);
     await lastTitleCell.dispatchEvent('click');
-    await page.waitForTimeout(150);
-
-    let active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
-    expect(active.tag).toBe('INPUT');
-    expect(active.value).toBe(trimmed[n - 1]);
-    expect(active.start).toBe(active.value.length); // cursor at the end, for free
+    let active;
+    await expect(async () => {
+      active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
+      expect(active.tag).toBe('INPUT');
+      expect(active.value).toBe(trimmed[n - 1]);
+      expect(active.start).toBe(active.value.length); // cursor at the end, for free
+    }).toPass();
 
     // Mid-text: ArrowUp is a plain no-op, same row stays focused.
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(100);
-    active = await page.evaluate(() => ({ value: document.activeElement.value }));
-    expect(active.value).toBe(trimmed[n - 1]);
+    await expect(async () => {
+      active = await page.evaluate(() => ({ value: document.activeElement.value }));
+      expect(active.value).toBe(trimmed[n - 1]);
+    }).toPass();
 
     // From the start of the field, ArrowUp climbs one row at a time, all
     // the way to the top, cursor landing at the end of each row's text.
     for (let i = n - 1; i >= 1; i--) {
       await page.keyboard.press('Home');
       await page.keyboard.press('ArrowUp');
-      await page.waitForTimeout(120);
-      active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
-      expect(active.tag).toBe('INPUT');
-      expect(active.value).toBe(trimmed[i - 1]);
-      expect(active.start).toBe(active.value.length);
+      await expect(async () => {
+        active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
+        expect(active.tag).toBe('INPUT');
+        expect(active.value).toBe(trimmed[i - 1]);
+        expect(active.start).toBe(active.value.length);
+      }).toPass();
     }
 
     // No row above the topmost one -- one more Home+ArrowUp is a no-op,
     // not a crash or a wraparound back to the bottom.
     await page.keyboard.press('Home');
     await page.keyboard.press('ArrowUp');
-    await page.waitForTimeout(100);
-    active = await page.evaluate(() => ({ value: document.activeElement.value }));
-    expect(active.value).toBe(trimmed[0]);
+    await expect(async () => {
+      active = await page.evaluate(() => ({ value: document.activeElement.value }));
+      expect(active.value).toBe(trimmed[0]);
+    }).toPass();
   });
 
   // Tom's follow-up: "Up works but down doesn't" -- the reverse walk,
@@ -2017,12 +2023,13 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     await firstTitleCell.dispatchEvent('click');
     await page.waitForTimeout(120);
     await firstTitleCell.dispatchEvent('click');
-    await page.waitForTimeout(150);
-
-    let active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
-    expect(active.tag).toBe('INPUT');
-    expect(active.value).toBe(trimmed[0]);
-    expect(active.start).toBe(active.value.length); // autofocus already lands at the end
+    let active;
+    await expect(async () => {
+      active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
+      expect(active.tag).toBe('INPUT');
+      expect(active.value).toBe(trimmed[0]);
+      expect(active.start).toBe(active.value.length); // autofocus already lands at the end
+    }).toPass();
 
     // Mid-text: ArrowDown is a plain no-op, same row stays focused.
     await page.keyboard.press('ArrowLeft');
@@ -2034,11 +2041,12 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
 
     for (let i = 1; i < n; i++) {
       await page.keyboard.press('ArrowDown');
-      await page.waitForTimeout(120);
-      active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
-      expect(active.tag).toBe('INPUT');
-      expect(active.value).toBe(trimmed[i]);
-      expect(active.start).toBe(active.value.length);
+      await expect(async () => {
+        active = await page.evaluate(() => ({ tag: document.activeElement.tagName, value: document.activeElement.value, start: document.activeElement.selectionStart }));
+        expect(active.tag).toBe('INPUT');
+        expect(active.value).toBe(trimmed[i]);
+        expect(active.start).toBe(active.value.length);
+      }).toPass();
     }
 
     // One more ArrowDown from the bottommost row hands focus back to the
@@ -2838,11 +2846,12 @@ test.describe('Column order', () => {
   test('a reordered column never appears in the JSONL export or "View source"', async ({ page }) => {
     await moveColumnToStart(page, 'rag');
     await page.waitForTimeout(150);
-
-    const sourceText = await h.readSourceViewText(page);
-    expect(sourceText).not.toContain('columnOrder');
-    const fieldsLine = sourceText.split('\n').find(l => l.includes('"type":"fields"'));
-    expect(fieldsLine).toBeTruthy();
+    await expect(async () => {
+      const sourceText = await h.readSourceViewText(page);
+      expect(sourceText).not.toContain('columnOrder');
+      const fieldsLine = sourceText.split('\n').find(l => l.includes('"type":"fields"'));
+      expect(fieldsLine).toBeTruthy();
+    }).toPass();
   });
 
   test('dragging a column header actually reorders (and persists), not just the "Move to start" menu shortcut', async ({ page }) => {

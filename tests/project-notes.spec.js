@@ -453,16 +453,16 @@ test.describe('Project Notes participates in real merge (not silently overwritte
     await expect(mergeBtn).toBeVisible();
     await expect(mergeBtn).toBeEnabled();
     await mergeBtn.click();
-    await page.waitForTimeout(400);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    // Both sides' own text survives somewhere in the final merged value
-    // (as plain text, or inside real conflict markers) -- never silently
-    // dropped in favor of whichever side merely "already had content".
-    expect(doc.projectNotes).toContain('Local notes.');
-    expect(doc.projectNotes).toContain('Incoming notes.');
-    const notesHistory = doc.projectHistory.filter(hh => hh.field === '__project_notes__');
-    expect(notesHistory.length).toBe(3); // local's own entry + incoming's + the new merge-reconciliation entry
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      // Both sides' own text survives somewhere in the final merged value
+      // (as plain text, or inside real conflict markers) -- never silently
+      // dropped in favor of whichever side merely "already had content".
+      expect(doc.projectNotes).toContain('Local notes.');
+      expect(doc.projectNotes).toContain('Incoming notes.');
+      const notesHistory = doc.projectHistory.filter(hh => hh.field === '__project_notes__');
+      expect(notesHistory.length).toBe(3); // local's own entry + incoming's + the new merge-reconciliation entry
+    }).toPass();
   });
 
   test('incoming Notes content with nothing local yet is adopted cleanly, no conflict markers', async ({ page }) => {
@@ -481,10 +481,11 @@ test.describe('Project Notes participates in real merge (not silently overwritte
     await expect(mergeBtn).toBeEnabled();
     await mergeBtn.click();
     await page.waitForTimeout(400);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    expect(doc.projectNotes).toBe('Fresh notes from the incoming file.');
-    expect(doc.projectNotes).not.toContain('<<<<<<<');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      expect(doc.projectNotes).toBe('Fresh notes from the incoming file.');
+      expect(doc.projectNotes).not.toContain('<<<<<<<');
+    }).toPass();
   });
 
   test('two independently legacy-backfilled Notes (pre-dating real history tracking) get distinct history entries, not silently collapsed into one', async ({ page }) => {
@@ -495,13 +496,14 @@ test.describe('Project Notes participates in real merge (not silently overwritte
     await h.writeActiveMilestoneDoc(page, doc);
     await page.reload();
     await h.waitForBootSplashGone(page);
-    await page.waitForTimeout(300);
-
-    doc = await h.readActiveMilestoneDoc(page);
-    let notesHistory = doc.projectHistory.filter(hh => hh.field === '__project_notes__');
-    expect(notesHistory.length).toBe(1);
-    expect(notesHistory[0].origin).toBe('legacy-backfill');
-    const localBackfillId = notesHistory[0].id;
+    let notesHistory, localBackfillId;
+    await expect(async () => {
+      doc = await h.readActiveMilestoneDoc(page);
+      notesHistory = doc.projectHistory.filter(hh => hh.field === '__project_notes__');
+      expect(notesHistory.length).toBe(1);
+      expect(notesHistory[0].origin).toBe('legacy-backfill');
+      localBackfillId = notesHistory[0].id;
+    }).toPass();
 
     const lines = await exportCurrentProjectLines(page);
     const fieldsLine = lines.find(l => l.type === 'fields');
@@ -514,14 +516,14 @@ test.describe('Project Notes participates in real merge (not silently overwritte
     await importLines(page, lines, { filename: 'legacy-reimport.jsonl' });
     await expect(page.locator('[data-testid=btn-merge-primary]')).toBeVisible();
     await page.locator('[data-testid=btn-merge-primary]').click();
-    await page.waitForTimeout(400);
-
-    doc = await h.readActiveMilestoneDoc(page);
-    notesHistory = doc.projectHistory.filter(hh => hh.field === '__project_notes__');
-    expect(notesHistory.some(e => e.id === localBackfillId)).toBe(true); // local's own entry survived the union
-    expect(notesHistory.length).toBeGreaterThanOrEqual(2); // local + incoming backfills are distinct entries, not collapsed to one
-    expect(doc.projectNotes).toContain('Legacy local notes');
-    expect(doc.projectNotes).toContain('Different legacy notes');
+    await expect(async () => {
+      doc = await h.readActiveMilestoneDoc(page);
+      notesHistory = doc.projectHistory.filter(hh => hh.field === '__project_notes__');
+      expect(notesHistory.some(e => e.id === localBackfillId)).toBe(true); // local's own entry survived the union
+      expect(notesHistory.length).toBeGreaterThanOrEqual(2); // local + incoming backfills are distinct entries, not collapsed to one
+      expect(doc.projectNotes).toContain('Legacy local notes');
+      expect(doc.projectNotes).toContain('Different legacy notes');
+    }).toPass();
   });
 });
 
@@ -578,13 +580,13 @@ test.describe('Project comments merge by union, not by presence', () => {
     await expect(mergeBtn).toBeVisible();
     await expect(mergeBtn).toBeEnabled();
     await mergeBtn.click();
-    await page.waitForTimeout(400);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const texts = doc.projectComments.map(c => c.text);
-    expect(texts).toContain('Local comment A.');
-    expect(texts).toContain('Incoming comment B.');
-    expect(doc.projectComments.length).toBe(2);
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const texts = doc.projectComments.map(c => c.text);
+      expect(texts).toContain('Local comment A.');
+      expect(texts).toContain('Incoming comment B.');
+      expect(doc.projectComments.length).toBe(2);
+    }).toPass();
   });
 
   test('incoming comments with none posted locally yet are adopted cleanly', async ({ page }) => {
@@ -596,11 +598,11 @@ test.describe('Project comments merge by union, not by presence', () => {
     await importLines(page, lines, { filename: 'adopt-comments.jsonl' });
     await expect(page.locator('[data-testid=btn-merge-primary]')).toBeEnabled();
     await page.locator('[data-testid=btn-merge-primary]').click();
-    await page.waitForTimeout(400);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    expect(doc.projectComments.length).toBe(1);
-    expect(doc.projectComments[0].text).toBe('Only remote comment.');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      expect(doc.projectComments.length).toBe(1);
+      expect(doc.projectComments[0].text).toBe('Only remote comment.');
+    }).toPass();
   });
 
   test('a byte-identical re-import of the same comments is a genuine no-op, not treated as a change to merge', async ({ page }) => {

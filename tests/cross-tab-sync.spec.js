@@ -307,11 +307,11 @@ test.describe('Cross-tab sync: identities', () => {
 
     await h.openSettings(page);
     await page.locator('[data-testid=settings-identity-email]').fill('tom-changed@personal.com');
-    await page.waitForTimeout(500);
-
-    const idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
-    const ids = JSON.parse(idsRaw);
-    const personal = ids.identities.find(i => i.id === 'identity-a');
-    expect(personal.email).toBe('tom-changed@personal.com');
+    await expect(async () => {
+      const idsRaw = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
+      const ids = JSON.parse(idsRaw);
+      const personal = ids.identities.find(i => i.id === 'identity-a');
+      expect(personal.email).toBe('tom-changed@personal.com');
+    }).toPass();
   });
 });

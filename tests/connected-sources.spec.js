@@ -82,16 +82,17 @@ test.describe('Connected Sources (Phase 1): paste dispatch + macro engine', () =
     await h.pasteText(page, 'https://linear.app/wigwag/issue/ENG-512');
     await page.keyboard.press('Tab');
     await page.waitForTimeout(500);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues.find(i => i.id === 'i3');
-    // Falls through to whatever generic treatment an unrecognized pasted
-    // URL already gets on an issue-type field (a plain external-link
-    // pill) -- the raw value is preserved verbatim, and crucially no
-    // connector fieldRef is ever created, same as if no connector had
-    // been configured at all.
-    expect(h.latestFieldValue(issue, 'linked')).toBe('https://linear.app/wigwag/issue/ENG-512');
-    expect(h.latestFieldRef(issue, 'linked')).toBeFalsy();
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === 'i3');
+      // Falls through to whatever generic treatment an unrecognized pasted
+      // URL already gets on an issue-type field (a plain external-link
+      // pill) -- the raw value is preserved verbatim, and crucially no
+      // connector fieldRef is ever created, same as if no connector had
+      // been configured at all.
+      expect(h.latestFieldValue(issue, 'linked')).toBe('https://linear.app/wigwag/issue/ENG-512');
+      expect(h.latestFieldRef(issue, 'linked')).toBeFalsy();
+    }).toPass();
   });
 
   test('inside Tauri, the macro fetches via connected_source_fetch (no CORS restriction) and reads the credential from the keychain command', async ({ page }) => {
@@ -130,12 +131,13 @@ test.describe('Connected Sources (Phase 1): paste dispatch + macro engine', () =
     await h.pasteText(page, 'https://linear.app/wigwag/issue/ENG-512');
     await page.keyboard.press('Tab');
     await page.waitForTimeout(500);
-
-    const doc = await h.readActiveMilestoneDoc(page);
-    const issue = doc.issues.find(i => i.id === 'i3');
-    const history = h.issueFieldHistory(issue, 'linked');
-    expect(history.some(hh => String(hh.value).toLowerCase().includes('could not fetch'))).toBe(false);
-    await expect(h.fieldCell(page, 3, 'linked')).toContainText('ENG-512');
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const issue = doc.issues.find(i => i.id === 'i3');
+      const history = h.issueFieldHistory(issue, 'linked');
+      expect(history.some(hh => String(hh.value).toLowerCase().includes('could not fetch'))).toBe(false);
+      await expect(h.fieldCell(page, 3, 'linked')).toContainText('ENG-512');
+    }).toPass();
   });
 
   test('two custom connectors with colliding patterns show a picker instead of guessing', async ({ page }) => {
@@ -642,10 +644,11 @@ test.describe('GitHub confirmedRepos: lazy re-confirm on a dispatch miss', () =>
 
     await h.refreshRow(page, 1);
     await page.waitForTimeout(500);
-
-    const calls = await page.evaluate(() => window.__fetchCallLog || []);
-    expect(calls.filter(u => u.includes('/user/repos')).length).toBe(0); // throttled -- no re-confirm call at all
-    await expect(h.titleCell(page, 1)).toContainText('Old title'); // refresh failed plainly (404, unconfirmed repo) -- title unchanged, not stuck/looping
+    await expect(async () => {
+      const calls = await page.evaluate(() => window.__fetchCallLog || []);
+      expect(calls.filter(u => u.includes('/user/repos')).length).toBe(0); // throttled -- no re-confirm call at all
+      await expect(h.titleCell(page, 1)).toContainText('Old title'); // refresh failed plainly (404, unconfirmed repo) -- title unchanged, not stuck/looping
+    }).toPass();
   });
 });
 

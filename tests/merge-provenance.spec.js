@@ -117,11 +117,12 @@ test.describe('Merge provenance: signed export envelope', () => {
   test('"Copy to clipboard" also carries a valid envelope', async ({ page }) => {
     await page.locator('[data-testid=btn-export]').click();
     await page.locator('[data-testid=btn-copy-to-clipboard]').click();
-    await page.waitForTimeout(200);
-    const clip = await page.evaluate(() => navigator.clipboard.readText());
-    const envelope = JSON.parse(clip.split('\n')[0]);
-    expect(envelope.type).toBe('wigwag.export');
-    expect(envelope.sig).toBeTruthy();
+    await expect(async () => {
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      const envelope = JSON.parse(clip.split('\n')[0]);
+      expect(envelope.type).toBe('wigwag.export');
+      expect(envelope.sig).toBeTruthy();
+    }).toPass();
   });
 
   // View Source's own inline Copy button copies exactly what's on screen
@@ -131,10 +132,11 @@ test.describe('Merge provenance: signed export envelope', () => {
     await page.getByText('{ } View source', { exact: true }).click();
     await page.waitForTimeout(200);
     await page.locator('[data-testid=btn-source-view-copy]').click();
-    await page.waitForTimeout(200);
-    const clip = await page.evaluate(() => navigator.clipboard.readText());
-    const firstLine = JSON.parse(clip.split('\n')[0]);
-    expect(firstLine.type).toBe('fields'); // not 'wigwag.export'
+    await expect(async () => {
+      const clip = await page.evaluate(() => navigator.clipboard.readText());
+      const firstLine = JSON.parse(clip.split('\n')[0]);
+      expect(firstLine.type).toBe('fields'); // not 'wigwag.export'
+    }).toPass();
   });
 
   test('the exported envelope\'s hash and signature both independently verify against the real pure functions', async ({ page }) => {
@@ -732,13 +734,13 @@ test.describe('Merge provenance: the pre-merge gate and Merge History (tracker #
 
     await page.locator('[data-testid=btn-merge-primary]').click(); // "Back out this update" in review mode
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
-    await page.waitForTimeout(400);
-
-    const after = await h.readActiveMilestoneDoc(page);
-    const issueAfter = after.issues.find(i => i.id === issue.id);
-    const latest = latestOf(h.issueFieldHistory(issueAfter, colId));
-    expect(latest.value).toBe('amber'); // back to the pre-merge local value
-    expect(h.issueHistoryEntryCount(issueAfter)).toBe(historyLenBeforeMerge); // the merge's entry was DELETED, not superseded by a new one
+    await expect(async () => {
+      const after = await h.readActiveMilestoneDoc(page);
+      const issueAfter = after.issues.find(i => i.id === issue.id);
+      const latest = latestOf(h.issueFieldHistory(issueAfter, colId));
+      expect(latest.value).toBe('amber'); // back to the pre-merge local value
+      expect(h.issueHistoryEntryCount(issueAfter)).toBe(historyLenBeforeMerge); // the merge's entry was DELETED, not superseded by a new one
+    }).toPass();
 
     // The record itself is marked reverted and offers no further "Back out".
     await expect(page.locator('[data-testid=btn-merge-primary]')).toHaveCount(0);
@@ -786,15 +788,15 @@ test.describe('Merge provenance: the pre-merge gate and Merge History (tracker #
 
     await page.locator('[data-testid=btn-merge-primary]').click();
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
-    await page.waitForTimeout(400);
-
-    const after = await h.readActiveMilestoneDoc(page);
-    const issueAfter = after.issues.find(i => i.id === issue.id);
-    const latest = latestOf(h.issueFieldHistory(issueAfter, colId));
-    expect(latest.value).toBe('green'); // the real post-merge edit is untouched -- it was already latest
-    // The merge's now-superseded entry was still deleted (tidied up), even
-    // though it had no visible effect on the current value.
-    expect(h.issueHistoryEntryCount(issueAfter)).toBe(historyLenBeforeRevert - 1);
+    await expect(async () => {
+      const after = await h.readActiveMilestoneDoc(page);
+      const issueAfter = after.issues.find(i => i.id === issue.id);
+      const latest = latestOf(h.issueFieldHistory(issueAfter, colId));
+      expect(latest.value).toBe('green'); // the real post-merge edit is untouched -- it was already latest
+      // The merge's now-superseded entry was still deleted (tidied up), even
+      // though it had no visible effect on the current value.
+      expect(h.issueHistoryEntryCount(issueAfter)).toBe(historyLenBeforeRevert - 1);
+    }).toPass();
   });
 
   test('the Merge History nav badge appears only when something is genuinely unresolved, not just because a merge happened', async ({ page }) => {
@@ -926,9 +928,10 @@ test.describe('Merge provenance: the pre-merge gate and Merge History (tracker #
     await page.locator('[data-testid=btn-merge-primary]').click();
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
     await page.waitForTimeout(400);
-
-    const after = await h.readActiveMilestoneDoc(page);
-    expect(h.issueHistoryEntryCount(after.issues[0])).toBe(historyLenBeforeRefresh); // both entries deleted, exact round-trip
-    await expect(page.locator('[data-testid=row]').nth(0).locator('[data-testid=field-cell][data-col=type]')).toContainText('Enhancement'); // derived field fell back too
+    await expect(async () => {
+      const after = await h.readActiveMilestoneDoc(page);
+      expect(h.issueHistoryEntryCount(after.issues[0])).toBe(historyLenBeforeRefresh); // both entries deleted, exact round-trip
+      await expect(page.locator('[data-testid=row]').nth(0).locator('[data-testid=field-cell][data-col=type]')).toContainText('Enhancement'); // derived field fell back too
+    }).toPass();
   });
 });

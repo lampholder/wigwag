@@ -146,11 +146,12 @@ test.describe('Row reorder: keyboard (Alt+Up/Down, Alt+Shift+Up/Down)', () => {
     await expect.poll(() => rowOrder(page)).toEqual(['i3', 'i1', 'i2', 'i4', 'i5', 'i6', 'i7', 'i8', 'i9']);
 
     // One rank write per move, on the moved issue only; nothing else bumped.
-    await page.waitForTimeout(400);
-    const doc = await h.readActiveMilestoneDoc(page);
-    const ranked = doc.issues.filter(i => i.fields[core.RANK_FIELD_ID]);
-    expect(ranked.map(i => i.id)).toEqual(['i3']);
-    expect(ranked[0].fields[core.RANK_FIELD_ID].history).toHaveLength(3);
+    await expect(async () => {
+      const doc = await h.readActiveMilestoneDoc(page);
+      const ranked = doc.issues.filter(i => i.fields[core.RANK_FIELD_ID]);
+      expect(ranked.map(i => i.id)).toEqual(['i3']);
+      expect(ranked[0].fields[core.RANK_FIELD_ID].history).toHaveLength(3);
+    }).toPass();
 
     await page.reload();
     await h.waitForBootSplashGone(page);

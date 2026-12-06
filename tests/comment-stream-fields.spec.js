@@ -353,11 +353,11 @@ test.describe('Comment stream fields: mentions are uniform across every field', 
 
     await h.openTrackerSwitcher(page);
     await page.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Other local project' }).click();
-    await page.waitForTimeout(300);
-
-    const notifications = await page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })));
-    expect(notifications).toHaveLength(1);
-    expect(notifications[0].title).toContain('jordan');
-    expect(notifications[0].body).toContain('check this update');
+    await expect(async () => {
+      const notifications = await page.evaluate(() => window.__notifications.map(n => ({ title: n.title, body: n.body })));
+      expect(notifications).toHaveLength(1);
+      expect(notifications[0].title).toContain('jordan');
+      expect(notifications[0].body).toContain('check this update');
+    }).toPass();
   });
 });

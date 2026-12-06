@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -1659,7 +1659,42 @@ class Component extends DCLogic {
       localStorage.setItem(WRAP_KEY, JSON.stringify(all));
     } catch (e) { console.warn('[tracker] failed to save wrap preferences:', e); }
   }
-  toggleColumnWrap(colId) { this.setState(s => ({ columnWrap: { ...s.columnWrap, [colId]: !s.columnWrap[colId] } })); }
+  // Turning Wrap text off also turns No truncation off (tracker f900d357):
+  // No truncation only means anything while wrapping is on.
+  toggleColumnWrap(colId) {
+    this.setState(s => {
+      const wrapOn = !s.columnWrap[colId];
+      const next = { columnWrap: { ...s.columnWrap, [colId]: wrapOn } };
+      if (!wrapOn && s.columnNoTruncate[colId]) next.columnNoTruncate = { ...s.columnNoTruncate, [colId]: false };
+      return next;
+    });
+  }
+  // "No truncation" (tracker f900d357): a sub-option of Wrap text, stored
+  // per device and per project exactly like columnWrap.
+  columnNoTruncateFor(id) {
+    try {
+      const raw = localStorage.getItem(NO_TRUNCATE_KEY);
+      const all = raw ? JSON.parse(raw) : {};
+      return (all && all[this.storagePrefKey(id)]) || {};
+    } catch (e) { return {}; }
+  }
+  persistColumnNoTruncate() {
+    try {
+      if (!this.state.projectId) return;
+      if (this.state.localDocLoading || this.state.roomModeBootstrapping) return;
+      const raw = localStorage.getItem(NO_TRUNCATE_KEY);
+      const all = raw ? JSON.parse(raw) : {};
+      const key = this.storagePrefKey(this.state.projectId);
+      if (JSON.stringify(all[key] || {}) === JSON.stringify(this.state.columnNoTruncate || {})) return;
+      all[key] = this.state.columnNoTruncate;
+      localStorage.setItem(NO_TRUNCATE_KEY, JSON.stringify(all));
+    } catch (e) { console.warn('[tracker] failed to save no-truncation preferences:', e); }
+  }
+  toggleColumnNoTruncate(colId) {
+    if (!this.state.columnWrap[colId]) return; // disabled while Wrap text is off
+    this.setState(s => ({ columnNoTruncate: { ...s.columnNoTruncate, [colId]: !s.columnNoTruncate[colId] } }));
+  }
+  columnShowsAllLines(colId) { return !!(this.state.columnWrap[colId] && this.state.columnNoTruncate[colId]); }
   wrapStyleFor(colId) {
     return this.state.columnWrap[colId]
       ? 'white-space:normal; overflow:visible; text-overflow:clip; word-break:break-word;'
@@ -1696,6 +1731,7 @@ class Component extends DCLogic {
   // line ellipsis is computed against this div's own, now-truly-inline
   // content instead.
   markdownClampClassFor(colId) {
+    if (this.columnShowsAllLines(colId)) return 'md-body-full'; // Wrap text + No truncation: every line
     return this.state.columnWrap[colId] ? 'md-body-wrapped' : 'md-body-oneline';
   }
   connectGithubRepoIfVisible() {
@@ -2019,6 +2055,7 @@ class Component extends DCLogic {
     } catch (e) { console.warn('[tracker] failed to load project index:', e); }
     this.state.columnWidths = this.columnWidthsFor(this.state.projectId);
     this.state.columnWrap = this.columnWrapFor(this.state.projectId);
+    this.state.columnNoTruncate = this.columnNoTruncateFor(this.state.projectId);
     this.state.columnFilters = this.columnFiltersFor(this.state.projectId);
     this.state.sort = this.sortFor(this.state.projectId);
     this.state.localFieldBindings = this.localFieldBindingsFor(this.state.projectId);
@@ -2355,6 +2392,7 @@ class Component extends DCLogic {
       githubSyncStatus: 'disconnected', githubSyncError: '', githubLastSyncedAt: null,
       columnWidths: this.columnWidthsFor(id),
       columnWrap: this.columnWrapFor(id),
+      columnNoTruncate: this.columnNoTruncateFor(id),
       localFieldBindings: this.localFieldBindingsFor(id),
       localDerivedEntryIds: this.localDerivedEntryIdsFor(id),
       // columnOrder/columnFilters/sort are cosmetic per-browser preferences
@@ -2443,7 +2481,7 @@ class Component extends DCLogic {
         }
       } catch (e) { console.warn('[tracker] failed to clean up legacy storage for deleted project:', e); }
     }
-    [COLUMN_WIDTHS_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, SORT_KEY, WRAP_KEY].forEach(key => {
+    [COLUMN_WIDTHS_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, SORT_KEY, WRAP_KEY, NO_TRUNCATE_KEY].forEach(key => {
       try {
         const raw = localStorage.getItem(key);
         if (!raw) return;
@@ -2641,7 +2679,7 @@ class Component extends DCLogic {
   // inside that function itself (it has 4 other, non-state-driven callers).
   maybeMeasureTableOverflow() {
     const s = this.state;
-    const deps = [s.issues, s.filterQuery, s.columnFilters, s.columnFilterExcludedIds, s.sort, s.columnWrap, s.hiddenFieldIds, s.projectId];
+    const deps = [s.issues, s.filterQuery, s.columnFilters, s.columnFilterExcludedIds, s.sort, s.columnWrap, s.columnNoTruncate, s.hiddenFieldIds, s.projectId];
     const lastDeps = this._lastMeasureOverflowDeps;
     if (lastDeps && deps.every((v, i) => v === lastDeps[i])) return;
     this._lastMeasureOverflowDeps = deps;
@@ -3506,6 +3544,11 @@ class Component extends DCLogic {
       if (patch) this.setState(patch);
     };
     document.addEventListener('mousedown', this._onOutsideMouseDown, true);
+    // Checklists (tracker f900d357): one delegated, capturing click
+    // listener for every task box. Capturing so the cell's / field's own
+    // click handler (select, edit) never sees a tick.
+    this._onTaskClick = (e) => this.handleTaskClick(e);
+    document.addEventListener('click', this._onTaskClick, true);
     this._onGlobalKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
@@ -3664,8 +3707,15 @@ class Component extends DCLogic {
       if (e.key === WRAP_KEY) {
         try {
           const all = e.newValue ? JSON.parse(e.newValue) : null;
-          if (all && this.state.projectId) this.setState({ columnWrap: all[this.state.projectId] || {} });
+          if (all && this.state.projectId) this.setState({ columnWrap: all[this.storagePrefKey(this.state.projectId)] || {} });
         } catch (err) { console.warn('[tracker] failed to sync wrap preferences from another tab:', err); }
+        return;
+      }
+      if (e.key === NO_TRUNCATE_KEY) {
+        try {
+          const all = e.newValue ? JSON.parse(e.newValue) : null;
+          if (all && this.state.projectId) this.setState({ columnNoTruncate: all[this.storagePrefKey(this.state.projectId)] || {} });
+        } catch (err) { console.warn('[tracker] failed to sync no-truncation preferences from another tab:', err); }
         return;
       }
       if (e.key === COLUMN_ORDER_KEY) {
@@ -3857,6 +3907,7 @@ class Component extends DCLogic {
     if (this._rowDragCleanup) this._rowDragCleanup();
     document.removeEventListener('click', this._onExternalLinkClick, true);
     document.removeEventListener('mousedown', this._onOutsideMouseDown, true);
+    if (this._onTaskClick) document.removeEventListener('click', this._onTaskClick, true);
     document.removeEventListener('keydown', this._onGlobalKeyDown);
     window.removeEventListener('storage', this._onStorageEvent);
     if (this._docSyncChannel) this._docSyncChannel.close();
@@ -4995,19 +5046,71 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
   // same data-raw-text-attribute + innerHTML pattern, since the template
   // engine HTML-escapes every {{ }} interpolation (see the comment above
   // escapeHtml()).
+  // In a table cell ('cell' mode) only the box ticks -- the item's text
+  // still selects/edits the cell. In the slide-over ('line' mode) the
+  // whole line ticks, except a link inside it, which still opens.
+  handleTaskClick(e) {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const host = t.closest('[data-task-mode]');
+    if (!host) return;
+    const mode = host.getAttribute('data-task-mode');
+    if (mode !== 'cell' && mode !== 'line') return;
+    let line = null;
+    const box = t.closest('.md-task-box');
+    if (box) line = box.getAttribute('data-task-line');
+    else if (mode === 'line') {
+      if (t.closest('a, .wigwag-ref-pill')) return;
+      const li = t.closest('.md-task');
+      if (li && host.contains(li)) line = li.getAttribute('data-task-line');
+    }
+    if (line == null) return;
+    e.stopPropagation();
+    e.preventDefault(); // state, not the DOM, decides the box -- the re-render shows the result
+    if (host.getAttribute('data-task-locked') === 'true') return;
+    const issueId = host.getAttribute('data-task-issue');
+    const colId = host.getAttribute('data-task-col');
+    if (box) this._pendingTaskFocus = { issueId, colId, mode, line: Number(line) };
+    this.toggleTaskInField(issueId, colId, Number(line));
+  }
+  // Re-reads the field's CURRENT text from state (never the DOM), flips
+  // the one character inside that line's brackets, and commits through
+  // the same path as any text edit -- a signed history entry, sync, etc.
+  // If the line is no longer a task (the text changed underneath), it
+  // does nothing.
+  toggleTaskInField(issueId, colId, line) {
+    const iss = this.findIssue(issueId);
+    const def = this.effectiveDef(colId);
+    if (!iss || !def || def.type !== 'text' || def.linkedSourceId) return;
+    const next = toggleTaskLine(iss.values[colId] || '', line);
+    if (next == null) return;
+    this.commitFieldValue(issueId, colId, next);
+  }
   hydrateMarkdownBodies() {
     document.querySelectorAll('[data-testid="comment-md"], [data-testid="notes-body"], [data-testid="project-comment-md"], [data-testid="text-field-md"]').forEach(el => {
       const raw = el.getAttribute('data-raw-text') || '';
-      if (el.__mdRaw !== raw) {
-        el.innerHTML = renderMarkdown(raw);
-        el.__mdRaw = raw;
+      // Checklists (tracker f900d357): only an element that opts in via
+      // data-task-mode ('cell'/'line', set on text-field cells and the
+      // slide-over's text fields) renders checkboxes -- comments, notes and
+      // comment streams carry no such attribute and render as before.
+      const taskMode = el.getAttribute('data-task-mode') || 'off';
+      const taskLocked = el.getAttribute('data-task-locked') === 'true';
+      const cacheKey = raw + '\u0000' + taskMode + (taskLocked ? ':locked' : '');
+      if (el.__mdRaw !== cacheKey) {
+        el.innerHTML = taskMode === 'off' ? renderMarkdown(raw) : renderMarkdown(raw, { tasks: 'interactive', disabled: taskLocked });
+        el.__mdRaw = cacheKey;
+        const pf = this._pendingTaskFocus;
+        if (pf && taskMode !== 'off' && el.getAttribute('data-task-issue') === pf.issueId && el.getAttribute('data-task-col') === pf.colId && taskMode === pf.mode) {
+          const box = el.querySelector('.md-task-box[data-task-line="' + pf.line + '"]');
+          if (box) { box.focus({ preventScroll: true }); this._pendingTaskFocus = null; }
+        }
       }
       el.querySelectorAll('.wigwag-ref-pill').forEach(pill => {
         const rawRef = pill.getAttribute('data-wigwag-ref') || '';
@@ -5334,6 +5437,7 @@ class Component extends DCLogic {
     mobileSettingsSection: null,
     columnWidths: {},
     columnWrap: {},
+    columnNoTruncate: {},
     columnOrder: defaultColumnOrder(),
     draggingColId: null, dragOverColId: null, dragOverSide: null,
     kanbanColId: null, draggingKanbanIssueId: null, dragOverKanbanOptId: null, kanbanDragGhost: null, kanbanColOverflow: {}, freezeColId: null,
@@ -13007,8 +13111,21 @@ class Component extends DCLogic {
     // data-testid="text-field-md" div the template leaves empty (see the
     // comment above escapeHtml() for why this can't just be a {{ }} prop).
     if (def && def.type === 'text') {
+      // Checklists (tracker f900d357): task lines render as checkboxes --
+      // 'cell' mode (only the box ticks) in the table, 'line' mode (the
+      // whole line ticks) in the slide-over; the template picks which.
+      // A bound field renders none (ticking would override its source),
+      // a read-only cell renders them disabled.
+      const progress = isBoundField ? { done: 0, total: 0 } : taskListProgress(currentText);
+      const progressComplete = progress.total > 0 && progress.done === progress.total;
       return { isText: true, isEditing: false, isDisplay: true, isLoading: false, isRef: false, isPlain: false,
         isMarkdownText: true, isEmptyMarkdown: !currentText, hasMarkdown: !!currentText, rawText: currentText,
+        taskModeCell: isBoundField ? 'off' : 'cell', taskModeLine: isBoundField ? 'off' : 'line',
+        taskIssueId: issue.id, taskColId: colId, taskLocked: readOnly ? 'true' : 'false',
+        hasTaskProgress: progress.total > 0, taskProgressComplete: progressComplete, taskProgressIncomplete: !progressComplete,
+        taskProgressLabel: progress.done + '/' + progress.total,
+        taskProgressFillStyle: 'width:' + (progress.total ? Math.round(100 * progress.done / progress.total) : 0) + '%; background:' + (progressComplete ? 'var(--c34)' : 'var(--accent-fill)') + ';',
+        taskProgressTextColor: progressComplete ? 'var(--c33)' : 'var(--text-tertiary)',
         markdownClampClass: this.markdownClampClassFor(colId),
         onClick: textClick, onCellClick: gatedClick, cellHighlight, isBoundLive, isOverridden, showCornerBadge, badgeFill, badgeColor, boundGlyphTitle, boundGlyphGutterStyle };
     }
@@ -13927,7 +14044,15 @@ class Component extends DCLogic {
         onClearFilter: () => this.clearColumnFilter(id),
         onSelectAllFilter: () => this.selectAllColumnFilter(id, allFilterIds),
         isTextLike, wrapEnabled: !!s.columnWrap[id],
-        onToggleWrap: () => this.toggleColumnWrap(id)
+        onToggleWrap: () => this.toggleColumnWrap(id),
+        // No truncation sits under Wrap text for the markdown-rendered
+        // columns only -- issue-type columns wrap with no clamp already.
+        hasNoTruncate: def.type === 'text' || def.type === 'commentStream',
+        noTruncateEnabled: !!(s.columnWrap[id] && s.columnNoTruncate[id]),
+        noTruncateDisabled: !s.columnWrap[id],
+        noTruncateAriaDisabled: s.columnWrap[id] ? 'false' : 'true',
+        noTruncateStyle: s.columnWrap[id] ? 'cursor:pointer;' : 'cursor:default; opacity:0.45;',
+        onToggleNoTruncate: () => this.toggleColumnNoTruncate(id)
       };
       return col;
     });

@@ -3861,3 +3861,44 @@ test('parseGithubNextLink: null for a missing or empty header', () => {
   assert.equal(core.parseGithubNextLink(null), null);
   assert.equal(core.parseGithubNextLink(''), null);
 });
+
+// Checklists (tracker f900d357): GitHub task lists in text fields.
+test('renderMarkdown tasks: off by default -- output is exactly what it was', () => {
+  const t = '- [ ] a\n- [x] b';
+  assert.equal(core.renderMarkdown(t), '<ul><li>[ ] a</li><li>[x] b</li></ul>');
+  assert.equal(core.renderMarkdown(t, { tasks: 'off' }), core.renderMarkdown(t));
+});
+test('renderMarkdown tasks: interactive renders real checkboxes carrying their source line', () => {
+  const html = core.renderMarkdown('Intro\n- [ ] open\n- [x] done', { tasks: 'interactive' });
+  assert.match(html, /<li class="md-task" data-task-line="1"><input type="checkbox" class="md-task-box" data-task-line="1" aria-label="open"><span class="md-task-text">open<\/span><\/li>/);
+  assert.match(html, /<li class="md-task md-task-done" data-task-line="2"><input [^>]*checked[^>]*aria-label="done">/);
+  assert.match(core.renderMarkdown('- [ ] x', { tasks: 'interactive', disabled: true }), / disabled /);
+});
+test('renderMarkdown tasks: accepted forms and near-misses', () => {
+  const render = t => core.renderMarkdown(t, { tasks: 'interactive' });
+  for (const t of ['- [ ] a', '- [x] a', '- [X] a', '* [ ] a', '1. [ ] a', '  - [ ] a']) assert.match(render(t), /md-task-box/, t);
+  for (const t of ['[ ] a', '- [x]a', '- [ ]', '- [ ]   ', '+ [ ] a', '```\n- [ ] a\n```']) assert.doesNotMatch(render(t), /md-task-box/, t);
+});
+test('renderMarkdown tasks: nested tasks nest; inline markdown renders inside the item; aria-label is plain text', () => {
+  const html = core.renderMarkdown('- [ ] parent\n  - [x] child **bold** & "q"', { tasks: 'interactive' });
+  assert.match(html, /<span class="md-task-text">parent<\/span><ul><li class="md-task md-task-done" data-task-line="1">/);
+  assert.match(html, /<strong>bold<\/strong>/);
+  assert.match(html, /aria-label="child bold &amp; (&quot;|&amp;quot;)q(&quot;|&amp;quot;)"/);
+});
+test('taskListProgress counts boxes outside code fences only', () => {
+  assert.deepEqual(core.taskListProgress('- [x] a\n- [ ] b\n```\n- [ ] c\n```\n- [X] d'), { done: 2, total: 3 });
+  assert.deepEqual(core.taskListProgress('no tasks here'), { done: 0, total: 0 });
+  assert.deepEqual(core.taskListProgress(''), { done: 0, total: 0 });
+});
+test('toggleTaskLine flips exactly one character, keeping every other byte (CRLF included)', () => {
+  const t = 'Intro\r\n- [ ] one\r\n- [x] two\r\n  - [X] three';
+  assert.equal(core.toggleTaskLine(t, 1), 'Intro\r\n- [x] one\r\n- [x] two\r\n  - [X] three');
+  assert.equal(core.toggleTaskLine(t, 2), 'Intro\r\n- [ ] one\r\n- [ ] two\r\n  - [X] three');
+  assert.equal(core.toggleTaskLine(t, 3), 'Intro\r\n- [ ] one\r\n- [x] two\r\n  - [ ] three'); // X unticks to a space
+  assert.equal(core.toggleTaskLine('1.   [ ] spaced', 0), '1.   [x] spaced');
+});
+test('toggleTaskLine refuses a line that is not (or no longer) a task', () => {
+  assert.equal(core.toggleTaskLine('Intro\n- [ ] one', 0), null);
+  assert.equal(core.toggleTaskLine('- [ ] one', 5), null);
+  assert.equal(core.toggleTaskLine('```\n- [ ] fenced\n```', 1), null);
+});

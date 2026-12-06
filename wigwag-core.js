@@ -526,6 +526,9 @@ const COLUMN_WIDTHS_KEY = 'git_native_tracker_col_widths_v1';
 // the key 'title'): cosmetic-only, per-browser, per-project -- same
 // reasoning as COLUMN_WIDTHS_KEY above. { [projectId]: { [colId]: boolean } }.
 const WRAP_KEY = 'git_native_tracker_wrap_v1';
+// Per-device, per-project "No truncation" (tracker f900d357): a sub-option
+// of Wrap text, stored exactly like WRAP_KEY.
+const NO_TRUNCATE_KEY = 'git_native_tracker_no_truncate_v1';
 // Column order: cosmetic-only, per-browser, per-project -- same
 // reasoning as COLUMN_WIDTHS_KEY. { [projectId]: [colId, ...] }. Absent
 // (not just empty) means "no override saved yet, use canonical order" --
@@ -1496,19 +1499,46 @@ function buildListTree(flat) {
       pos.i++;
       let children = null;
       if (pos.i < flat.length && flat[pos.i].indent > cur.indent) children = build(pos, flat[pos.i].indent);
-      items.push({ content: cur.content, children });
+      items.push({ content: cur.content, line: cur.line, children });
     }
     return { ordered, items };
   }
   return build({ i: 0 }, flat.length ? flat[0].indent : 0);
 }
-function renderListTree(tree) {
+// Checklists (tracker f900d357, design handoff checklists.zip): GitHub's
+// task-list syntax on top of the list parser above -- a list item whose
+// CONTENT (after its marker and whitespace) is "[ ] text", "[x] text" or
+// "[X] text". Only the markers LIST_ITEM_RE already accepts (-, *, 1.),
+// deliberately not "+". "[ ] item" with no marker, "- [x]item" with no
+// space and "- [ ]" with nothing after all stay ordinary text.
+const TASK_ITEM_RE = /^\[( |x|X)\] (.*\S.*)$/;
+function taskItemMatch(content) {
+  const m = TASK_ITEM_RE.exec(content);
+  return m ? { checked: m[1] !== ' ', text: m[2] } : null;
+}
+function renderListTree(tree, opts) {
+  const tasks = opts && opts.tasks === 'interactive';
+  const disabled = !!(opts && opts.disabled);
   const tag = tree.ordered ? 'ol' : 'ul';
   return '<' + tag + '>' + tree.items.map(function (it) {
-    return '<li>' + renderMarkdownInline(it.content) + (it.children ? renderListTree(it.children) : '') + '</li>';
+    const children = it.children ? renderListTree(it.children, opts) : '';
+    const task = tasks ? taskItemMatch(it.content) : null;
+    if (!task) return '<li>' + renderMarkdownInline(it.content) + children + '</li>';
+    const inner = renderMarkdownInline(task.text);
+    // Accessible name: the item's text with markup stripped. inner is
+    // already entity-escaped, so only quotes need guarding in the attribute.
+    const label = inner.replace(/<[^>]*>/g, '').replace(/"/g, '&quot;').trim();
+    return '<li class="md-task' + (task.checked ? ' md-task-done' : '') + '" data-task-line="' + it.line + '">' +
+      '<input type="checkbox" class="md-task-box" data-task-line="' + it.line + '"' + (task.checked ? ' checked' : '') + (disabled ? ' disabled' : '') + ' aria-label="' + label + '">' +
+      '<span class="md-task-text">' + inner + '</span>' + children + '</li>';
   }).join('') + '</' + tag + '>';
 }
-function renderMarkdown(raw) {
+// opts.tasks: 'off' (default -- comments, notes and every other caller get
+// exactly today's output) or 'interactive' (task items render as real
+// checkboxes carrying their source line, data-task-line, an index into
+// the text split on newlines). opts.disabled renders those boxes disabled
+// (a locked field).
+function renderMarkdown(raw, opts) {
   const text = String(raw == null ? '' : raw);
   // Tracker #123 (d100c705)'s own conflict-marker grammar collides with
   // markdown's: a line starting with ">>>>>>> ..." reads as a blockquote,
@@ -1551,10 +1581,10 @@ function renderMarkdown(raw) {
       while (i < lines.length) {
         const m = lines[i].match(LIST_ITEM_RE);
         if (!m) break;
-        flat.push({ indent: m[1].length, ordered: /^\d+\.$/.test(m[2]), content: m[3] });
+        flat.push({ indent: m[1].length, ordered: /^\d+\.$/.test(m[2]), content: m[3], line: i });
         i++;
       }
-      parts.push(renderListTree(buildListTree(flat)));
+      parts.push(renderListTree(buildListTree(flat), opts));
       continue;
     }
     if (line.trim() === '') { flush(); i++; continue; }
@@ -1562,6 +1592,47 @@ function renderMarkdown(raw) {
     i++;
   }
   flush();
+  return parts.join('');
+}
+// Every task line renderMarkdown(raw, {tasks:'interactive'}) would draw a
+// box for, in order: a line outside a ``` fence that is a list item with
+// task content (renderMarkdown always starts a list on such a line, so
+// this mirrors it exactly). Text with unresolved merge markers renders
+// raw, so it has none.
+function taskListLines(raw) {
+  const text = String(raw == null ? '' : raw);
+  if (hasUnresolvedMergeMarkers(text)) return [];
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let inFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (inFence) { if (/^```\s*$/.test(lines[i])) inFence = false; continue; }
+    if (/^```/.test(lines[i])) { inFence = true; continue; }
+    const m = lines[i].match(LIST_ITEM_RE);
+    const task = m && taskItemMatch(m[3]);
+    if (task) out.push({ line: i, checked: task.checked });
+  }
+  return out;
+}
+function taskListProgress(raw) {
+  const tasks = taskListLines(raw);
+  return { done: tasks.filter(t => t.checked).length, total: tasks.length };
+}
+// Ticks or unticks the task on line lineIdx (the same index renderMarkdown
+// put in data-task-line), changing ONLY the one character inside its
+// brackets -- space <-> x, and an X unticks to a space -- so the rest of
+// the text, line endings included, stays byte-identical. Returns null if
+// that line is no longer a task (the text changed underneath the click).
+function toggleTaskLine(raw, lineIdx) {
+  const text = String(raw == null ? '' : raw);
+  if (!taskListLines(text).some(t => t.line === lineIdx)) return null;
+  const parts = text.split(/(\r\n|\r|\n)/); // separators kept at odd indices
+  const line = parts[lineIdx * 2];
+  if (line == null) return null;
+  const m = line.match(LIST_ITEM_RE);
+  if (!m || !taskItemMatch(m[3])) return null;
+  const pos = line.length - m[3].length + 1; // the character inside "[ ]"
+  parts[lineIdx * 2] = line.slice(0, pos) + (line[pos] === ' ' ? 'x' : ' ') + line.slice(pos + 1);
   return parts.join('');
 }
 // One display bubble per comment id: latest entry's text, earliest entry's
@@ -5934,7 +6005,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

@@ -83,6 +83,37 @@
     .md-body-oneline { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .md-body-oneline p { display:inline; margin:0; }
     .md-body-wrapped { display:-webkit-box; -webkit-line-clamp:6; -webkit-box-orient:vertical; overflow:hidden; }
+    /* Wrap text + No truncation (tracker f900d357): no clamp at all, the
+       cell shows every line and the row grows to fit. */
+    .md-body-full { white-space:normal; overflow:visible; }
+    /* Checklists (tracker f900d357): GitHub task-list items rendered as
+       real checkboxes by renderMarkdown(raw, {tasks:'interactive'}). A list
+       made of tasks loses its indent so boxes line up with the prose;
+       nested task lists indent under their parent's text. */
+    .md-body ul:has(> li.md-task), .md-body ol:has(> li.md-task) { padding-left:0; }
+    /* Block (not flex) with the box absolutely placed in a hanging indent:
+       the item's text stays ordinary line boxes, so Wrap text's 6-line
+       clamp counts it like any other text. Nested lists indent under it. */
+    .md-body li.md-task { list-style:none; position:relative; padding-left:20px; margin-bottom:1px; }
+    .md-body li.md-task > ul, .md-body li.md-task > ol { margin:2px 0 0; padding-left:0; }
+    .md-task-box { -webkit-appearance:none; appearance:none; position:absolute; left:0; top:calc(0.5lh - 6.5px); box-sizing:border-box; width:13px; height:13px; margin:0; border:1.5px solid var(--text-tertiary); border-radius:3px; background:var(--surface) center / 85% no-repeat; cursor:pointer; transition:box-shadow 0.12s ease, border-color 0.12s ease; }
+    .md-task-box:checked { background-color:var(--accent-fill); border-color:var(--accent-fill); background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+    .md-task-box:focus-visible { outline:2px solid var(--accent-fill); outline-offset:1px; }
+    .md-task-box:disabled { cursor:default; opacity:0.55; }
+    .md-task-done > .md-task-text { color:var(--text-secondary); text-decoration:line-through; text-decoration-color:color-mix(in oklch, var(--text-secondary) 55%, transparent); }
+    [data-task-mode="cell"] .md-task-box:hover:not(:disabled) { box-shadow:0 0 0 3px color-mix(in oklch, var(--accent-fill) 22%, transparent); }
+    [data-task-mode="line"] li.md-task { padding:2px 6px 2px 30px; margin:0 -6px 2px; border-radius:6px; cursor:pointer; }
+    [data-task-mode="line"] li.md-task:hover:not(:has(li.md-task:hover)):not(:has(> .md-task-box:disabled)) { background:var(--surface-hover); }
+    [data-task-mode="line"] li.md-task:has(> .md-task-box:disabled) { cursor:default; }
+    [data-task-mode="line"] li.md-task:hover > .md-task-box:not(:checked):not(:disabled) { border-color:var(--text-secondary); }
+    [data-task-mode="line"] .md-task-box { left:6px; top:calc(2px + 0.5lh - 7.5px); width:15px; height:15px; border-radius:4px; }
+    /* Wrap text off: lists flow inline like paragraphs already do (see
+       .md-body-oneline p above), so the cell really is one line with an
+       ellipsis -- a block list used to show every item regardless. */
+    .md-body-oneline ul, .md-body-oneline ol { display:inline; margin:0; padding:0; }
+    .md-body-oneline li { display:inline; margin:0 8px 0 0; }
+    .md-body-oneline li.md-task { padding-left:0; }
+    .md-body-oneline .md-task-box { position:static; display:inline-block; vertical-align:-2px; margin-right:5px; }
     .email-pill { display:inline-flex; align-items:center; gap:4px; padding:2px 7px; border-radius:10px; background:var(--c2); color:var(--c3); font-weight:500; font-size:13px; white-space:nowrap; vertical-align:baseline; text-decoration:none; }
     .email-pill:hover { background:var(--c4); }
     .email-pill svg { flex-shrink:0; opacity:0.7; }
@@ -940,6 +971,15 @@
                     </span>
                     <sc-if value="{{ seg.col.wrapEnabled }}"><span>✓</span></sc-if>
                   </div>
+                  <sc-if value="{{ seg.col.hasNoTruncate }}">
+                    <div data-testid="col-no-truncate-toggle" role="menuitemcheckbox" aria-checked="{{ seg.col.noTruncateEnabled }}" aria-disabled="{{ seg.col.noTruncateAriaDisabled }}" sc-camel-on-click="{{ seg.col.onToggleNoTruncate }}" style="padding:8px 14px 8px 38px; font-size:13px; display:flex; align-items:center; gap:10px; justify-content:space-between; {{ seg.col.noTruncateStyle }}" style-hover="background: var(--surface-hover);">
+                      <span style="display:flex; align-items:center; gap:10px; color: var(--n10);">
+                        <svg width="15" height="15" sc-camel-view-box="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="3" x2="14" y2="3"></line><line x1="2" y1="6.5" x2="14" y2="6.5"></line><line x1="2" y1="10" x2="8" y2="10"></line><path d="M11.5 8.5v6"></path><path d="M9.5 12.5l2 2 2-2"></path></svg>
+                        <span>No truncation</span>
+                      </span>
+                      <sc-if value="{{ seg.col.noTruncateEnabled }}"><span>✓</span></sc-if>
+                    </div>
+                  </sc-if>
                 </sc-if>
                 <sc-if value="{{ seg.col.hasOptions }}">
                   <div style="border-top:1px solid var(--border-subtle);"></div>
@@ -1164,7 +1204,7 @@
                       <span sc-camel-on-click="{{ seg.cell.onClick }}" style="font-size:13px; color: var(--text-placeholder); cursor:text;">—</span>
                     </sc-if>
                     <sc-if value="{{ seg.cell.hasMarkdown }}" hint-placeholder-val="{{ true }}">
-                      <div data-testid="text-field-md" data-raw-text="{{ seg.cell.rawText }}" title="{{ seg.cell.rawText }}" class="md-body {{ seg.cell.markdownClampClass }}" sc-camel-on-click="{{ seg.cell.onClick }}" style="font-size:13px; cursor:text; max-width:100%; {{ seg.cell.boundGlyphGutterStyle }}"></div>
+                      <div data-testid="text-field-md" data-task-mode="{{ seg.cell.taskModeCell }}" data-task-issue="{{ seg.cell.taskIssueId }}" data-task-col="{{ seg.cell.taskColId }}" data-task-locked="{{ seg.cell.taskLocked }}" data-raw-text="{{ seg.cell.rawText }}" title="{{ seg.cell.rawText }}" class="md-body {{ seg.cell.markdownClampClass }}" sc-camel-on-click="{{ seg.cell.onClick }}" style="font-size:13px; cursor:text; max-width:100%; {{ seg.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
                   </sc-if>
                 </sc-if>
@@ -2252,7 +2292,7 @@
 
       <sc-if value="{{ slideOver.hasDescription }}" hint-placeholder-val="{{ false }}">
         <div data-testid="slideover-description" style="padding:16px 24px; border-bottom:1px solid var(--n27);">
-          <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-secondary); margin-bottom:6px;">{{ slideOver.description.label }}</div>
+          <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-secondary); margin-bottom:6px; display:flex; align-items:center; gap:8px;">{{ slideOver.description.label }}<sc-if value="{{ slideOver.description.cell.hasTaskProgress }}" hint-placeholder-val="{{ false }}"><span data-testid="task-progress" style="margin-left:auto; display:inline-flex; align-items:center; gap:7px; font-weight:400; letter-spacing:0; font-size:11.5px; font-variant-numeric:tabular-nums; color: {{ slideOver.description.cell.taskProgressTextColor }};"><sc-if value="{{ slideOver.description.cell.taskProgressIncomplete }}" hint-placeholder-val="{{ true }}"><span style="width:48px; height:4px; border-radius:2px; background: var(--n27); overflow:hidden; display:inline-block;"><span style="display:block; height:100%; border-radius:2px; {{ slideOver.description.cell.taskProgressFillStyle }}"></span></span></sc-if><sc-if value="{{ slideOver.description.cell.taskProgressComplete }}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" sc-camel-view-box="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5"></path></svg></sc-if><span data-testid="task-progress-label">{{ slideOver.description.cell.taskProgressLabel }}</span></span></sc-if></div>
           <div sc-camel-on-click="{{ slideOver.description.cell.onCellClick }}" style="position:relative; {{ slideOver.description.cell.cellHighlight }}">
             <sc-if value="{{ slideOver.description.cell.isText }}">
                 <sc-if value="{{ slideOver.description.cell.isEditing }}" hint-placeholder-val="{{ false }}">
@@ -2292,7 +2332,7 @@
                       <span sc-camel-on-click="{{ slideOver.description.cell.onClick }}" style="font-size:13.5px; color: var(--text-placeholder); cursor:text;">—</span>
                     </sc-if>
                     <sc-if value="{{ slideOver.description.cell.hasMarkdown }}" hint-placeholder-val="{{ true }}">
-                      <div data-testid="text-field-md" data-raw-text="{{ slideOver.description.cell.rawText }}" class="md-body" sc-camel-on-click="{{ slideOver.description.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ slideOver.description.cell.boundGlyphGutterStyle }}"></div>
+                      <div data-testid="text-field-md" data-task-mode="{{ slideOver.description.cell.taskModeLine }}" data-task-issue="{{ slideOver.description.cell.taskIssueId }}" data-task-col="{{ slideOver.description.cell.taskColId }}" data-task-locked="{{ slideOver.description.cell.taskLocked }}" data-raw-text="{{ slideOver.description.cell.rawText }}" class="md-body" sc-camel-on-click="{{ slideOver.description.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ slideOver.description.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
                   </sc-if>
                 </sc-if>
@@ -2307,7 +2347,7 @@
       <div style="padding:18px 24px; display:grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap:18px 28px; border-bottom:1px solid var(--n27);">
         <sc-for list="{{ slideOver.fields }}" as="f" hint-placeholder-count="6">
           <div data-testid="slideover-field" data-col="{{ f.colId }}">
-            <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-secondary); margin-bottom:6px; display:flex; align-items:center; gap:8px;">{{ f.label }}<sc-if value="{{ f.cell.pendingVisible }}" hint-placeholder-val="{{ false }}"><span title="{{ f.cell.pendingDotTitle }}" data-testid="pending-dot" style="width:10px; height:10px; border-radius:50%; background: {{ f.cell.pendingDotColor }}; flex-shrink:0; {{ f.cell.pendingDotAnimStyle }}"></span></sc-if></div>
+            <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-secondary); margin-bottom:6px; display:flex; align-items:center; gap:8px;">{{ f.label }}<sc-if value="{{ f.cell.hasTaskProgress }}" hint-placeholder-val="{{ false }}"><span data-testid="task-progress" style="margin-left:auto; display:inline-flex; align-items:center; gap:7px; font-weight:400; letter-spacing:0; font-size:11.5px; font-variant-numeric:tabular-nums; color: {{ f.cell.taskProgressTextColor }};"><sc-if value="{{ f.cell.taskProgressIncomplete }}" hint-placeholder-val="{{ true }}"><span style="width:48px; height:4px; border-radius:2px; background: var(--n27); overflow:hidden; display:inline-block;"><span style="display:block; height:100%; border-radius:2px; {{ f.cell.taskProgressFillStyle }}"></span></span></sc-if><sc-if value="{{ f.cell.taskProgressComplete }}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" sc-camel-view-box="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.2l2.3 2.3 4.7-5"></path></svg></sc-if><span data-testid="task-progress-label">{{ f.cell.taskProgressLabel }}</span></span></sc-if><sc-if value="{{ f.cell.pendingVisible }}" hint-placeholder-val="{{ false }}"><span title="{{ f.cell.pendingDotTitle }}" data-testid="pending-dot" style="width:10px; height:10px; border-radius:50%; background: {{ f.cell.pendingDotColor }}; flex-shrink:0; {{ f.cell.pendingDotAnimStyle }}"></span></sc-if></div>
             <div sc-camel-on-click="{{ f.cell.onCellClick }}" style="position:relative; max-width: {{ f.width }}px; {{ f.cell.cellHighlight }}">
 
               <sc-if value="{{ f.cell.isText }}">
@@ -2357,7 +2397,7 @@
                       <span sc-camel-on-click="{{ f.cell.onClick }}" style="font-size:13.5px; color: var(--text-placeholder); cursor:text;">—</span>
                     </sc-if>
                     <sc-if value="{{ f.cell.hasMarkdown }}" hint-placeholder-val="{{ true }}">
-                      <div data-testid="text-field-md" data-raw-text="{{ f.cell.rawText }}" class="md-body" sc-camel-on-click="{{ f.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ f.cell.boundGlyphGutterStyle }}"></div>
+                      <div data-testid="text-field-md" data-task-mode="{{ f.cell.taskModeLine }}" data-task-issue="{{ f.cell.taskIssueId }}" data-task-col="{{ f.cell.taskColId }}" data-task-locked="{{ f.cell.taskLocked }}" data-raw-text="{{ f.cell.rawText }}" class="md-body" sc-camel-on-click="{{ f.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ f.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
                   </sc-if>
                 </sc-if>

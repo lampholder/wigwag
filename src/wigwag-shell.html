@@ -6358,6 +6358,13 @@ document.addEventListener('DOMContentLoaded', async function() {
     // createElement so they execute, awaiting onload for src scripts to
     // preserve ordering (React before ReactDOM before Babel before text/babel).
     const doc = new DOMParser().parseFromString(template, 'text/html');
+    // Carry the pre-paint appearance pin (set by the blocking <head>
+    // script at the top of this file) onto the new root -- otherwise the
+    // swap drops it, and a dark-pinned user on a light OS sees the light
+    // theme until the app mounts and re-applies it (tracker 651e4085;
+    // caught by appearance.spec.js's no-flash test under load).
+    const pinnedAppearance = document.documentElement.getAttribute('data-appearance');
+    if (pinnedAppearance) doc.documentElement.setAttribute('data-appearance', pinnedAppearance);
     document.documentElement.replaceWith(doc.documentElement);
 
     // Resolve page-frame markers: mint this document's own blob for each

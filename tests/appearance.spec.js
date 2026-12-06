@@ -70,7 +70,9 @@ test.describe('Appearance control', () => {
   test('a dark pin survives reload with no flash: the attribute is already set at the very first check', async ({ page }) => {
     await openAppearanceMenu(page);
     await page.locator('[data-testid=appearance-option][data-appearance-id=dark]').click();
-    await page.waitForTimeout(150);
+    // The pin must be saved before reloading, or the reload legitimately
+    // has nothing to apply -- that, not a flash, was this test's flake.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('wigwag.appearance'))).toBe('dark');
 
     await page.reload();
     // Checked immediately after reload, before any app JS has had a real

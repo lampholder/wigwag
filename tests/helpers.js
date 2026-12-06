@@ -528,7 +528,13 @@ async function refreshRow(page, num) {
 async function closeSlideover(page) {
   await page.keyboard.press('Escape');
   await page.mouse.click(700, 700);
-  await page.waitForTimeout(150);
+  // Wait until it has really gone: closing unmounts the panel after its
+  // 280ms slide-out and steps the URL back with an async history.back().
+  // Opening another issue before that back() lands lets it undo the new
+  // open (tracker 651e4085), so callers that reopen straight away must
+  // not race it.
+  await page.locator('[data-testid=slideover]').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => !location.hash.includes('/issue/'));
 }
 
 // GitHub's unauthenticated REST API allows 60 requests/hour per IP — trivial

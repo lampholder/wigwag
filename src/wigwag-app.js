@@ -11720,10 +11720,9 @@ class Component extends DCLogic {
     pink: { bg: '#ffe2ee', fg: '#8a2b60' }, purple: { bg: '#efe6ff', fg: '#603b93' }
   };
   // CommonMark HTML: a plain <table>/<thead>/<tbody> block in exactly the
-  // shape Tom specified, prefixed with "/html " -- Element's slash command
-  // for sending the rest of the message as raw HTML, so the copied text
-  // can be pasted straight into a Matrix composer and arrive as a real
-  // table. Text is HTML-escaped, newlines become <br>, refs become <a>.
+  // shape Tom specified. No "/html " prefix (that was Element's slash
+  // command, so it only made sense pasted into Element). Text is
+  // HTML-escaped, newlines become <br>, refs become <a>.
   htmlFromParts(parts) {
     const esc = t => String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     return parts.map(p => {
@@ -11739,7 +11738,7 @@ class Component extends DCLogic {
   buildSelectionHtmlTable() {
     const { header, rows } = this.selectionCopyGrid();
     const esc = t => this.htmlFromParts([t]);
-    const out = ['/html <table>', '  <thead>', '    <tr>'];
+    const out = ['<table>', '  <thead>', '    <tr>'];
     header.forEach(h => out.push('      <th>' + esc(h) + '</th>'));
     out.push('    </tr>', '  </thead>', '  <tbody>');
     rows.forEach(r => {
@@ -13556,13 +13555,17 @@ class Component extends DCLogic {
       refreshCursor: canRefresh ? 'pointer' : 'default',
       refreshHoverStyle: canRefresh ? 'background: var(--n21);' : '',
       onRefresh: canRefresh ? (() => this.bulkRefreshSelected()) : undefined,
-      copyLabel: s.markdownCopiedKey === 'bulk-table' ? 'Copied ✓' : 'Copy as…',
+      copied: s.markdownCopiedKey === 'bulk-table',
+      copyAriaLabel: s.markdownCopiedKey === 'bulk-table' ? 'Copied' : 'Copy as…',
+      copyIconColor: s.markdownCopiedKey === 'bulk-table' ? 'var(--c34)' : 'inherit',
       showCopyMenu: !!s.bulkCopyMenuOpen,
       onToggleCopyMenu: e => {
         let left = 0, bottomPx = 0;
         if (!s.bulkCopyMenuOpen && e && e.currentTarget && e.currentTarget.getBoundingClientRect) {
+          // Right-aligned to the icon: it sits at the bar's far right edge.
+          const r = e.currentTarget.getBoundingClientRect();
           const a = this.computeAnchor(e.currentTarget, 190);
-          left = a.left; bottomPx = a.upwardOffsetPx;
+          left = Math.max(8, r.right - 190); bottomPx = a.upwardOffsetPx;
         }
         this.setState(st => ({ bulkCopyMenuOpen: !st.bulkCopyMenuOpen, bulkCopyMenuAnchorLeft: left, bulkCopyMenuAnchorBottomPx: bottomPx, bulkFieldMenuOpen: false, bulkFieldMenuColId: null }));
       },

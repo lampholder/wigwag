@@ -95,7 +95,7 @@ test.describe('Copy as… (bulk action bar)', () => {
   const copyAs = async (page, format) => {
     await page.locator('[data-testid=bulk-copy-btn]').click();
     await page.locator(format === 'html' ? '[data-testid=bulk-copy-html]' : '[data-testid=bulk-copy-markdown]').click();
-    await expect(page.locator('[data-testid=bulk-copy-btn]')).toContainText('Copied ✓');
+    await expect(page.locator('[data-testid=bulk-copy-btn]')).toHaveAttribute('data-copied', 'true');
     await expect(page.locator('[data-testid=bulk-copy-menu]')).toHaveCount(0);
     return page.evaluate(() => navigator.clipboard.readText());
   };
@@ -157,7 +157,7 @@ test.describe('Copy as… (bulk action bar)', () => {
     expect(lines[2]).toContain('a \\| b<br>c');
   });
 
-  test('CommonMark HTML: a "/html "-prefixed table in the exact thead/tbody shape, escaped, with refs as <a>', async ({ page }) => {
+  test('CommonMark HTML: a plain table in the exact thead/tbody shape, escaped, with refs as <a>', async ({ page }) => {
     await h.clickFieldToEdit(page, 1, 'mitigation');
     await page.keyboard.press('Control+A');
     await page.keyboard.type('<b> & "x"');
@@ -173,7 +173,8 @@ test.describe('Copy as… (bulk action bar)', () => {
 
     const headerLabels = (await page.locator('[data-testid=col-header]').evaluateAll(els => els.map(e => e.innerText.trim().split('\n')[0])));
     const nCols = headerLabels.length + 1;
-    expect(lines.slice(0, 3)).toEqual(['/html <table>', '  <thead>', '    <tr>']);
+    // No Element-only "/html " prefix: plain HTML, pasteable anywhere.
+    expect(lines.slice(0, 3)).toEqual(['<table>', '  <thead>', '    <tr>']);
     expect(lines.slice(3, 3 + nCols).every(l => /^      <th>.*<\/th>$/.test(l))).toBe(true);
     expect(lines.slice(3 + nCols, 6 + nCols)).toEqual(['    </tr>', '  </thead>', '  <tbody>']);
     const rowBlock = 2 + nCols;
@@ -200,6 +201,23 @@ test.describe('Copy as… (bulk action bar)', () => {
     await expect(page.locator('[data-testid=bulk-copy-menu]')).toBeVisible();
     await page.mouse.click(5, 5);
     await expect(page.locator('[data-testid=bulk-copy-menu]')).toHaveCount(0);
-    await expect(page.locator('[data-testid=bulk-copy-btn]')).not.toContainText('Copied');
+    await expect(page.locator('[data-testid=bulk-copy-btn]')).toHaveAttribute('data-copied', 'false');
+  });
+
+  // Tom: the "Copy as…" text button was distracting -- now an icon at the
+  // bar's far right, its menu opening leftwards so it stays on screen.
+  test('copy is an icon at the far right of the bar, and its menu stays on screen', async ({ page }) => {
+    await page.locator('[data-testid=row-select-checkbox]').nth(0).click();
+    const bar = page.locator('[data-testid=bulk-action-bar]');
+    const btn = page.locator('[data-testid=bulk-copy-btn]');
+    await expect(btn).toHaveText('');
+    await expect(btn).toHaveAttribute('aria-label', 'Copy as…');
+    const [barBox, btnBox, clearBox] = await Promise.all([bar.boundingBox(), btn.boundingBox(), page.locator('[data-testid=bulk-clear-btn]').boundingBox()]);
+    expect(barBox.x + barBox.width - (btnBox.x + btnBox.width)).toBeLessThanOrEqual(16);
+    expect(btnBox.x).toBeGreaterThan(clearBox.x);
+    await btn.click();
+    const menu = await page.locator('[data-testid=bulk-copy-menu]').boundingBox();
+    expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize().width);
+    expect(menu.x).toBeGreaterThanOrEqual(0);
   });
 });

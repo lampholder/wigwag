@@ -255,3 +255,26 @@ test.describe('Checklists: Lines (1 line / 6 lines / All)', () => {
     await expect(page.locator('[data-testid=col-lines]')).toHaveCount(0);
   });
 });
+
+// Live-reported (Tom): the cell's 3px hover ring was cut off at the top and
+// left -- the cell body clips for the line clamp, and the first box sat
+// against its corner.
+test.describe('Checklists: cell hover ring', () => {
+  test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
+  for (const mode of ['one', 'six', 'all']) {
+    test('the ring around the first box fits inside the cell body (' + mode + ')', async ({ page }) => {
+      await setMitigation(page, 1, '- [ ] one\n- [x] two\n- [ ] three');
+      await h.openColumnMenu(page, 'mitigation');
+      await page.locator('[data-testid=col-lines-' + mode + ']').click();
+      await page.keyboard.press('Escape');
+      const md = h.fieldCell(page, 1, 'mitigation').locator('[data-testid=text-field-md]');
+      const r = await md.evaluate(el => {
+        const b = el.getBoundingClientRect(), x = el.querySelector('input.md-task-box').getBoundingClientRect();
+        return { top: x.top - 3 - b.top, left: x.left - 3 - b.left, right: b.right - (x.right + 3) };
+      });
+      expect(r.top).toBeGreaterThanOrEqual(-0.5);
+      expect(r.left).toBeGreaterThanOrEqual(-0.5);
+      expect(r.right).toBeGreaterThanOrEqual(-0.5);
+    });
+  }
+});

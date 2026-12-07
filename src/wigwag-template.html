@@ -105,6 +105,13 @@
     .md-task-box:focus-visible { outline:2px solid var(--accent-fill); outline-offset:1px; }
     .md-task-box:disabled { cursor:default; opacity:0.55; }
     .md-task-done > .md-task-text { color:var(--text-secondary); text-decoration:line-through; text-decoration-color:color-mix(in oklch, var(--text-secondary) 55%, transparent); }
+    /* The cell body clips (it has to, for the line clamp), and the first box
+       sits against its top-left corner, so the 3px hover ring was cut off.
+       Padding widens the clip edge by 3px; the matching negative margin keeps
+       the text exactly where it was. No bottom padding under the 6-line
+       clamp: it would show the top of the 7th line. */
+    [data-task-mode="cell"]:has(.md-task-box) { padding:3px 3px 0; margin:-3px -3px 0; }
+    .md-body-oneline[data-task-mode="cell"]:has(.md-task-box) { padding-bottom:3px; margin-bottom:-3px; }
     [data-task-mode="cell"] .md-task-box:hover:not(:disabled) { box-shadow:0 0 0 3px color-mix(in oklch, var(--accent-fill) 22%, transparent); }
     [data-task-mode="line"] li.md-task { padding:2px 6px 2px 30px; margin:0 -6px 2px; border-radius:6px; cursor:pointer; }
     [data-task-mode="line"] li.md-task:hover:not(:has(li.md-task:hover)):not(:has(> .md-task-box:disabled)) { background:var(--surface-hover); }

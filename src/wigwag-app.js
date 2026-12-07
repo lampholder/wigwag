@@ -6138,33 +6138,36 @@ class Component extends DCLogic {
     return builtinKindConfigured(this.resolveFetchConnector('__builtin_' + key));
   }
   // Tracker handoff "context_connector_hint" (Tauri-only add-item
-  // placeholder hint). Ported from a design reference built against an
-  // older, flat jiraProxySecret/salesforceProxySecret/
-  // googleDriveProxySecret state shape -- those identity-proxy fields
-  // have had no Settings UI since the Connected Sources rework (Jira/
-  // Salesforce credentials now live in connectedSources[], checked the
-  // same way builtinConfigured() already does for every other dispatch
-  // site). Checking the dead fields instead would make the hint claim
-  // "not configured" forever, even for a user who genuinely has set
-  // Jira/Salesforce up. Google Drive was never actually implemented
-  // anywhere in this codebase (no connector kind, no settings UI, no
-  // rendering) -- dropped here rather than naming a system there's no
-  // real way to configure; filed as tracker a7b998c8 if it's ever
-  // wanted for real. GitHub deliberately still checks the ACTIVE
-  // PROJECT's own githubRepo, not the builtin connector's own always-
-  // reachable (anonymous-access) status -- the builtin connector is
-  // configured by definition for every project, which would make
-  // "GitHub" permanently present and the "public GitHub" fallback
-  // phrase dead code; githubRepo is the one GitHub-shaped signal that
-  // actually varies, matching the intent of a hint that reflects real
-  // engagement.
+  // placeholder hint), reworked per tracker ec7447d1: the names are the
+  // connectors a paste would really dispatch to, from the same list
+  // connectorMatches walks (connectedSourcesForDispatch), so the hint can't
+  // drift from what pasting accepts. GitHub is always there (its links
+  // paste anonymously in any project); Jira/Salesforce once an enabled
+  // instance is reachable; custom connectors by their own name (Tauri
+  // only, like their dispatch). One entry per kind or name, built-ins
+  // first.
   configuredConnectorNames() {
-    const s = this.state;
-    const names = [];
-    if (s.githubRepo) names.push('GitHub');
-    if (this.builtinConfigured('jira')) names.push('Jira');
-    if (this.builtinConfigured('salesforce')) names.push('Salesforce');
-    return names;
+    const ctx = { tauriConnectorRuntime: this.isTauriConnectorRuntime() };
+    const KIND_NAMES = { github: 'GitHub', jira: 'Jira', salesforce: 'Salesforce' };
+    const builtins = [], custom = [];
+    for (const c of this.connectedSourcesForDispatch()) {
+      if (!c || c.enabled === false) continue;
+      if (c.kind) {
+        const name = KIND_NAMES[c.kind];
+        if (name && builtinKindReachable(c, ctx) && !builtins.includes(name)) builtins.push(name);
+      } else if (ctx.tauriConnectorRuntime && (c.patterns || []).length) {
+        const name = (c.name || '').trim();
+        if (name && !custom.includes(name)) custom.push(name);
+      }
+    }
+    const order = ['GitHub', 'Jira', 'Salesforce'];
+    builtins.sort((x, y) => order.indexOf(x) - order.indexOf(y));
+    // Without a credential (and no GitHub-synced project) only public
+    // issues resolve, so say so.
+    const gh = this.resolveFetchConnector('__builtin_github');
+    const ghPublicOnly = !this.state.githubRepo && !(gh && gh.credentialConfigured);
+    const named = builtins.map(n => (n === 'GitHub' && ghPublicOnly) ? 'public GitHub' : n);
+    return named.concat(custom.filter(n => !builtins.includes(n)));
   }
   joinWithOr(names) {
     if (names.length <= 1) return names.join('');
@@ -6180,20 +6183,19 @@ class Component extends DCLogic {
   }
   // Ordered most to least verbose -- recomputeAddItemPlaceholder picks the
   // first one that actually fits the live input width, so the sentence
-  // degrades gracefully instead of overflowing/wrapping the field. The
-  // trailing ", or add a context connector" CTA is the one thing every
-  // level keeps; only the paste-a-link clause in front of it shrinks away.
+  // degrades gracefully instead of overflowing the field. The trailing
+  // ", or add a context connector" is kept at every level. Names drop off
+  // the end one at a time (tracker ec7447d1) rather than jumping from the
+  // whole list straight to the first name.
   addItemPlaceholderVariants() {
     const names = this.configuredConnectorNames();
-    const listPhrase = (names.length ? this.joinWithOr(names) : 'public GitHub') + ' link';
-    const firstPhrase = (names[0] || 'GitHub') + ' link';
-    return [
-      { lead: 'Start typing to create an issue, paste a ' + listPhrase, mutedPrefix: ', or ', linkText: 'add a context connector' },
-      { lead: 'Paste a ' + listPhrase, mutedPrefix: ', or ', linkText: 'add a context connector' },
-      { lead: 'Paste a ' + firstPhrase, mutedPrefix: ', or ', linkText: 'add a context connector' },
-      { lead: 'Start typing to create an issue', mutedPrefix: ', or ', linkText: 'add a context connector' },
-      { lead: '', mutedPrefix: '', linkText: 'Add a context connector' }
-    ];
+    const list = names.length ? names : ['public GitHub'];
+    const cta = { mutedPrefix: ', or ', linkText: 'add a context connector' };
+    const variants = [{ lead: 'Start typing to create an issue, paste a ' + this.joinWithOr(list) + ' link', ...cta }];
+    for (let n = list.length; n >= 1; n--) variants.push({ lead: 'Paste a ' + this.joinWithOr(list.slice(0, n)) + ' link', ...cta });
+    variants.push({ lead: 'Start typing to create an issue', ...cta });
+    variants.push({ lead: '', mutedPrefix: '', linkText: 'Add a context connector' });
+    return variants;
   }
   measureTextWidth(text, font) {
     if (!this._measureCanvasCtx) this._measureCanvasCtx = document.createElement('canvas').getContext('2d');
@@ -6213,7 +6215,10 @@ class Component extends DCLogic {
     const el = document.querySelector('[data-testid="add-item-input"]') || document.querySelector('[data-testid="mobile-add-input"]') || document.querySelector('[data-testid="widget-add-item-input"]');
     if (!el) return;
     const font = getComputedStyle(el).font || '13px -apple-system, sans-serif';
-    const available = el.clientWidth - 8;
+    // The text starts after the input's own left padding (12px desktop);
+    // 4px spare so a near-exact fit is never clipped.
+    const cs = getComputedStyle(el);
+    const available = el.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0) - 4;
     const variants = this.addItemPlaceholderVariants();
     let idx = variants.length - 1;
     for (let i = 0; i < variants.length; i++) {

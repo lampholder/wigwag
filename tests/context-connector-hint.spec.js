@@ -167,3 +167,74 @@ test.describe('Context connector hint: Tauri', () => {
     await expect(page.getByText('Context connectors', { exact: true })).toBeVisible();
   });
 });
+
+// Tracker ec7447d1 (Tom, live): the list understated what you can paste,
+// stepped down too abruptly, and the faded CTA read as more distracting.
+test.describe('Context connector hint: names match what pasting accepts', () => {
+  async function seedCustom(page, c) {
+    await page.addInitScript((c) => {
+      const raw = localStorage.getItem('git_native_tracker_connected_sources_v1');
+      const parsed = raw ? JSON.parse(raw) : { connectors: [] };
+      parsed.connectors.push(c);
+      localStorage.setItem('git_native_tracker_connected_sources_v1', JSON.stringify(parsed));
+    }, c);
+  }
+  const overlay = page => page.locator('[data-testid=add-item-placeholder-overlay]');
+
+  test('GitHub stays in the list when another connector is set up, even with no GitHub-synced project', async ({ page }) => {
+    await h.stubTauriConnectorRuntime(page);
+    await h.seedBuiltinConfig(page, 'jira', { rootUrl: 'http://localhost:8934', credentialConfigured: true });
+    await h.gotoTracker(page);
+    await openAddItem(page);
+    await expect(overlay(page)).toContainText('paste a public GitHub or Jira link');
+  });
+
+  test('a custom connector is listed by its own name; a deactivated one is not', async ({ page }) => {
+    await h.stubTauriConnectorRuntime(page);
+    await seedCustom(page, { id: 'c_acme', key: 'acme', name: 'Acme CRM', patterns: [{ regex: 'ACME-(\\d+)', label: 'Acme' }], macro: 'return {}' });
+    await seedCustom(page, { id: 'c_old', key: 'old', name: 'Old Tracker', enabled: false, patterns: [{ regex: 'OLD-(\\d+)', label: 'Old' }], macro: 'return {}' });
+    await h.gotoTracker(page);
+    await openAddItem(page);
+    await expect(overlay(page)).toContainText('paste a public GitHub or Acme CRM link');
+    await expect(overlay(page)).not.toContainText('Old Tracker');
+  });
+
+  test('a narrowing window drops names one at a time from the end', async ({ page }) => {
+    await h.stubTauriConnectorRuntime(page);
+    await h.seedBuiltinConfig(page, 'jira', { rootUrl: 'http://localhost:8934', credentialConfigured: true });
+    await h.seedBuiltinConfig(page, 'salesforce', { rootUrl: 'http://localhost:8935', credentialConfigured: true });
+    await seedCustom(page, { id: 'c_acme', key: 'acme', name: 'Acme CRM', patterns: [{ regex: 'ACME-(\\d+)', label: 'Acme' }], macro: 'return {}' });
+    await h.gotoTracker(page);
+    await openAddItem(page);
+    await expect(overlay(page)).toContainText('Start typing to create an issue, paste a public GitHub, Jira, Salesforce, or Acme CRM link');
+    // Every lead the ladder passes through, widest to narrowest, down to the
+    // narrowest desktop layout (641px; below that is the mobile sheet).
+    const seen = [];
+    for (let w = 1100; w >= 650; w -= 10) {
+      await page.setViewportSize({ width: w, height: 800 });
+      await expect.poll(async () => {
+        const fits = await overlay(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+        return fits;
+      }).toBe(true);
+      const t = (await overlay(page).locator(':scope > span').first().textContent()).trim();
+      if (seen[seen.length - 1] !== t) seen.push(t);
+    }
+    // Never skips a step (it used to jump from the whole list straight to
+    // the first name).
+    expect(seen.slice(0, 3)).toEqual([
+      'Start typing to create an issue, paste a public GitHub, Jira, Salesforce, or Acme CRM link',
+      'Paste a public GitHub, Jira, Salesforce, or Acme CRM link',
+      'Paste a public GitHub, Jira, or Salesforce link',
+    ]);
+  });
+
+  test('the ", or" and the link are not faded', async ({ page }) => {
+    await h.stubTauriConnectorRuntime(page);
+    await h.gotoTracker(page);
+    await openAddItem(page);
+    const spans = overlay(page).locator(':scope > span');
+    await expect(spans).toHaveCount(3);
+    for (let i = 0; i < 3; i++) await expect(spans.nth(i)).toHaveCSS('opacity', '1');
+    await expect(spans.nth(2)).toHaveCSS('text-decoration-line', 'underline');
+  });
+});

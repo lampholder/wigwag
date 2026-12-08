@@ -242,6 +242,23 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
     expect(kinds).toEqual(['jira', 'github', 'salesforce', 'blank']);
   });
 
+  test('the type picker shows each platform\'s real logo, not a letter tile; Blank custom keeps its + tile', async ({ page }) => {
+    await stubTauri(page);
+    await h.gotoTracker(page);
+    await h.openSettingsSection(page, 'connectedDataSources');
+    await page.locator('[data-testid=btn-add-connected-source]').click();
+    for (const kind of ['jira', 'github', 'salesforce']) {
+      const opt = page.locator('[data-testid=source-type-option][data-kind=' + kind + ']');
+      await expect(opt.locator('[data-testid=source-type-logo] svg')).toHaveCount(1);
+      await expect(opt.locator('[data-testid=source-type-logo]')).toHaveAttribute('data-logo', kind);
+      // No leftover letter glyph next to the logo.
+      expect((await opt.locator('[data-testid=source-type-logo]').innerText()).trim()).toBe('');
+    }
+    const blank = page.locator('[data-testid=source-type-option][data-kind=blank]');
+    await expect(blank.locator('[data-testid=source-type-logo]')).toHaveCount(0);
+    await expect(blank).toContainText('+');
+  });
+
   // Superseded by the connector-management redesign (confirmed with
   // Tom): "+ Add source" -> Jira/GitHub/Salesforce no longer seeds a
   // macro-shaped template -- it opens the exact same real root-url/

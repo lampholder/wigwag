@@ -15670,10 +15670,10 @@ class Component extends DCLogic {
           typePickerVisible: s.addSourceTypePickerOpen,
           onCloseTypePicker: () => this.closeAddSourceTypePicker(),
           typeOptions: [
-            { kind: 'jira', name: 'Jira', glyph: 'J', color: col('blue').dot, blurb: 'Issue keys and browse URLs', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'jira' }) },
-            { kind: 'github', name: 'GitHub', glyph: 'G', color: col('gray').dot, blurb: 'Issue/PR URLs and owner/repo#123', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'github' }) },
-            { kind: 'salesforce', name: 'Salesforce', glyph: 'S', color: col('teal').dot, blurb: 'Record Ids and Lightning URLs', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'salesforce' }) },
-            { kind: 'blank', name: 'Blank custom', glyph: '+', color: col('red').dot, blurb: 'Start from scratch', onPick: () => this.startConnectorFromTemplate('blank') }
+            { kind: 'jira', logoKind: 'jira', name: 'Jira', glyph: 'J', color: col('blue').dot, blurb: 'Issue keys and browse URLs', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'jira' }) },
+            { kind: 'github', logoKind: 'github', name: 'GitHub', glyph: 'G', color: col('gray').dot, blurb: 'Issue/PR URLs and owner/repo#123', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'github' }) },
+            { kind: 'salesforce', logoKind: 'salesforce', name: 'Salesforce', glyph: 'S', color: col('teal').dot, blurb: 'Record Ids and Lightning URLs', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'salesforce' }) },
+            { kind: 'blank', logoKind: '', name: 'Blank custom', glyph: '+', color: col('red').dot, blurb: 'Start from scratch', onPick: () => this.startConnectorFromTemplate('blank') }
           ],
           onAddClick: () => this.openAddSourceTypePicker(),
           formTitle: form && form.id ? 'Edit source' : 'Add a source',

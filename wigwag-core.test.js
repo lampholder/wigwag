@@ -3938,3 +3938,14 @@ test('builtinKindConfigured: GitLab needs only an instance URL; an unknown kind 
   assert.equal(core.builtinKindReachable({ kind: 'gitlab', rootUrl: 'https://gitlab.com' }, { tauriConnectorRuntime: false }), true);
   assert.equal(core.builtinKindConfigured({ kind: 'mystery', rootUrl: 'https://x' }), false);
 });
+
+test('parseJiraKey: accepts a path prefix before /browse/KEY (Jira Cloud /jira/browse/, Server context paths)', () => {
+  assert.equal(core.parseJiraKey('https://element-io.atlassian.net/browse/CSI-906'), 'CSI-906');
+  assert.equal(core.parseJiraKey('https://element-io.atlassian.net/jira/browse/CSI-906'), 'CSI-906');
+  assert.equal(core.parseJiraKey('https://element-io.atlassian.net/jira/browse/CSI-906?focusedCommentId=1#c'), 'CSI-906');
+  assert.equal(core.parseJiraKey('https://jira.corp.example:8443/tracker/browse/ab-12/'), 'AB-12');
+  assert.equal(core.parseJiraKey('csi-906'), 'CSI-906');
+  assert.equal(core.parseJiraKey('https://element-io.atlassian.net/jira/software/projects/CSI/boards/1'), null);
+  assert.equal(core.parseJiraKey('https://example.com/browse/CSI-906/extra'), null);
+  assert.deepEqual(core.resolveRefSystem('https://element-io.atlassian.net/jira/browse/CSI-906', []).kind, 'jira');
+});

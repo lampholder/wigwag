@@ -234,6 +234,20 @@ test.describe('Jira linking', () => {
     expect(h.latestFieldRef(doc.issues.find(i => i.id === 'i3'), 'title')).toMatchObject({ href: JIRA_BROWSE_URL('TRK-999') });
   });
 
+  test('a Jira Cloud /jira/browse/KEY URL resolves too, persisted as the canonical browse URL', async ({ page }) => {
+    // Jira Cloud also hands out host/jira/browse/KEY (and Server installs
+    // use a context path like host/jira/browse/KEY) -- the parser used to
+    // require /browse/ right after the host, so these stayed plain URLs.
+    await h.clickTitleToEdit(page, 3);
+    await h.pasteText(page, 'https://mock.atlassian.net/jira/browse/TRK-999');
+    await page.keyboard.press('Tab');
+    await h.waitForTitleResolved(page, 3);
+
+    const cell = h.titleCell(page, 3);
+    await expect(cell).toContainText('Mocked Jira ticket title');
+    await expect(cell.locator('a')).toHaveAttribute('href', JIRA_BROWSE_URL('TRK-999'));
+  });
+
   // Tracker #112 (b564316d), now superseded by the fieldRef-unification
   // redesign: the persisted fieldRef is display-only -- {href,
   // fetchedVia} is all the pill ever renders. labels/description/etc are

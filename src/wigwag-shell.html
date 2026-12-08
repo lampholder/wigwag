@@ -2757,7 +2757,11 @@ function parseGithubUrl(text) {
 function parseJiraKey(text) {
   const t = (text || '').trim();
   if (JIRA_KEY_RE.test(t)) return t.toUpperCase();
-  const urlMatch = t.match(/^https?:\/\/[\w.-]+\/browse\/([A-Z][A-Z0-9]+-\d+)\/?(?:[?#].*)?$/i);
+  // Any path prefix before /browse/KEY: Jira Cloud's newer
+  // host/jira/browse/KEY form, and Jira Server/DC context paths
+  // (host/jira/browse/KEY, host/tracker/browse/KEY) as well as the
+  // classic host/browse/KEY.
+  const urlMatch = t.match(/^https?:\/\/[\w.-]+(?::\d+)?(?:\/[\w.~-]+)*\/browse\/([A-Z][A-Z0-9]+-\d+)\/?(?:[?#].*)?$/i);
   return urlMatch ? urlMatch[1].toUpperCase() : null;
 }
 function parseSalesforceId(text) {

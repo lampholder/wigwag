@@ -5571,10 +5571,7 @@ class Component extends DCLogic {
   // shape live in connectorMatches below, which reuses these directly
   // (also still reused by matchedIdFromHref, unrelated to paste gating).
   parseJiraKey(text) {
-    const t = (text || '').trim();
-    if (JIRA_KEY_RE.test(t)) return t.toUpperCase();
-    const urlMatch = t.match(/^https?:\/\/[\w.-]+\/browse\/([A-Z][A-Z0-9]+-\d+)\/?(?:[?#].*)?$/i);
-    return urlMatch ? urlMatch[1].toUpperCase() : null;
+    return parseJiraKey(text);
   }
   // URL-only -- a Salesforce Id (006Nz00000jD3mCIAS)
   // isn't something anyone types from memory the way a short Jira key is,

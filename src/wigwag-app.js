@@ -11,7 +11,7 @@
 const {
   xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
-  buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
+  buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
   CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText, compileConnectorMacro,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
@@ -534,6 +534,19 @@ const BUILTIN_INTEGRATIONS = {
     usernameLabel: null, usernamePlaceholder: '',
     credentialLabel: 'Personal access token', credentialPlaceholder: 'ghp_...',
     helperText: 'A fine-grained personal access token scoped to just the repo(s) this connector should see, recommended over a classic token (which can\'t be scoped to specific repos at all). Optional for public repos (unauthenticated requests are rate-limited); required for private ones.'
+  },
+  // Tracker 97a460ae: 4th built-in kind. Unlike the other three there is
+  // no grandfathered __builtin_gitlab row -- an instance only exists once
+  // added via "+ Add source". rootUrl is the INSTANCE url (the browse
+  // host links are pasted from), not an API base: the API lives at a
+  // fixed /api/v4 under it, and resolveRefSystem host-matches pasted
+  // links against it directly.
+  gitlab: {
+    name: 'GitLab', key: 'gitlab',
+    rootUrlLabel: 'Instance URL', rootUrlPlaceholder: 'https://gitlab.com', rootUrlDefault: 'https://gitlab.com',
+    usernameLabel: null, usernamePlaceholder: '',
+    credentialLabel: 'Personal access token', credentialPlaceholder: 'glpat-...',
+    helperText: 'A personal access token with the read_api scope (GitLab: Preferences > Access tokens). Optional for public projects on gitlab.com; needed for private projects and for most self-hosted instances. Use your own instance\'s URL for self-hosted GitLab.'
   },
   jira: {
     name: 'Jira', key: 'jira',
@@ -5661,6 +5674,15 @@ class Component extends DCLogic {
             }
           }
         }
+        if (c.kind === 'gitlab') {
+          // Only links on THIS instance's own host -- a self-hosted
+          // instance must never claim (and fetch with its own token) a
+          // gitlab.com link, or vice versa.
+          const gl = parseGitlabUrl(t);
+          if (!gl || gl.host !== (this.hostFromUrl(c.rootUrl) || '').toLowerCase()) continue;
+          kindMatches.push({ connector: c, fetchedVia: c.id, matchedId: gl, href: gitlabWebUrl(gl) });
+          continue;
+        }
         const matchedId = c.kind === 'github' ? this.parseGithubUrl(t)
           : c.kind === 'jira' ? this.parseJiraKey(t)
           : c.kind === 'salesforce' ? this.parseSalesforceId(t)
@@ -6148,7 +6170,7 @@ class Component extends DCLogic {
   // first.
   configuredConnectorNames() {
     const ctx = { tauriConnectorRuntime: this.isTauriConnectorRuntime() };
-    const KIND_NAMES = { github: 'GitHub', jira: 'Jira', salesforce: 'Salesforce' };
+    const KIND_NAMES = { github: 'GitHub', gitlab: 'GitLab', jira: 'Jira', salesforce: 'Salesforce' };
     const builtins = [], custom = [];
     for (const c of this.connectedSourcesForDispatch()) {
       if (!c || c.enabled === false) continue;
@@ -6160,7 +6182,7 @@ class Component extends DCLogic {
         if (name && !custom.includes(name)) custom.push(name);
       }
     }
-    const order = ['GitHub', 'Jira', 'Salesforce'];
+    const order = ['GitHub', 'GitLab', 'Jira', 'Salesforce'];
     builtins.sort((x, y) => order.indexOf(x) - order.indexOf(y));
     // Without a credential (and no GitHub-synced project) only public
     // issues resolve, so say so.
@@ -7351,6 +7373,54 @@ class Component extends DCLogic {
     this.githubCache.set(cacheKey, result);
     return result;
   }
+  // Tracker 97a460ae: same access model as fetchGithubData -- gitlab.com's
+  // REST API sends CORS headers, so a public project's issue/MR fetches
+  // anonymously straight from the browser; a token (optional, read_api
+  // scope) lives in the OS keychain and so only exists inside Tauri,
+  // where the request also goes through connectorFetchShim (no CORS --
+  // which is what makes most self-hosted instances reachable at all).
+  // `id` is parseGitlabUrl's {host, project, type, num}; the API URL is
+  // built from the CONNECTOR's own instance URL, never the pasted host
+  // (connectorMatches/resolveRefSystem already guarantee they agree).
+  async fetchGitlabData(id, connectorId) {
+    const cfg = (this.state.connectedSources || []).find(c => c.id === connectorId);
+    const rootUrl = ((cfg && cfg.rootUrl) || 'https://gitlab.com').trim().replace(/\/$/, '');
+    const credential = await this.getConnectorCredential(connectorId);
+    const headers = { Accept: 'application/json' };
+    if (credential) headers['PRIVATE-TOKEN'] = credential;
+    const fetchImpl = this.isTauriConnectorRuntime() ? this.connectorFetchShim() : window.fetch.bind(window);
+    const res = await fetchImpl(rootUrl + '/api/v4/projects/' + encodeURIComponent(id.project) + '/' + id.type + '/' + id.num, { headers });
+    if (!res.ok) {
+      let message = '';
+      try { const body = await res.text(); try { const j = JSON.parse(body); message = j.message || j.error || body; } catch (e) { message = body; } } catch (e) {}
+      if (message && typeof message === 'object') message = JSON.stringify(message);
+      throw Object.assign(new Error('GitLab returned ' + res.status + (message ? ': ' + message : '')), { status: res.status });
+    }
+    const data = await res.json();
+    const isMergeRequest = id.type === 'merge_requests';
+    const state = data.state || '';
+    const issueTypeNames = { issue: 'Issue', incident: 'Incident', test_case: 'Test case', task: 'Task' };
+    return {
+      title: data.title || gitlabShortRef(id),
+      url: data.web_url || gitlabWebUrl(id),
+      labels: (data.labels || []).map(l => (typeof l === 'string' ? l : l.name)),
+      state,
+      isMergeRequest,
+      description: data.description || '',
+      key: gitlabShortRef(id),
+      status: state,
+      statusCategory: (state === 'closed' || state === 'merged') ? 'done' : 'new',
+      issueType: isMergeRequest ? 'Merge request' : (issueTypeNames[data.issue_type] || 'Issue'),
+      assignees: (data.assignees || (data.assignee ? [data.assignee] : [])).map(a => a.username),
+      reporter: (data.author && data.author.username) || '',
+      created: data.created_at || '',
+      updated: data.updated_at || '',
+      resolutionDate: data.merged_at || data.closed_at || '',
+      milestone: (data.milestone && data.milestone.title) || '',
+      dueDate: data.due_date || '',
+      project: id.project
+    };
+  }
   // Whichever credential pair is present picks Cloud (Basic, API v3) vs.
   // Server/Data Center (Bearer PAT, API v2) -- mirrors jira-proxy.js's own
   // authConfig() exactly.
@@ -7575,6 +7645,7 @@ class Component extends DCLogic {
     // empty shells, making "zero rows" the common case, not an edge case.
     const kind = c ? c.kind : (resolveRefSystem(href, { connectedSources: this.connectedSourcesForDispatch() }) || {}).kind;
     if (kind === 'github') return this.parseGithubUrl(href);
+    if (kind === 'gitlab') return parseGitlabUrl(href);
     if (kind === 'jira') return this.parseJiraKey(href);
     if (kind === 'salesforce') return this.parseSalesforceId(href);
     if (!c) return null;
@@ -7694,6 +7765,16 @@ class Component extends DCLogic {
   // only guard, same as always). fetchCache, when given, dedupes a
   // repeat fetch of the exact same identity within one bulk-refresh
   // job.
+  // The `system` argument applyLiveLinkedRules wants for a connector: the
+  // kind for the three original built-ins (their fixed source.<kind>
+  // slot), the connector's own key for a macro connector, and an object
+  // for GitLab -- see applyLiveLinkedRules' own gitlab comment for why a
+  // bare 'gitlab' string would be ambiguous.
+  liveRuleKeyFor(connector) {
+    const kind = connector && connector.kind;
+    if (kind === 'gitlab') return { kind: 'gitlab', key: connector.key };
+    return kind || (connector && connector.key);
+  }
   async fetchLinkData(fetchedVia, matchedId, connector, { onRetry, fetchCache } = {}) {
     const cacheKey = fetchedVia + ':' + JSON.stringify(matchedId);
     if (fetchCache && fetchCache.has(cacheKey)) return fetchCache.get(cacheKey);
@@ -7703,6 +7784,9 @@ class Component extends DCLogic {
       connector = await this.ensureGithubRepoConfirmed(connector, matchedId);
       data = await this.withRetry(() => this.fetchGithubData(matchedId.owner, matchedId.repo, matchedId.num, true, connector.id), { onRetry });
       href = 'https://github.com/' + matchedId.owner + '/' + matchedId.repo + '/issues/' + matchedId.num;
+    } else if (kind === 'gitlab') {
+      data = await this.withRetry(() => this.fetchGitlabData(matchedId, connector.id), { onRetry });
+      href = gitlabWebUrl(matchedId);
     } else if (kind === 'jira') {
       data = await this.withRetry(() => this.fetchJiraData(matchedId, connector.id), { onRetry });
       href = data.browseUrl || null;
@@ -7812,7 +7896,7 @@ class Component extends DCLogic {
     const unchanged = value === beforeValue && JSON.stringify(fieldRef) === JSON.stringify(normalizeRef(beforeFieldRef));
     const rootEntry = (!isBound && !unchanged) ? { field: colId, text: fieldLabel + ' refreshed from ' + systemLabel, value, fieldRef } : null;
     const patchedIssue = { ...issue, values: { ...issue.values, [colId]: value }, fieldRefs: { ...issue.fieldRefs, [colId]: fieldRef } };
-    const liveKey = isBuiltin ? kind : connector.key;
+    const liveKey = this.liveRuleKeyFor(connector);
     const confirmedBoundColIds = [];
     const afterIssue = settleLinkedRules(applyLiveLinkedRules(patchedIssue, fieldDefsForRules, colId, liveKey, data, this.liveRuleCtx(issue.id), confirmedBoundColIds), fieldDefsForRules, this.liveRuleCtx(issue.id));
     // Live-reported bug: a bound field this refresh reconfirms but whose
@@ -7978,7 +8062,7 @@ class Component extends DCLogic {
       // place that must stay quiet about a pure shape migration -- it has
       // its own, separate, normalized comparison for exactly that reason.
       else if (value !== beforeTitle || JSON.stringify(fieldRef) !== JSON.stringify(beforeFieldRef)) this.appendSignedHistory(issueId, { text: fieldLabel + ' refreshed from ' + systemLabel, field: colId, value, fieldRef });
-      const liveKey = isBuiltin ? kind : connector.key;
+      const liveKey = this.liveRuleKeyFor(connector);
       // fieldRefs[colId] is patched to the clean fieldRef here IN-MEMORY,
       // not just via appendSignedHistory's own rehydration -- when
       // nothing really changed (unchanged, above) no entry gets written
@@ -8130,6 +8214,18 @@ class Component extends DCLogic {
       { path: 'source.' + keyPrefix + '?.key', label: displayName + ': Key', kind: 'text' }
     ];
   }
+  gitlabGroupItems(keyPrefix, displayName) {
+    return [
+      { path: 'source.' + keyPrefix + '?.labels', label: displayName + ': Labels', kind: 'list' },
+      { path: 'source.' + keyPrefix + '?.status', label: displayName + ': State', kind: 'text' },
+      { path: 'source.' + keyPrefix + '?.issueType', label: displayName + ': Type', kind: 'text' },
+      { path: 'source.' + keyPrefix + '?.assignees', label: displayName + ': Assignees', kind: 'list' },
+      { path: 'source.' + keyPrefix + '?.milestone', label: displayName + ': Milestone', kind: 'text' },
+      { path: 'source.' + keyPrefix + '?.dueDate', label: displayName + ': Due date', kind: 'text' },
+      { path: 'source.' + keyPrefix + '?.description', label: displayName + ': Description', kind: 'text' },
+      { path: 'source.' + keyPrefix + '?.key', label: displayName + ': Key', kind: 'text' }
+    ];
+  }
   jiraGroupItems(keyPrefix, displayName) {
     return [
       { path: 'source.' + keyPrefix + '?.status', label: displayName + ': Status', kind: 'text' },
@@ -8175,6 +8271,7 @@ class Component extends DCLogic {
     // keyed by its own .key and named after it.
     (this.state.connectedSources || []).filter(c => c.kind && !c.id.startsWith('__builtin_')).forEach(c => {
       const items = c.kind === 'github' ? this.githubGroupItems(c.key, c.name)
+        : c.kind === 'gitlab' ? this.gitlabGroupItems(c.key, c.name)
         : c.kind === 'jira' ? this.jiraGroupItems(c.key, c.name)
         : this.salesforceGroupItems(c.key, c.name);
       groups.push({ label: c.name, items });
@@ -8540,7 +8637,7 @@ class Component extends DCLogic {
     if (!ref) return null;
     if (ref.system === 'wigwag') {
       const resolved = this.resolveWigwagRef(ref);
-      return { isWigwagRef: true, isGithubRef: false, isJiraRef: false, isSalesforceRef: false, isConnectorRef: false,
+      return { isWigwagRef: true, isGithubRef: false, isGitlabRef: false, isJiraRef: false, isSalesforceRef: false, isConnectorRef: false,
         connectorGlyph: '', connectorColor: '', refLabel: resolved.label, refHref: null, hasHref: false, noHref: true };
     }
     const n = normalizeRef(ref);
@@ -8549,14 +8646,16 @@ class Component extends DCLogic {
     const connDef = fetchedVia ? this.connectedSourcesForDispatch().find(c => c.id === fetchedVia) : null;
     const resolvedKind = n && n.href ? (resolveRefSystem(n.href, { connectedSources: this.connectedSourcesForDispatch() }) || {}).kind : null;
     const isGithubRef = resolvedKind === 'github';
+    const isGitlabRef = resolvedKind === 'gitlab';
     const isJiraRef = resolvedKind === 'jira';
     const isSalesforceRef = resolvedKind === 'salesforce';
     const isConnectorRef = !!connDef && !connDef.kind;
     const href = n ? n.href : null;
     const refLabel = isGithubRef ? (matchedId ? matchedId.owner + '/' + matchedId.repo + '#' + matchedId.num : (href || ''))
+      : isGitlabRef ? (matchedId && matchedId.project ? gitlabShortRef(matchedId) : (href || ''))
       : isConnectorRef ? connectorLinkText(connDef.linkTextTemplate, '', matchedId)
       : (matchedId != null ? String(matchedId) : (href || ''));
-    return { isWigwagRef: false, isGithubRef, isJiraRef, isSalesforceRef, isConnectorRef,
+    return { isWigwagRef: false, isGithubRef, isGitlabRef, isJiraRef, isSalesforceRef, isConnectorRef,
       connectorGlyph: isConnectorRef ? connDef.glyph : '', connectorColor: isConnectorRef ? connDef.color : '',
       refLabel, refHref: href || null, hasHref: !!href, noHref: !href };
   }
@@ -8589,6 +8688,7 @@ class Component extends DCLogic {
       // buildSource's own persisted-ref path, since this IS the preview's
       // live-fetch override that supersedes it (see ruleTestVals above).
       const picked = kind === 'github' ? pickGithubFields(data)
+        : kind === 'gitlab' ? pickGitlabFields(data)
         : kind === 'jira' ? (() => { const raw = pickJiraFields(data); return { ...raw.extra, ...raw }; })()
         : kind === 'salesforce' ? pickSalesforceFields(data)
         : (() => { const raw = pickConnectorFields(data); return { ...raw.extra, ...raw }; })();
@@ -12877,7 +12977,7 @@ class Component extends DCLogic {
     const n = normalizeRef(ref);
     if (!n) return currentText;
     const connector = this.resolveFetchConnector(this.liveFetchedViaForRef(n));
-    if (connector && connector.kind === 'github') return n.href || currentText;
+    if (connector && (connector.kind === 'github' || connector.kind === 'gitlab')) return n.href || currentText;
     const matchedId = this.resolveMatchedIdForDisplay(ref, n);
     return matchedId != null ? matchedId : currentText;
   }
@@ -12924,6 +13024,7 @@ class Component extends DCLogic {
     const connDef = fetchedVia ? this.connectedSourcesForDispatch().find(c => c.id === fetchedVia) : null;
     const resolvedKind = n.href ? (resolveRefSystem(n.href, { connectedSources: this.connectedSourcesForDispatch() }) || {}).kind : null;
     if (resolvedKind === 'github') return matchedId ? matchedId.owner + '/' + matchedId.repo + '#' + matchedId.num : (n.href || text);
+    if (resolvedKind === 'gitlab') { const gl = parseGitlabUrl(n.href); return gl ? gitlabShortRef(gl) : (n.href || text); }
     if (connDef && !connDef.kind) return connectorLinkText(connDef.linkTextTemplate, text, matchedId);
     return matchedId != null ? String(matchedId) : (n.href || text);
   }
@@ -12934,7 +13035,7 @@ class Component extends DCLogic {
   // plain-text id column (which deliberately has no glyph per the
   // handoff) doesn't have to carry this around unused.
   resolveIssuePillGlyph(ref) {
-    const empty = { isGithubRef: false, isJiraRef: false, isSalesforceRef: false, isWigwagRef: false, isConnectorRef: false, connectorGlyph: '', connectorColor: '' };
+    const empty = { isGithubRef: false, isGitlabRef: false, isJiraRef: false, isSalesforceRef: false, isWigwagRef: false, isConnectorRef: false, connectorGlyph: '', connectorColor: '' };
     if (!ref) return empty;
     if (ref.system === 'wigwag') return { ...empty, isWigwagRef: true };
     const n = normalizeRef(ref);
@@ -12943,7 +13044,7 @@ class Component extends DCLogic {
     const connDef = fetchedVia ? this.connectedSourcesForDispatch().find(c => c.id === fetchedVia) : null;
     const resolvedKind = n.href ? (resolveRefSystem(n.href, { connectedSources: this.connectedSourcesForDispatch() }) || {}).kind : null;
     const isConnectorRef = !!connDef && !connDef.kind;
-    return { isGithubRef: resolvedKind === 'github', isJiraRef: resolvedKind === 'jira', isSalesforceRef: resolvedKind === 'salesforce',
+    return { isGithubRef: resolvedKind === 'github', isGitlabRef: resolvedKind === 'gitlab', isJiraRef: resolvedKind === 'jira', isSalesforceRef: resolvedKind === 'salesforce',
       isWigwagRef: false, isConnectorRef, connectorGlyph: isConnectorRef ? connDef.glyph : '', connectorColor: isConnectorRef ? connDef.color : '' };
   }
   buildTextCell(issue, colId, currentText, placeholderColor, readOnly, suppressTitlePeek, width) {
@@ -13103,15 +13204,17 @@ class Component extends DCLogic {
       // elsewhere this session).
       const resolvedKind = n && n.href ? (resolveRefSystem(n.href, { connectedSources: this.connectedSourcesForDispatch() }) || {}).kind : null;
       const isGithubRef = resolvedKind === 'github';
+      const isGitlabRef = resolvedKind === 'gitlab';
       const isJiraRef = resolvedKind === 'jira';
       const isSalesforceRef = resolvedKind === 'salesforce';
       const isConnectorRef = !!connDef && !connDef.kind;
       const href = n ? n.href : null;
       const refLabel = isGithubRef ? (matchedId ? matchedId.owner + '/' + matchedId.repo + '#' + matchedId.num : (href || ''))
+        : isGitlabRef ? (matchedId && matchedId.project ? gitlabShortRef(matchedId) : (href || ''))
         : isConnectorRef ? connectorLinkText(connDef.linkTextTemplate, currentText, matchedId)
         : (matchedId != null ? String(matchedId) : (href || ''));
       return { isText: true, isEditing: false, isDisplay: true, isLoading: false, isRef: false, isPlain: true,
-        isGithubRef, isJiraRef, isSalesforceRef, isWigwagRef: false, isConnectorRef,
+        isGithubRef, isGitlabRef, isJiraRef, isSalesforceRef, isWigwagRef: false, isConnectorRef,
         connectorGlyph: isConnectorRef ? connDef.glyph : '', connectorColor: isConnectorRef ? connDef.color : '',
         displayText: currentText || '—', textColor: currentText ? 'var(--text-primary)' : placeholderColor,
         onClick: textClick, onCellClick: gatedClick,
@@ -13181,7 +13284,7 @@ class Component extends DCLogic {
     const dispatch = this.resolveRefreshDispatch(n);
     if (!dispatch.connector || dispatch.matchedId == null) return undefined;
     const kind = dispatch.connector.kind;
-    if (kind !== 'github' && kind !== 'jira' && kind !== 'salesforce') return undefined;
+    if (kind !== 'github' && kind !== 'gitlab' && kind !== 'jira' && kind !== 'salesforce') return undefined;
     const cacheKey = dispatch.connector.id + ':' + JSON.stringify(dispatch.matchedId);
     this._issuesStatusCache = this._issuesStatusCache || new Map();
     if (this._issuesStatusCache.has(cacheKey)) return this._issuesStatusCache.get(cacheKey);
@@ -13190,7 +13293,7 @@ class Component extends DCLogic {
       this._issuesStatusRequests.add(cacheKey);
       this.fetchLinkData(dispatch.connector.id, dispatch.matchedId, dispatch.connector).then(({ data }) => {
         this._issuesStatusRequests.delete(cacheKey);
-        const picked = kind === 'github' ? pickGithubFields(data) : kind === 'jira' ? pickJiraFields(data) : pickSalesforceFields(data);
+        const picked = kind === 'github' ? pickGithubFields(data) : kind === 'gitlab' ? pickGitlabFields(data) : kind === 'jira' ? pickJiraFields(data) : pickSalesforceFields(data);
         // `false` (not null) marks "fetched, nothing to show" -- the
         // function's own return convention uses null exclusively for
         // "still in flight," so a resolved-but-empty result must be
@@ -15507,7 +15610,7 @@ class Component extends DCLogic {
           };
           if (c.kind) {
             const configured = builtinKindConfigured(c);
-            const disabled = c.kind !== 'github' && !isTauri;
+            const disabled = c.kind !== 'github' && c.kind !== 'gitlab' && !isTauri;
             return {
               id: c.id, name: c.name, logoKind: c.kind, builtin: true,
               patternSummaryText: (c.rootUrl || '').trim() || 'Not configured',
@@ -15637,8 +15740,8 @@ class Component extends DCLogic {
           // be SAVED without keychain access, so swap the usual storage
           // note for one saying so, instead of letting it look like a
           // successful save that silently didn't persist.
-          builtinKeychainNote: (builtinForm && builtinForm.kind === 'github' && !isTauri)
-            ? 'A token needs the desktop app to save (OS keychain access) -- anonymous access already works without one.'
+          builtinKeychainNote: (builtinForm && (builtinForm.kind === 'github' || builtinForm.kind === 'gitlab') && !isTauri)
+            ? 'A token needs the desktop app to save (OS keychain access) -- anonymous access to public ' + (builtinForm.kind === 'gitlab' ? 'projects' : 'repos') + ' already works without one.'
             : 'Stored in your OS keychain, never in the project file.',
           // Github-kind-only: recognizes an internal ticket id
           // (a made-up org-specific numbering scheme) as an alias for an issue in
@@ -15672,6 +15775,7 @@ class Component extends DCLogic {
           typeOptions: [
             { kind: 'jira', logoKind: 'jira', name: 'Jira', glyph: 'J', color: col('blue').dot, blurb: 'Issue keys and browse URLs', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'jira' }) },
             { kind: 'github', logoKind: 'github', name: 'GitHub', glyph: 'G', color: col('gray').dot, blurb: 'Issue/PR URLs and owner/repo#123', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'github' }) },
+            { kind: 'gitlab', logoKind: 'gitlab', name: 'GitLab', glyph: 'G', color: col('amber').dot, blurb: 'Issue and merge request URLs, gitlab.com or self-hosted', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'gitlab' }) },
             { kind: 'salesforce', logoKind: 'salesforce', name: 'Salesforce', glyph: 'S', color: col('teal').dot, blurb: 'Record Ids and Lightning URLs', onPick: () => this.openBuiltinSourceForm({ id: null, kind: 'salesforce' }) },
             { kind: 'blank', logoKind: '', name: 'Blank custom', glyph: '+', color: col('red').dot, blurb: 'Start from scratch', onPick: () => this.startConnectorFromTemplate('blank') }
           ],

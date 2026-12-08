@@ -198,6 +198,11 @@ just because fewer keys is nicer:**
     already works today with zero new logic, since a built-in's stored
     href is always built from the fetch's own canonical shape, the same
     shape those parsers were written to recognize for paste-matching.
+  - GitLab (a 4th built-in, added later) resolves the same way via
+    `parseGitlabUrl` (`https://<host>/<project>/-/issues|merge_requests/N`),
+    plus a host check: `gitlab.com` always reads as GitLab, any other
+    host only when a GitLab connector's own instance URL is on that host.
+    Nothing new is persisted — still `{href}` alone.
   - A custom connector resolves by comparing the href's host against
     that connector's own configured `rootUrl` host — *not* by re-running
     its free-form `patterns` array, which is tuned to recognize pasted

@@ -1129,6 +1129,8 @@ function fieldRefSearchText(ref) {
   if ('href' in ref) {
     if (ref.matchedId != null) return typeof ref.matchedId === 'string' ? ref.matchedId : JSON.stringify(ref.matchedId);
     if (!ref.href) return '';
+    const gl = parseGitlabUrl(ref.href);
+    if (gl) return gitlabShortRef(gl);
     const gh = /\/([^/]+)\/([^/]+)\/issues\/(\d+)$/.exec(ref.href);
     if (gh) return gh[1] + '/' + gh[2] + '#' + gh[3];
     const segs = ref.href.replace(/^[a-z]+:\/\//i, '').split('/').filter(Boolean);
@@ -1243,6 +1245,18 @@ function pickGithubFields(obj) {
     reporter: obj.reporter || '', created: obj.created || '', updated: obj.updated || '',
     resolution: obj.resolution || '', resolutionDate: obj.resolutionDate || '', fixVersions: obj.fixVersions || [],
     project: obj.project || ''
+  };
+}
+// Tracker 97a460ae: GitLab's own fields, GitHub-shaped where the two
+// systems mean the same thing (labels/status/assignees/reporter/...),
+// plus milestone/dueDate which GitLab issues carry natively.
+function pickGitlabFields(obj) {
+  return {
+    key: obj.key || '', title: obj.title || '', url: obj.url || '', labels: obj.labels || [], description: obj.description || '',
+    status: obj.status || '', statusCategory: obj.statusCategory || '', issueType: obj.issueType || '',
+    assignees: obj.assignees || [], reporter: obj.reporter || '', created: obj.created || '', updated: obj.updated || '',
+    resolutionDate: obj.resolutionDate || '', milestone: obj.milestone || '', dueDate: obj.dueDate || '',
+    project: obj.project || '', isMergeRequest: !!obj.isMergeRequest
   };
 }
 function pickJiraFields(obj) {
@@ -2469,7 +2483,13 @@ function buildSource(issue, linkedSourceId, connectedSources) {
     jira: jiraPicked ? { ...jiraPicked.extra, ...jiraPicked } : null,
     salesforce: resolved && resolved.kind === 'salesforce' ? pickSalesforceFields(ref) : null
   };
-  // Connected Sources (Phase 1): a custom connector's own identity is
+  // GitLab (tracker 97a460ae) is a 4th built-in kind with no
+  // grandfathered fixed row, so 'gitlab' was never a reserved connector
+  // key -- someone may already have a custom macro connector keyed
+  // 'gitlab'. Only claim source.gitlab for a genuinely GitLab-kind ref,
+  // and leave it undefined otherwise (not null), so the dynamic
+  // per-connector slot below still fills it for that custom connector.
+  if (resolved && resolved.kind === 'gitlab') source.gitlab = pickGitlabFields(ref);
   // resolved live via resolveRefSystem now (its connectedSources entry's
   // own immutable .key -- see slugifyConnectorKey -- surviving a later
   // rename so existing rules referencing source.<key> never silently
@@ -2503,6 +2523,7 @@ function buildSource(issue, linkedSourceId, connectedSources) {
   const src = resolved && resolved.connector;
   if (src && src.key && source[src.key] === undefined) {
     const picked = src.kind === 'github' ? pickGithubFields(ref)
+      : src.kind === 'gitlab' ? pickGitlabFields(ref)
       : src.kind === 'jira' ? pickJiraFields(ref)
       : src.kind === 'salesforce' ? pickSalesforceFields(ref)
       : pickConnectorFields(ref);
@@ -2640,8 +2661,8 @@ function isEmptyBoundValue(v) {
 // file has no access to component state -- same precedent this function
 // already followed before the fieldRef-unification redesign; a 4th
 // builtin would need updating both places, same as today.
-const BUILTIN_TAURI_GATED = { github: false, jira: true, salesforce: true };
-const BUILTIN_CREDENTIAL_REQUIRED = { github: false, jira: true, salesforce: true };
+const BUILTIN_TAURI_GATED = { github: false, gitlab: false, jira: true, salesforce: true };
+const BUILTIN_CREDENTIAL_REQUIRED = { github: false, gitlab: false, jira: true, salesforce: true };
 // `.kind` ('github'/'jira'/'salesforce', undefined for a plain macro
 // connector) is the single source of truth for which real integration
 // backs a connectedSources entry, replacing id-slicing/exact-id-
@@ -2679,6 +2700,31 @@ function parseSalesforceId(text) {
 }
 function hostFromUrl(text) {
   try { return new URL((text || '').trim()).host; } catch (e) { return null; }
+}
+// Tracker 97a460ae: a GitLab issue / merge request / work item URL --
+// https://<host>/<group>[/<subgroup>...]/<project>/-/issues/N (or
+// /-/merge_requests/N, /-/work_items/N). The "/-/" separator is GitLab's
+// own, which is what makes the shape safe to recognize on any host;
+// WHICH hosts actually count (gitlab.com, plus each configured GitLab
+// connector's own instance host) is decided by the callers, not here.
+// A work item is fetched through the issues API (same iid space), so it
+// normalizes to type 'issues'. Returns {host, project, type, num} or null.
+// No owner/repo#N shorthand: that shape already belongs to GitHub.
+function parseGitlabUrl(text) {
+  const t = (text || '').trim();
+  const m = t.match(/^https?:\/\/([^\/\s?#]+)\/((?:[\w.-]+\/)+?[\w.-]+)\/-\/(issues|merge_requests|work_items)\/(\d+)\/?(?:[?#].*)?$/i);
+  if (!m) return null;
+  return { host: m[1].toLowerCase(), project: m[2], type: m[3].toLowerCase() === 'merge_requests' ? 'merge_requests' : 'issues', num: m[4] };
+}
+// The canonical href a GitLab link is persisted as (and re-parsed from
+// on refresh) -- the browse URL, never the API URL.
+function gitlabWebUrl(id) {
+  return 'https://' + id.host + '/' + id.project + '/-/' + id.type + '/' + id.num;
+}
+// The short display id GitLab itself uses: group/project#N for an issue,
+// group/project!N for a merge request.
+function gitlabShortRef(id) {
+  return id.project + (id.type === 'merge_requests' ? '!' : '#') + id.num;
 }
 // Bare "#123" form -- deliberately narrower than parseGithubUrl's
 // owner/repo#N shorthand above: a short id alone never carries which
@@ -2815,6 +2861,16 @@ function resolveRefSystem(href, ctx) {
   };
   const gh = parseGithubUrl(href);
   if (gh) return { kind: 'github', connector: pickByKind('github', (gh.owner + '/' + gh.repo).toLowerCase()) };
+  // GitLab: gitlab.com always reads as GitLab (for branding, even with
+  // no connector added); any other host only when a GitLab connector's
+  // own instance URL is on that host -- and the connector is always the
+  // host-matched one, never "first GitLab row" (a self-hosted link must
+  // never be fetched from a different instance).
+  const gl = parseGitlabUrl(href);
+  if (gl) {
+    const glConn = connectedSources.find(c => c.kind === 'gitlab' && c.rootUrl && hostFromUrl(c.rootUrl) === gl.host) || null;
+    if (glConn || gl.host === 'gitlab.com') return { kind: 'gitlab', connector: glConn };
+  }
   if (parseJiraKey(href)) return { kind: 'jira', connector: pickByKind('jira') };
   if (parseSalesforceId(href)) return { kind: 'salesforce', connector: pickByKind('salesforce') };
   if (host) {
@@ -2826,7 +2882,7 @@ function resolveRefSystem(href, ctx) {
 function builtinKindConfigured(c) {
   if (!c || !c.kind) return false;
   if (!(c.rootUrl || '').trim()) return false;
-  if (c.kind === 'github') return true;
+  if (BUILTIN_CREDENTIAL_REQUIRED[c.kind] === false) return true;
   return !!c.credentialConfigured;
 }
 function builtinKindReachable(c, ctx) {
@@ -3055,6 +3111,12 @@ function applyLinkedRules(iss, fieldDefs, ctx) {
 // against the field's EXISTING latest entry directly, independent of
 // whether this pass's own value actually differs from before.
 function applyLiveLinkedRules(iss, fieldDefs, sourceColId, system, liveData, ctx, confirmedOut) {
+  // Tracker 97a460ae: a GitLab-kind connector passes {kind:'gitlab', key}
+  // rather than a bare string -- the bare string 'gitlab' could equally
+  // be a pre-existing custom macro connector's own key (see buildSource's
+  // own gitlab comment), which needs the macro shape, not GitLab's.
+  const gitlabKey = system && typeof system === 'object' && system.kind === 'gitlab' ? (system.key || 'gitlab') : null;
+  if (system && typeof system === 'object') system = null;
   // Jira gets the same "flatten extra's own keys onto the object itself"
   // treatment buildSource's own jira slot already has -- this is the
   // REAL refresh path (stageFieldRefresh / the single-row refresh), not
@@ -3068,6 +3130,11 @@ function applyLiveLinkedRules(iss, fieldDefs, sourceColId, system, liveData, ctx
     jira: jiraPicked ? { ...jiraPicked.extra, ...jiraPicked } : null,
     salesforce: system === 'salesforce' ? pickSalesforceFields(liveData) : null
   };
+  if (gitlabKey) {
+    const picked = pickGitlabFields(liveData);
+    source.gitlab = picked;
+    source[gitlabKey] = picked;
+  }
   // Connected Sources (Phase 1): the caller passes the connector's own key
   // (e.g. 'linear') as `system` here -- reserved words github/jira/
   // salesforce/wigwag can never collide with a real connector key
@@ -6005,7 +6072,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

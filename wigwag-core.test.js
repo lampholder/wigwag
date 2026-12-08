@@ -3902,3 +3902,39 @@ test('toggleTaskLine refuses a line that is not (or no longer) a task', () => {
   assert.equal(core.toggleTaskLine('- [ ] one', 5), null);
   assert.equal(core.toggleTaskLine('```\n- [ ] fenced\n```', 1), null);
 });
+
+// Tracker 97a460ae: GitLab built-in kind.
+test('parseGitlabUrl: issues, merge requests, work items, nested groups, trailing query/fragment', () => {
+  assert.deepEqual(core.parseGitlabUrl('https://gitlab.com/gitlab-org/gitlab/-/issues/123'), { host: 'gitlab.com', project: 'gitlab-org/gitlab', type: 'issues', num: '123' });
+  assert.deepEqual(core.parseGitlabUrl('https://git.acme.io/a/b/c/-/merge_requests/9?diff=1#note_5'), { host: 'git.acme.io', project: 'a/b/c', type: 'merge_requests', num: '9' });
+  assert.deepEqual(core.parseGitlabUrl('https://gitlab.com/a/b/-/work_items/4'), { host: 'gitlab.com', project: 'a/b', type: 'issues', num: '4' });
+  assert.equal(core.parseGitlabUrl('https://github.com/a/b/issues/1'), null);
+  assert.equal(core.parseGitlabUrl('a/b#1'), null);
+  assert.equal(core.gitlabShortRef(core.parseGitlabUrl('https://gitlab.com/a/b/-/merge_requests/9')), 'a/b!9');
+});
+test('resolveRefSystem: gitlab.com is GitLab with or without a connector; another host only via a matching instance', () => {
+  assert.deepEqual(core.resolveRefSystem('https://gitlab.com/a/b/-/issues/1', { connectedSources: [] }), { kind: 'gitlab', connector: null });
+  assert.equal(core.resolveRefSystem('https://git.acme.io/a/b/-/issues/1', { connectedSources: [] }), null);
+  const selfHosted = { id: 'x', kind: 'gitlab', rootUrl: 'https://git.acme.io' };
+  const cloud = { id: 'y', kind: 'gitlab', rootUrl: 'https://gitlab.com' };
+  assert.equal(core.resolveRefSystem('https://git.acme.io/a/b/-/issues/1', { connectedSources: [cloud, selfHosted] }).connector, selfHosted);
+  // Never falls back to "first GitLab row" -- a gitlab.com link with only a
+  // self-hosted instance configured has no connector to fetch with.
+  assert.equal(core.resolveRefSystem('https://gitlab.com/a/b/-/issues/1', { connectedSources: [selfHosted] }).connector, null);
+});
+test('buildSource: a GitLab ref fills source.gitlab; a custom connector keyed "gitlab" keeps its own slot', () => {
+  const gl = { id: 'g', key: 'gitlab', kind: 'gitlab', rootUrl: 'https://gitlab.com' };
+  const issue = { values: { linked: 'T' }, fieldRefs: { linked: { href: 'https://gitlab.com/a/b/-/issues/1' } } };
+  const src = core.buildSource(issue, 'linked', [gl]);
+  assert.ok(src.gitlab);
+  assert.equal(src.github, null);
+  const custom = { id: 'c', key: 'gitlab', rootUrl: 'https://tickets.acme.io', patterns: [] };
+  const issue2 = { values: { linked: 'T' }, fieldRefs: { linked: { href: 'https://tickets.acme.io/T-1' } } };
+  const src2 = core.buildSource(issue2, 'linked', [custom]);
+  assert.ok(src2.gitlab && 'extra' in src2.gitlab, 'custom connector shape, not GitLab\'s');
+});
+test('builtinKindConfigured: GitLab needs only an instance URL; an unknown kind still needs a credential', () => {
+  assert.equal(core.builtinKindConfigured({ kind: 'gitlab', rootUrl: 'https://gitlab.com' }), true);
+  assert.equal(core.builtinKindReachable({ kind: 'gitlab', rootUrl: 'https://gitlab.com' }, { tauriConnectorRuntime: false }), true);
+  assert.equal(core.builtinKindConfigured({ kind: 'mystery', rootUrl: 'https://x' }), false);
+});

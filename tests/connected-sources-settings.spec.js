@@ -232,14 +232,14 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
     await expect(linearRow).not.toContainText('Built-in');
   });
 
-  test('"+ Add source" opens a type picker with Jira/GitHub/Salesforce/Blank options', async ({ page }) => {
+  test('"+ Add source" opens a type picker with Jira/GitHub/GitLab/Salesforce/Blank options', async ({ page }) => {
     await stubTauri(page);
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=btn-add-connected-source]').click();
     await expect(page.locator('[data-testid=source-type-picker]')).toBeVisible();
     const kinds = await page.locator('[data-testid=source-type-option]').evaluateAll(els => els.map(e => e.getAttribute('data-kind')));
-    expect(kinds).toEqual(['jira', 'github', 'salesforce', 'blank']);
+    expect(kinds).toEqual(['jira', 'github', 'gitlab', 'salesforce', 'blank']);
   });
 
   test('the type picker shows each platform\'s real logo, not a letter tile; Blank custom keeps its + tile', async ({ page }) => {
@@ -247,7 +247,7 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=btn-add-connected-source]').click();
-    for (const kind of ['jira', 'github', 'salesforce']) {
+    for (const kind of ['jira', 'github', 'gitlab', 'salesforce']) {
       const opt = page.locator('[data-testid=source-type-option][data-kind=' + kind + ']');
       await expect(opt.locator('[data-testid=source-type-logo] svg')).toHaveCount(1);
       await expect(opt.locator('[data-testid=source-type-logo]')).toHaveAttribute('data-logo', kind);

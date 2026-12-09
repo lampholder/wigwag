@@ -330,12 +330,12 @@ test('buildSource: isLinked true only when fieldRefs actually carries a ref for 
   const linked = core.buildSource({ values: { related: 'x' }, fieldRefs: { related: { title: 'x', href: 'https://github.com/o/r/issues/1', labels: ['bug'] } } }, 'related');
   assert.equal(linked.isLinked, true);
   assert.deepEqual(linked.github.labels, ['bug']);
-  assert.equal(linked.jira, null);
+  assert.equal(linked.jira, undefined);
 
   const unlinked = core.buildSource({ values: {}, fieldRefs: {} }, 'related');
   assert.equal(unlinked.isLinked, false);
 
-  assert.deepEqual(core.buildSource({ values: {}, fieldRefs: {} }, null), { text: '', isLinked: false, github: null, jira: null, salesforce: null });
+  assert.deepEqual(core.buildSource({ values: {}, fieldRefs: {} }, null), { text: '', isLinked: false });
 });
 
 test('evalRule: evaluates against source/values/S, returns undefined on a throwing expression rather than throwing', () => {
@@ -3347,8 +3347,9 @@ test('slugifyConnectorKey: de-duplicates against existing keys with a numeric su
   assert.equal(core.slugifyConnectorKey('Linear', ['linear', 'linear2']), 'linear3');
 });
 
-test('slugifyConnectorKey: never collides with a reserved word (github/jira/salesforce/wigwag/text/isLinked)', () => {
-  assert.equal(core.slugifyConnectorKey('GitHub', []), 'github2');
+test('slugifyConnectorKey: never collides with a source property (text/isLinked/wigwag); kind names only when asked', () => {
+  assert.equal(core.slugifyConnectorKey('Salesforce', []), 'salesforce');
+  assert.equal(core.slugifyConnectorKey('GitHub', [], core.BUILTIN_CONNECTOR_KINDS), 'github2');
   assert.equal(core.slugifyConnectorKey('Text', []), 'text2');
 });
 
@@ -3927,7 +3928,7 @@ test('buildSource: a GitLab ref fills source.gitlab; a custom connector keyed "g
   const issue = { values: { linked: 'T' }, fieldRefs: { linked: { href: 'https://gitlab.com/a/b/-/issues/1' } } };
   const src = core.buildSource(issue, 'linked', [gl]);
   assert.ok(src.gitlab);
-  assert.equal(src.github, null);
+  assert.equal(src.github, undefined);
   const custom = { id: 'c', key: 'gitlab', rootUrl: 'https://tickets.acme.io', patterns: [] };
   const issue2 = { values: { linked: 'T' }, fieldRefs: { linked: { href: 'https://tickets.acme.io/T-1' } } };
   const src2 = core.buildSource(issue2, 'linked', [custom]);
@@ -3948,4 +3949,44 @@ test('parseJiraKey: accepts a path prefix before /browse/KEY (Jira Cloud /jira/b
   assert.equal(core.parseJiraKey('https://element-io.atlassian.net/jira/software/projects/CSI/boards/1'), null);
   assert.equal(core.parseJiraKey('https://example.com/browse/CSI-906/extra'), null);
   assert.deepEqual(core.resolveRefSystem('https://element-io.atlassian.net/jira/browse/CSI-906', []).kind, 'jira');
+});
+
+test('buildSource: one connector, one slot -- its own key plus aliases, no fixed per-kind slot', () => {
+  const sf = { id: 'conn_x', key: 'crm', kind: 'salesforce', rootUrl: 'https://acme.my.salesforce.com', keyAliases: ['salesforce2'] };
+  const issue = { values: { linked: 'Deal' }, fieldRefs: { linked: { href: 'https://acme.lightning.force.com/lightning/r/Opportunity/006Nz00000jD3mCIAS/view' } } };
+  const src = core.buildSource(issue, 'linked', [sf]);
+  assert.ok(src.crm);
+  assert.equal(src.salesforce2, src.crm);
+  assert.equal(src.salesforce, undefined);
+  // Zero-config GitHub (no connector) still lands under source.github.
+  const gh = core.buildSource({ values: { linked: 'x' }, fieldRefs: { linked: { href: 'https://github.com/o/r/issues/1' } } }, 'linked', []);
+  assert.ok(gh.github);
+});
+
+test('applyLiveLinkedRules: fills only the fetching connector\'s keys; Salesforce record fields are flattened (StageName)', () => {
+  const fieldDefs = { stage: { type: 'text', linkedSourceId: 'linked', rule: 'source.salesforce?.StageName + "|" + source.salesforce?.status + "|" + (source.sf2 === undefined)' } };
+  const iss = { id: 'i1', values: { linked: 'Deal' }, fieldRefs: {} };
+  const live = { id: '006', objectType: 'Opportunity', name: 'Deal', status: 'Negotiation', fields: { StageName: 'Negotiation', Amount: 5 } };
+  const out = core.applyLiveLinkedRules(iss, fieldDefs, 'linked', { kind: 'salesforce', keys: ['salesforce', 'salesforce2'] }, live, {});
+  assert.equal(out.values.stage, 'Negotiation|Negotiation|true');
+});
+
+test('migrateConnectorKeys: an auto-numbered first connector takes the plain kind name, old key kept as alias; idempotent', () => {
+  const before = [{ id: 'a', kind: 'salesforce', key: 'salesforce2' }, { id: 'b', kind: 'jira', key: 'work' }, { id: 'c', kind: 'jira', key: 'jira3' }, { id: 'd', kind: 'github', key: 'github' }];
+  const after = core.migrateConnectorKeys(before);
+  assert.deepEqual(after[0], { id: 'a', kind: 'salesforce', key: 'salesforce', keyAliases: ['salesforce2'] });
+  assert.deepEqual(after[1], { id: 'b', kind: 'jira', key: 'work', keyAliases: ['jira'] });
+  assert.equal(after[2], before[2]);
+  assert.equal(after[3], before[3]);
+  assert.equal(core.migrateConnectorKeys(after), after);
+});
+
+test('connectorKeyError: identifier-shaped, not reserved, unique among other connectors', () => {
+  const cs = [{ id: 'a', key: 'jira' }];
+  assert.equal(core.connectorKeyError('crm', cs, null), '');
+  assert.equal(core.connectorKeyError('jira', cs, 'a'), '');
+  assert.match(core.connectorKeyError('jira', cs, 'b'), /already uses/);
+  assert.match(core.connectorKeyError('2fast', cs, null), /Letters/);
+  assert.match(core.connectorKeyError('text', cs, null), /reserved/);
+  assert.match(core.connectorKeyError('', cs, null), /required/);
 });

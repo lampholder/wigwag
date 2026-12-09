@@ -256,6 +256,10 @@ test.describe('Bound value panel: row-based conditions', () => {
   });
 
   test('subject options are prefixed with their source, so a selected item stays identifiable once the dropdown is closed', async ({ page }) => {
+    // Tracker e53f2db4: the dropdown lists configured connectors only
+    // (plus zero-config GitHub), so Jira needs a connector to appear.
+    await h.seedBuiltinConfig(page, 'jira', { rootUrl: 'https://mock.atlassian.net', username: 'u', credentialConfigured: true });
+    await page.reload({ waitUntil: 'networkidle' });
     await openRowsFor(page, 'priority', 'Issue');
     await page.locator('[data-testid=rule-add-row]').click();
     await page.waitForTimeout(150);
@@ -274,6 +278,10 @@ test.describe('Bound value panel: row-based conditions', () => {
   });
 
   test('"Source is GitHub" / "Source is Jira" let a row branch on which system the linked issue actually is', async ({ page }) => {
+    // Tracker e53f2db4: the dropdown lists configured connectors only
+    // (plus zero-config GitHub), so Jira needs a connector to appear.
+    await h.seedBuiltinConfig(page, 'jira', { rootUrl: 'https://mock.atlassian.net', username: 'u', credentialConfigured: true });
+    await page.reload({ waitUntil: 'networkidle' });
     await openRowsFor(page, 'priority', 'Issue');
     await page.locator('[data-testid=rule-add-row]').click();
     await page.waitForTimeout(150);
@@ -293,8 +301,8 @@ test.describe('Bound value panel: row-based conditions', () => {
     await expect(h.fieldCell(page, 1, 'priority')).toHaveText('P0');
 
     // Flip the same criterion to "Source is Jira" -- the same GitHub-linked
-    // row now fails to match (buildSource sets source.jira to null for a
-    // GitHub-linked row) and falls through to the fallback instead.
+    // row now fails to match (source.jira is absent for a GitHub-linked
+    // row) and falls through to the fallback instead.
     await h.openFieldEditor(page, 'priority');
     await page.locator('[data-testid=field-editor-open-rules]').click();
     await page.waitForTimeout(400);

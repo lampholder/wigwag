@@ -677,22 +677,90 @@ const LOCAL_DERIVED_ENTRY_IDS_KEY = 'git_native_tracker_local_derived_entry_ids_
 // { connectors: [{ id, key, name, glyph, color, patterns: [{regex,label}],
 // macro, credentialConfigured }] }.
 const CONNECTED_SOURCES_KEY = 'git_native_tracker_connected_sources_v1';
-// Reserved words a custom connector's own key can never collide with --
-// every one is either a fixed buildSource/applyLiveLinkedRules property
-// name already (github/jira/salesforce/wigwag) or a property on the
-// source object itself (text/isLinked) that a dynamic source[key]
-// assignment would otherwise silently clobber.
-const CONNECTED_SOURCE_RESERVED_KEYS = ['github', 'jira', 'salesforce', 'wigwag', 'text', 'isLinked'];
+// Tracker e53f2db4: a connector's key (what a rule reads it as,
+// source.<key>) is a user-set property of the connector itself -- there
+// are no longer fixed source.github/source.jira/source.salesforce slots
+// that every link of a kind fills regardless of connector, so the first
+// Salesforce connector is simply keyed 'salesforce' (it used to be forced
+// to 'salesforce2' because the fixed slot owned the plain name). The only
+// words still reserved are properties of the source object itself, which
+// a dynamic source[key] assignment would otherwise clobber.
+const CONNECTED_SOURCE_RESERVED_KEYS = ['wigwag', 'text', 'isLinked'];
+// Built-in kinds whose plain name a link with NO connector at all still
+// lands under (zero-config GitHub, an anonymous gitlab.com link) -- a
+// custom macro connector's suggested key avoids these by default.
+const BUILTIN_CONNECTOR_KINDS = ['github', 'gitlab', 'jira', 'salesforce'];
+// A connector key a user typed: '' when fine, otherwise why not.
+function connectorKeyError(key, connectors, selfId) {
+  const k = (key || '').trim();
+  if (!k) return 'A key is required.';
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) return 'Letters, digits and _ only, not starting with a digit.';
+  if (CONNECTED_SOURCE_RESERVED_KEYS.includes(k)) return '"' + k + '" is reserved.';
+  if ((connectors || []).some(c => c.id !== selfId && c.key === k)) return 'Another connector already uses "' + k + '".';
+  return '';
+}
+// Every source.<name> a connector's data is exposed under: its current
+// key plus any previous keys (keyAliases -- kept when a key is changed,
+// or by migrateConnectorKeys, so an existing rule keeps evaluating). A
+// link with no connector at all (zero-config GitHub, anonymous
+// gitlab.com) lands under its kind's plain name.
+function connectorSlotKeys(connector, kind) {
+  if (!connector) return kind ? [kind] : [];
+  const keys = [];
+  if (connector.key) keys.push(connector.key);
+  for (const a of connector.keyAliases || []) if (a && !keys.includes(a) && !CONNECTED_SOURCE_RESERVED_KEYS.includes(a)) keys.push(a);
+  return keys;
+}
+// One-time, idempotent key migration for the old fixed-slot model: there,
+// source.<kind> was filled for every link of that kind, so a connector
+// added via "+ Add source" got an auto-numbered key (salesforce2) and
+// rules were written against source.salesforce. For each built-in kind
+// whose plain name no connector holds (as key or alias), the first
+// connector of that kind takes it: an auto-numbered key (kind + digits)
+// is renamed to the plain name, keeping the old one as an alias; any
+// other key just gains the plain name as an alias. Returns the same array
+// when nothing changed.
+function migrateConnectorKeys(connectors) {
+  let next = connectors || [];
+  for (const kind of BUILTIN_CONNECTOR_KINDS) {
+    if (next.some(c => c.key === kind || (c.keyAliases || []).includes(kind))) continue;
+    const i = next.findIndex(c => c.kind === kind);
+    if (i < 0) continue;
+    const c = next[i];
+    const aliases = (c.keyAliases || []).slice();
+    let key = c.key;
+    if (!key || new RegExp('^' + kind + '\\d+$').test(key)) {
+      if (key && !aliases.includes(key)) aliases.push(key);
+      key = kind;
+    } else if (!aliases.includes(kind)) aliases.push(kind);
+    next = next.slice();
+    next[i] = { ...c, key, keyAliases: aliases };
+  }
+  return next;
+}
+// The rule-facing shape of one fetched/persisted payload, by kind. Jira
+// custom fields (extra), a macro connector's extra, and every Salesforce
+// record field (fields) are also flattened onto the object itself, so
+// source.jira.StoryPoints / source.salesforce.StageName work directly;
+// a curated field of the same name wins over a flattened one.
+function pickSourceFields(kind, data) {
+  if (kind === 'github') return pickGithubFields(data);
+  if (kind === 'gitlab') return pickGitlabFields(data);
+  if (kind === 'jira') { const raw = pickJiraFields(data); return { ...raw.extra, ...raw }; }
+  if (kind === 'salesforce') { const raw = pickSalesforceFields(data); return { ...raw.fields, ...raw }; }
+  const raw = pickConnectorFields(data);
+  return { ...raw.extra, ...raw };
+}
 // Lowercase, strip to [a-z0-9], ensure it starts with a letter (a bare
 // numeric-leading slug isn't a valid identifier-like source.<key> access
 // though it's always used via bracket/dynamic access here -- kept letter-
 // leading anyway for consistency with every other colId-shaped id in this
 // codebase), then de-duplicate against existingKeys (already-defined
 // connectors, plus the reserved words above) with a numeric suffix.
-function slugifyConnectorKey(name, existingKeys) {
+function slugifyConnectorKey(name, existingKeys, extraReserved) {
   let base = (name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!base || !/^[a-z]/.test(base)) base = 'c' + base;
-  const taken = new Set([...(existingKeys || []), ...CONNECTED_SOURCE_RESERVED_KEYS]);
+  const taken = new Set([...(existingKeys || []), ...CONNECTED_SOURCE_RESERVED_KEYS, ...(extraReserved || [])]);
   if (!taken.has(base)) return base;
   let i = 2;
   while (taken.has(base + i)) i++;
@@ -2526,84 +2594,25 @@ function compileRuleRows(rows, fallback, def) {
 // configured," matching this function's own existing isLinked-only
 // fallback for every caller that genuinely has no connector list handy.
 function buildSource(issue, linkedSourceId, connectedSources) {
-  if (!linkedSourceId) return { text: '', isLinked: false, github: null, jira: null, salesforce: null };
+  if (!linkedSourceId) return { text: '', isLinked: false };
   const ref = issue.fieldRefs && issue.fieldRefs[linkedSourceId];
   // Format v2: a persisted fieldRef is always trimmed by construction
-  // (see sourceRefHasFullData) -- the pick* functions below only ever
-  // see whatever thin data ref.href-derived identification allows them
-  // to read off `ref` directly (never richer than that). resolveRefSystem
-  // is consulted ONLY to decide which system/connector this ref's href
-  // belongs to (and thus which subject key(s) to populate) -- it does
-  // not hand back a richer object to read fields from.
+  // (see sourceRefHasFullData) -- the picker only ever sees whatever thin
+  // data the ref itself carries. resolveRefSystem is consulted ONLY to
+  // decide which connector this ref's href belongs to, and so which
+  // source.<key> it lands under.
+  const source = { text: issue.values[linkedSourceId] || '', isLinked: !!ref };
   const resolved = ref && ref.system !== 'wigwag' ? resolveRefSystem(ref.href, { connectedSources }) : null;
-  // Live-reported (Tom): unlike github/salesforce, a Jira custom field's
-  // name is genuinely per-org (see pickJiraFields' own `extra`) -- gets
-  // the SAME "flatten extra's own keys onto the object itself" treatment
-  // a custom connector already has below, so source.jira.StoryPoints
-  // works directly, not only source.jira.extra.StoryPoints (a name
-  // collision with a curated field, e.g. status, keeps the curated one --
-  // same precedence a custom connector's own dedicated fields already
-  // have over its extra).
-  const jiraPicked = resolved && resolved.kind === 'jira' ? pickJiraFields(ref) : null;
-  const source = {
-    text: issue.values[linkedSourceId] || '',
-    isLinked: !!ref,
-    github: resolved && resolved.kind === 'github' ? pickGithubFields(ref) : null,
-    jira: jiraPicked ? { ...jiraPicked.extra, ...jiraPicked } : null,
-    salesforce: resolved && resolved.kind === 'salesforce' ? pickSalesforceFields(ref) : null
-  };
-  // GitLab (tracker 97a460ae) is a 4th built-in kind with no
-  // grandfathered fixed row, so 'gitlab' was never a reserved connector
-  // key -- someone may already have a custom macro connector keyed
-  // 'gitlab'. Only claim source.gitlab for a genuinely GitLab-kind ref,
-  // and leave it undefined otherwise (not null), so the dynamic
-  // per-connector slot below still fills it for that custom connector.
-  if (resolved && resolved.kind === 'gitlab') source.gitlab = pickGitlabFields(ref);
-  // resolved live via resolveRefSystem now (its connectedSources entry's
-  // own immutable .key -- see slugifyConnectorKey -- surviving a later
-  // rename so existing rules referencing source.<key> never silently
-  // break), used as a DYNAMIC property name here. A rule reading
-  // source.linear when the row is bound to something else just gets
-  // undefined, same optional-chaining discipline every source.jira/
-  // source.github rule already needs. Flatten extra's own keys onto
-  // source.<key> directly, not just nested under .extra -- a rule
-  // written against a built-in's old rich shape (source.jira.priority,
-  // source.github.resolution, source.salesforce.owner, ...) keeps
-  // working unchanged once that system's refs redirect through the
-  // connector mechanism (see docs/EDITING.md). The macro's own {title,
-  // url, state, extra} contract stays clean for macro authors; this
-  // flattening is purely a buildSource-side compatibility shim.
-  // Dedicated fields (title/url/state/labels/assignee) take precedence
-  // over a same-named extra key, and .extra itself stays present too
-  // (so source.jira.extra.X still works for anyone who prefers the
-  // nested form).
-  // Connector management: a connectedSources entry's `.key` is now the
-  // uniform way ANY instance exposes itself as source.<key>, not just a
-  // custom (macro) connector -- the 3 dedicated slots above already
-  // populated source.github/source.jira/source.salesforce for the
-  // ORIGINAL instance of each kind (checked via source[src.key] ===
-  // undefined below, so this is a no-op for it, never a double-pick);
-  // an ADDITIONAL instance of the same kind (a 2nd configured Jira, its
-  // own unique .key like 'jira2') populates its own source.<key> here
-  // instead, using the SAME real field-picker (pickGithubFields/
-  // pickJiraFields/pickSalesforceFields) a dedicated slot would have
-  // used -- it's still the real bridge, not a macro, just not the
-  // FIRST/grandfathered instance of its kind.
-  const src = resolved && resolved.connector;
-  if (src && src.key && source[src.key] === undefined) {
-    const picked = src.kind === 'github' ? pickGithubFields(ref)
-      : src.kind === 'gitlab' ? pickGitlabFields(ref)
-      : src.kind === 'jira' ? pickJiraFields(ref)
-      : src.kind === 'salesforce' ? pickSalesforceFields(ref)
-      : pickConnectorFields(ref);
-    // Always flattened now, not just for a macro (no-kind) connector --
-    // an ADDITIONAL Jira instance's own extra (org-specific custom
-    // fields) needs the exact same source.<key>.StoryPoints treatment
-    // the dedicated/grandfathered source.jira slot above already gets.
-    // A no-op for github/salesforce (picked.extra is simply undefined
-    // there -- spreading undefined is a harmless no-op, not an error).
-    source[src.key] = { ...picked.extra, ...picked };
-  }
+  if (!resolved) return source;
+  // Tracker e53f2db4: one connector, one slot -- source.<its key> (plus
+  // any old keys it carries as aliases), never also a fixed per-kind
+  // slot. A rule reading another connector's slot just gets undefined,
+  // the same optional-chaining discipline (source.jira?.status) rules
+  // already use.
+  const src = resolved.connector;
+  const kind = src ? (src.kind || null) : resolved.kind;
+  const picked = pickSourceFields(kind, ref);
+  for (const k of connectorSlotKeys(src, resolved.kind)) source[k] = picked;
   return source;
 }
 function evalRule(ruleStr, source, values) {
@@ -3184,50 +3193,20 @@ function applyLinkedRules(iss, fieldDefs, ctx) {
 // against the field's EXISTING latest entry directly, independent of
 // whether this pass's own value actually differs from before.
 function applyLiveLinkedRules(iss, fieldDefs, sourceColId, system, liveData, ctx, confirmedOut) {
-  // Tracker 97a460ae: a GitLab-kind connector passes {kind:'gitlab', key}
-  // rather than a bare string -- the bare string 'gitlab' could equally
-  // be a pre-existing custom macro connector's own key (see buildSource's
-  // own gitlab comment), which needs the macro shape, not GitLab's.
-  const gitlabKey = system && typeof system === 'object' && system.kind === 'gitlab' ? (system.key || 'gitlab') : null;
-  if (system && typeof system === 'object') system = null;
-  // Jira gets the same "flatten extra's own keys onto the object itself"
-  // treatment buildSource's own jira slot already has -- this is the
-  // REAL refresh path (stageFieldRefresh / the single-row refresh), not
-  // just the rule-builder preview, so a rule reading a custom field
-  // (source.jira.StoryPoints) needs to resolve here too, not only when
-  // previewed unrefreshed.
-  const jiraPicked = system === 'jira' ? pickJiraFields(liveData) : null;
-  const source = {
-    text: iss.values[sourceColId] || '', isLinked: true,
-    github: system === 'github' ? pickGithubFields(liveData) : null,
-    jira: jiraPicked ? { ...jiraPicked.extra, ...jiraPicked } : null,
-    salesforce: system === 'salesforce' ? pickSalesforceFields(liveData) : null
-  };
-  if (gitlabKey) {
-    const picked = pickGitlabFields(liveData);
-    source.gitlab = picked;
-    source[gitlabKey] = picked;
-  }
-  // Connected Sources (Phase 1): the caller passes the connector's own key
-  // (e.g. 'linear') as `system` here -- reserved words github/jira/
-  // salesforce/wigwag can never collide with a real connector key
-  // (slugifyConnectorKey excludes them), so this dynamic branch is safe
-  // to check unconditionally after the three fixed ones above. github/
-  // jira/salesforce are real, hardcoded integrations now (bridges/*.js
-  // ported in-process -- see fetchJiraData/fetchSalesforceData/
-  // fetchGithubData in wigwag.html), each handing back the SAME flat
-  // shape pickGithubFields/pickJiraFields/pickSalesforceFields already
-  // expect directly -- not a macro's {title,url,state,extra} shape, so
-  // this dynamic connector branch must stay OUT of their way.
-  if (system && !['github', 'jira', 'salesforce', 'wigwag'].includes(system)) {
-    // Flattened same as buildSource's own dynamic-connector slot and this
-    // function's jira slot above -- found while fixing those: a real
-    // refresh (this function), unlike the rule-builder preview, never
-    // flattened a macro connector's own extra here, so source.linear.
-    // MyField only ever worked unrefreshed, silently reverting to
-    // .extra.MyField-only the moment a refresh actually ran.
-    const raw = pickConnectorFields(liveData);
-    source[system] = { ...raw.extra, ...raw };
+  // `system` is { kind, keys } (the app's liveRuleKeyFor: the fetching
+  // connector's kind, null for a macro connector, and every source.<key>
+  // it's exposed under). A bare string is still accepted: a built-in
+  // kind name means that kind under its own plain name, anything else a
+  // macro connector's key.
+  if (typeof system === 'string') system = BUILTIN_CONNECTOR_KINDS.includes(system) ? { kind: system, keys: [system] } : { kind: null, keys: [system] };
+  const source = { text: iss.values[sourceColId] || '', isLinked: true };
+  if (system && system.keys && system.keys.length) {
+    // This is the REAL refresh path (stageFieldRefresh / the single-row
+    // refresh), so the flattened shape (source.jira.StoryPoints,
+    // source.salesforce.StageName) must resolve here too, not only in the
+    // rule-builder preview.
+    const picked = pickSourceFields(system.kind, liveData);
+    for (const k of system.keys) source[k] = picked;
   }
   let values = iss.values;
   for (const colId in fieldDefs) {
@@ -6145,7 +6124,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

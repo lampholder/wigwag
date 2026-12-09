@@ -774,13 +774,23 @@ merged piecemeal.
 
 A field can additionally be **bound**: `fieldDefs[colId].linkedSourceId`
 names another field to read from, and `fieldDefs[colId].rule` is a small JS
-expression evaluated against that source. **`source.github`/`source.jira`/
-`source.salesforce` are `null`, not an empty-shaped object, unless the
-bound field is actually linked to that specific system** — this is a
-deliberate reversal of an earlier design (the original "always-object"
-approach is preserved for history in `linked-value-rework.md`, now
-superseded). A rule branches with a plain truthy check or optional
-chaining, e.g.
+expression evaluated against that source. **A linked record is exposed as
+`source.<key>`, where `<key>` is the fetching connector's own rule key** —
+a user-set property of the connector (Settings → Context connectors; it
+defaults to the name, so the first Salesforce connector is
+`source.salesforce`). Every other connector's slot is absent
+(`undefined`), not an empty-shaped object. A link with no connector at all
+(zero-config GitHub, anonymous gitlab.com) lands under the kind's plain
+name. Changing a connector's key keeps the old one as a hidden alias
+(`keyAliases`), so existing rules keep evaluating. Jira custom fields and
+every Salesforce record field are also flattened onto the object
+(`source.jira?.StoryPoints`, `source.salesforce?.StageName`). Connector
+keys are per-device config while rules are shared, so collaborators
+should use the same key for the same system. (Tracker e53f2db4 replaced
+fixed `source.github`/`source.jira`/`source.salesforce` slots that every
+link of a kind filled, which forced added connectors onto auto-numbered
+keys like `salesforce2`.) A rule branches with a plain truthy check or
+optional chaining, e.g.
 `source.jira ? source.jira.status : source.github ? source.github.status : 'Todo'`
 — this also means a rule written assuming one system will silently produce
 `undefined` (clearing the target field) if the actual link turns out to be

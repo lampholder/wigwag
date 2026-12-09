@@ -13,7 +13,7 @@ const {
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
-  CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText, compileConnectorMacro,
+  CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText, compileConnectorMacro,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
@@ -6094,6 +6094,12 @@ class Component extends DCLogic {
         : c;
       return stripped.kind ? stripped : { ...stripped, kind };
     });
+    // Tracker e53f2db4: the fixed per-kind slots are gone -- give each
+    // kind's plain name (source.salesforce) to its first connector,
+    // renaming an auto-numbered salesforce2 and keeping the old key as an
+    // alias, so every rule written against either keeps evaluating.
+    const rekeyed = migrateConnectorKeys(migrated);
+    if (rekeyed !== migrated) migrated.splice(0, migrated.length, ...rekeyed);
     const anyMigrated = migrated.some((c, i) => c !== existing[i]);
     // githubToken is the ONE real pre-existing credential still worth
     // migrating (it WAS literally the user's GitHub PAT, used directly
@@ -6877,7 +6883,7 @@ class Component extends DCLogic {
       addSourceTypePickerOpen: false, connectorFormVisible: false,
       connectorFormOpen: { id: null, draft: { name: tpl.name, glyph: tpl.glyph, color: tpl.color,
         patterns: tpl.patterns.map(p => ({ ...p })), macro: tpl.macro, credentialDraft: '',
-        hasCredential: false, linkTextTemplate: tpl.linkTextTemplate || '', rootUrl: tpl.rootUrl || '' }, testId: '', testResult: null, testRunning: false }
+        hasCredential: false, linkTextTemplate: tpl.linkTextTemplate || '', rootUrl: tpl.rootUrl || '', key: null }, testId: '', testResult: null, testRunning: false }
     });
     // Mount off-screen first (connectorFormVisible still false), THEN
     // flip visible one tick later so the slide-in transform actually
@@ -6888,7 +6894,7 @@ class Component extends DCLogic {
   openEditConnectorForm(id) {
     const c = (this.state.connectedSources || []).find(x => x.id === id);
     if (!c) return;
-    this.setState({ connectorFormVisible: false, connectorFormOpen: { id, draft: { name: c.name, glyph: c.glyph, color: c.color, patterns: (c.patterns || []).map(p => ({ regex: p.regex, label: p.label })), macro: c.macro, credentialDraft: '', hasCredential: !!c.credentialConfigured, linkTextTemplate: c.linkTextTemplate || '', rootUrl: c.rootUrl || '' }, testId: '', testResult: null, testRunning: false } });
+    this.setState({ connectorFormVisible: false, connectorFormOpen: { id, draft: { name: c.name, glyph: c.glyph, color: c.color, patterns: (c.patterns || []).map(p => ({ regex: p.regex, label: p.label })), macro: c.macro, credentialDraft: '', hasCredential: !!c.credentialConfigured, linkTextTemplate: c.linkTextTemplate || '', rootUrl: c.rootUrl || '', key: c.key || null }, testId: '', testResult: null, testRunning: false } });
     setTimeout(() => this.setState({ connectorFormVisible: true }), 20);
   }
   updateConnectorDraft(patch) {
@@ -6970,6 +6976,29 @@ class Component extends DCLogic {
   // same real-world default BUILTIN_INTEGRATIONS/resolveFetchConnector
   // use elsewhere); `id` set edits that existing instance, draft started
   // from its real, currently-saved config -- today's behavior unchanged.
+  // Tracker e53f2db4: the key a rule reads a connector as (source.<key>)
+  // is the connector's own, user-editable property. Until typed, a new
+  // connector's key follows its name (Salesforce -> salesforce); a
+  // custom macro connector's suggestion steers clear of the built-in
+  // kind names, which zero-config links land under.
+  draftConnectorKey(draft, selfId, isMacro) {
+    if (draft.key != null) return draft.key.trim();
+    const others = (this.state.connectedSources || []).filter(c => c.id !== selfId);
+    const taken = others.flatMap(c => [c.key, ...(c.keyAliases || [])]).filter(Boolean);
+    return slugifyConnectorKey(draft.name, taken, isMacro ? BUILTIN_CONNECTOR_KINDS : []);
+  }
+  // Applies a (possibly changed) key to `record` within `connectors`: an
+  // old key becomes a hidden alias so rules written against it keep
+  // evaluating, and the new key is released from anyone else's aliases.
+  withConnectorKey(connectors, record, key) {
+    const prev = connectors.find(c => c.id === record.id);
+    let aliases = (record.keyAliases || []).slice();
+    if (prev && prev.key && prev.key !== key && !aliases.includes(prev.key)) aliases.push(prev.key);
+    aliases = aliases.filter(a => a !== key);
+    const updated = { ...record, key, keyAliases: aliases };
+    const others = connectors.map(c => (c.id !== record.id && (c.keyAliases || []).includes(key)) ? { ...c, keyAliases: c.keyAliases.filter(a => a !== key) } : c);
+    return prev ? others.map(c => c.id === record.id ? updated : c) : others.concat([updated]);
+  }
   openBuiltinSourceForm({ id, kind }) {
     // Looked up by the passed id directly (not builtinConnector(kind)'s
     // fixed-id lookup) -- a second real instance of a kind has its own
@@ -6986,7 +7015,10 @@ class Component extends DCLogic {
         username: c ? (c.username || '') : '',
         credentialDraft: '', hasCredential: c ? !!c.credentialConfigured : false,
         aliasPattern: c ? (c.aliasPattern || '') : '',
-        aliasRepo: c ? (c.aliasRepo || '') : ''
+        aliasRepo: c ? (c.aliasRepo || '') : '',
+        // null = not typed yet: follows the name's suggested key until
+        // the user edits the key field itself (see draftConnectorKey).
+        key: c ? (c.key || null) : null
       } }
     });
   }
@@ -7016,18 +7048,16 @@ class Component extends DCLogic {
     const aliasFields = f.kind === 'github' ? { aliasPattern, aliasRepo } : {};
     const existing = this.state.connectedSources || [];
     const id = f.id || ('conn_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
-    let next;
-    if (f.id) {
-      // key stays whatever it was assigned at creation (slugified from
-      // the name typed THEN) -- a later rename only updates the display
-      // name, never the key, same stability guarantee saveConnectorForm
-      // already gives custom connectors (a rule referencing source.<key>
-      // would otherwise silently break on every rename).
-      next = existing.map(c => c.id === id ? { ...c, name, rootUrl, username, credentialConfigured: credentialTyped ? true : c.credentialConfigured, ...aliasFields } : c);
-    } else {
-      const key = slugifyConnectorKey(name, existing.map(c => c.key));
-      next = existing.concat([{ id, key, kind: f.kind, name, builtin: true, rootUrl, username, credentialConfigured: !!credentialTyped, enabled: true, ...aliasFields }]);
-    }
+    // The key is the connector's own field now (tracker e53f2db4), only
+    // changed when the user edits it -- renaming the display name alone
+    // never touches it, so source.<key> rules don't break on a rename.
+    const key = this.draftConnectorKey(f.draft, f.id, false);
+    if (connectorKeyError(key, existing, f.id)) return;
+    const prev = f.id ? existing.find(c => c.id === id) : null;
+    const record = prev
+      ? { ...prev, name, rootUrl, username, credentialConfigured: credentialTyped ? true : prev.credentialConfigured, ...aliasFields }
+      : { id, kind: f.kind, name, builtin: true, rootUrl, username, credentialConfigured: !!credentialTyped, enabled: true, ...aliasFields };
+    let next = this.withConnectorKey(existing, record, key);
     if (credentialTyped) await this.setConnectorCredential(id, credentialTyped);
     if (credentialTyped && f.kind === 'github') next = await this.confirmGithubCredentialRepos(id, next);
     this.saveConnectedSources(next);
@@ -7213,7 +7243,8 @@ class Component extends DCLogic {
     }
     const existing = this.state.connectedSources || [];
     const existingRecord = f.id ? existing.find(c => c.id === f.id) : null;
-    const key = existingRecord ? existingRecord.key : slugifyConnectorKey(name, existing.map(c => c.key));
+    const key = this.draftConnectorKey(draft, f.id, true);
+    if (connectorKeyError(key, existing, f.id)) return;
     const id = f.id || ('conn_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
     const credentialTyped = draft.credentialDraft.trim();
     // Spread existingRecord first -- this form has no field for `enabled`
@@ -7227,7 +7258,7 @@ class Component extends DCLogic {
       linkTextTemplate: (draft.linkTextTemplate || '').trim(),
       rootUrl: (draft.rootUrl || '').trim()
     };
-    const next = existingRecord ? existing.map(c => c.id === f.id ? record : c) : existing.concat([record]);
+    const next = this.withConnectorKey(existing, record, key);
     if (credentialTyped) await this.setConnectorCredential(id, credentialTyped);
     this.saveConnectedSources(next);
     // Same slide-out-then-unmount sequencing as cancelConnectorForm.
@@ -7542,7 +7573,11 @@ class Component extends DCLogic {
     let auth = await this.salesforceAuth(false, connectorId);
     const fetchImpl = this.connectorFetchShim();
     const fetchRecord = (a) => fetchImpl(
-      a.instanceUrl + '/services/data/v59.0/ui-api/records/' + encodeURIComponent(id) + '?layoutTypes=Compact&modes=View',
+      // Full + Compact (tracker e53f2db4): Compact alone is just the
+      // record's summary card, which on a default Opportunity omits Stage
+      // -- so status (StageName) came back empty and Stage was
+      // unreachable. Full is the record's page layout.
+      a.instanceUrl + '/services/data/v59.0/ui-api/records/' + encodeURIComponent(id) + '?layoutTypes=Full,Compact&modes=View',
       { headers: { Authorization: 'Bearer ' + a.accessToken, Accept: 'application/json' } }
     );
     let res = await fetchRecord(auth);
@@ -7553,7 +7588,19 @@ class Component extends DCLogic {
     const flat = {};
     for (const k in rawFields) {
       const f = rawFields[k];
-      flat[k] = (f && typeof f === 'object') ? (f.displayValue != null ? f.displayValue : (f.value != null ? f.value : '')) : (f || '');
+      if (!(f && typeof f === 'object')) { flat[k] = f || ''; continue; }
+      if (f.displayValue != null) { flat[k] = f.displayValue; continue; }
+      // A relationship field (Owner, Account) has a nested record as its
+      // value and usually no displayValue -- use the related record's
+      // Name rather than an [object Object].
+      const v = f.value;
+      if (v && typeof v === 'object') {
+        const nf = v.fields || {};
+        const nm = nf.Name || nf.CaseNumber || nf.Subject;
+        flat[k] = nm ? (nm.displayValue != null ? nm.displayValue : (nm.value != null ? nm.value : '')) : '';
+        continue;
+      }
+      flat[k] = v != null ? v : '';
     }
     const objectType = body.apiName || '';
     return {
@@ -7767,10 +7814,12 @@ class Component extends DCLogic {
   // slot), the connector's own key for a macro connector, and an object
   // for GitLab -- see applyLiveLinkedRules' own gitlab comment for why a
   // bare 'gitlab' string would be ambiguous.
+  // Which picker shape and which source.<key> name(s) a live fetch
+  // through this connector lands under (tracker e53f2db4: only ever the
+  // connector's own key plus its old-key aliases).
   liveRuleKeyFor(connector) {
-    const kind = connector && connector.kind;
-    if (kind === 'gitlab') return { kind: 'gitlab', key: connector.key };
-    return kind || (connector && connector.key);
+    const kind = (connector && connector.kind) || null;
+    return { kind, keys: connectorSlotKeys(connector, kind) };
   }
   async fetchLinkData(fetchedVia, matchedId, connector, { onRetry, fetchCache } = {}) {
     const cacheKey = fetchedVia + ':' + JSON.stringify(matchedId);
@@ -8157,19 +8206,6 @@ class Component extends DCLogic {
   // carries either kind, tagged by .system ('github' by default for old
   // data with no tag, since that's all that ever existed before Jira
   // linking).
-  pickSourcePreview(linkedSourceId) {
-    const empty = { text: '', isLinked: false, github: null, jira: null, salesforce: null };
-    if (!this.state.issues.length) return empty;
-    const linkedIssue = this.state.issues.find(iss => buildSource(iss, linkedSourceId, this.connectedSourcesForDispatch()).isLinked);
-    const source = buildSource(linkedIssue || this.state.issues[0], linkedSourceId, this.connectedSourcesForDispatch());
-    return {
-      text: truncate(source.text, 60),
-      isLinked: source.isLinked,
-      github: source.github ? { ...source.github, description: truncate(source.github.description, 80) } : null,
-      jira: source.jira ? { ...source.jira, description: truncate(source.jira.description, 80) } : null,
-      salesforce: source.salesforce ? { ...source.salesforce } : null
-    };
-  }
   // { isLinked:false } short-circuits before the rule even runs, for fields
   // with no rule/no bound source AND for bound-but-not-yet-linked rows —
   // callers use isLinked to decide whether to lock the cell / overwrite its
@@ -8249,30 +8285,29 @@ class Component extends DCLogic {
   // interrogated for GitHub labels (and vice versa) without a guard --
   // matching buildSource(), which sets the non-matching system to null.
   subjectGroups() {
+    // Tracker e53f2db4: one group per configured connector, under its own
+    // key -- no fixed GitHub/Jira/Salesforce groups shadowing it. GitHub
+    // still gets a group with no connector configured at all, since a
+    // public github.com link resolves anonymously (zero-config) and lands
+    // under source.github.
+    const connectors = this.state.connectedSources || [];
+    const kindGroups = connectors.filter(c => c.kind && c.key).map(c => ({
+      label: c.name,
+      items: c.kind === 'github' ? this.githubGroupItems(c.key, c.name)
+        : c.kind === 'gitlab' ? this.gitlabGroupItems(c.key, c.name)
+        : c.kind === 'jira' ? this.jiraGroupItems(c.key, c.name)
+        : this.salesforceGroupItems(c.key, c.name)
+    }));
+    if (!connectors.some(c => c.kind === 'github' || c.key === 'github')) kindGroups.unshift({ label: 'GitHub', items: this.githubGroupItems('github', 'GitHub') });
+    const existence = kindGroups.map(g => ({ path: '!!source.' + this.groupSourceKey(g), label: 'Source is ' + g.label, kind: 'bool' }));
     const groups = [
       { label: 'The linked issue', items: [
         { path: 'source.text', label: 'Its text in this row', kind: 'text' },
         { path: 'source.isLinked', label: 'Is actually linked', kind: 'bool' },
-        { path: '!!source.github', label: 'Source is GitHub', kind: 'bool' },
-        { path: '!!source.jira', label: 'Source is Jira', kind: 'bool' },
-        { path: '!!source.salesforce', label: 'Source is Salesforce', kind: 'bool' }
+        ...existence
       ] },
-      { label: 'GitHub', items: this.githubGroupItems('github', 'GitHub') },
-      { label: 'Jira', items: this.jiraGroupItems('jira', 'Jira') },
-      { label: 'Salesforce', items: this.salesforceGroupItems('salesforce', 'Salesforce') }
+      ...kindGroups
     ];
-    // The 3 grandfathered __builtin_* rows already have their own fixed,
-    // rich-field group above (GitHub/Jira/Salesforce) -- skip them here
-    // so a bound source doesn't show up twice. A SECOND real instance of
-    // a kind (not one of the 3 fixed ids) gets its own rich group too,
-    // keyed by its own .key and named after it.
-    (this.state.connectedSources || []).filter(c => c.kind && !c.id.startsWith('__builtin_')).forEach(c => {
-      const items = c.kind === 'github' ? this.githubGroupItems(c.key, c.name)
-        : c.kind === 'gitlab' ? this.gitlabGroupItems(c.key, c.name)
-        : c.kind === 'jira' ? this.jiraGroupItems(c.key, c.name)
-        : this.salesforceGroupItems(c.key, c.name);
-      groups.push({ label: c.name, items });
-    });
     // A true macro connector (no .kind) only ever gets the generic thin
     // title/state/labels/assignee shape pickConnectorFields exposes.
     (this.state.connectedSources || []).filter(c => !c.kind).forEach(c => {
@@ -8396,9 +8431,16 @@ class Component extends DCLogic {
   addRuleRow(colId) {
     const def = this.effectiveDef(colId);
     const rows = (this.ruleDefRows(def) || []).concat([
-      { criteria: [{ subject: 'source.github?.labels', op: 'includes', operand: '' }], then: this.defaultThenFor(def) }
+      { criteria: [{ subject: this.defaultRuleSubject(), op: 'includes', operand: '' }], then: this.defaultThenFor(def) }
     ]);
     this.commitRuleRows(colId, rows);
+  }
+  // A new criterion starts on the first connector's labels-like list
+  // field -- GitHub's labels when that's the first group, as before.
+  defaultRuleSubject() {
+    const g = this.subjectGroups()[1];
+    const it = g && (g.items.find(x => x.kind === 'list') || g.items[0]);
+    return it ? it.path : 'source.github?.labels';
   }
   updateRuleRow(colId, i, patch) {
     const rows = (this.ruleDefRows(this.effectiveDef(colId)) || []).slice();
@@ -8426,7 +8468,7 @@ class Component extends DCLogic {
   addRuleCriterion(colId, rowIndex) {
     const rows = this.normalizedRuleRows(colId);
     if (!rows[rowIndex]) return;
-    rows[rowIndex].criteria.push({ subject: 'source.github?.labels', op: 'includes', operand: '' });
+    rows[rowIndex].criteria.push({ subject: this.defaultRuleSubject(), op: 'includes', operand: '' });
     this.stripLegacyRowFields(rows[rowIndex]);
     this.commitRuleRows(colId, rows);
   }
@@ -8551,7 +8593,7 @@ class Component extends DCLogic {
         // instead, so a custom field is discoverable (and its exact,
         // directly-pasteable path visible) without already knowing it's
         // there.
-        const extra = source[key].extra;
+        const extra = source[key].extra || source[key].fields;
         for (const label in extra) {
           const val = extra[label];
           const isEmpty = val == null || val === '' || (Array.isArray(val) && !val.length);
@@ -8684,15 +8726,9 @@ class Component extends DCLogic {
       // -- a custom field needs to be live here too, not just via
       // buildSource's own persisted-ref path, since this IS the preview's
       // live-fetch override that supersedes it (see ruleTestVals above).
-      const picked = kind === 'github' ? pickGithubFields(data)
-        : kind === 'gitlab' ? pickGitlabFields(data)
-        : kind === 'jira' ? (() => { const raw = pickJiraFields(data); return { ...raw.extra, ...raw }; })()
-        : kind === 'salesforce' ? pickSalesforceFields(data)
-        : (() => { const raw = pickConnectorFields(data); return { ...raw.extra, ...raw }; })();
-      const keys = new Set();
-      if (kind) keys.add(kind);
-      if (connector.key) keys.add(connector.key);
-      this.setState({ ruleTestLiveOverride: { issueId: issue.id, keys: Array.from(keys), picked }, ruleTestLiveLoading: false });
+      const picked = pickSourceFields(kind || null, data);
+      const keys = connectorSlotKeys(connector, kind || null);
+      this.setState({ ruleTestLiveOverride: { issueId: issue.id, keys, picked }, ruleTestLiveLoading: false });
     }).catch(err => this.setState({ ruleTestLiveLoading: false, ruleTestLiveError: err.message }));
   }
   // Loading the preview's source fields used to wait on a manual
@@ -8867,7 +8903,7 @@ class Component extends DCLogic {
       error: this.ruleSyntaxError(def),
       targetHint: def.type === 'multiselect' ? 'Return an array of option ids or labels.'
         : def.type === 'select' ? 'Return an option id or label.'
-        : def.type === 'issue' ? 'Return a string (e.g. values.related), or return source.github / source.jira / source.salesforce itself to copy the bound source\'s own real link.'
+        : def.type === 'issue' ? 'Return a string (e.g. values.related), or return a connector\'s source itself (e.g. source.jira) to copy the bound source\'s own real link.'
         : 'Return a string.',
       // Tracker 7dd22899: the expression box has no autocomplete, so
       // every readable path/option is offered as a click-to-insert chip
@@ -15609,7 +15645,7 @@ class Component extends DCLogic {
             const configured = builtinKindConfigured(c);
             const disabled = c.kind !== 'github' && c.kind !== 'gitlab' && !isTauri;
             return {
-              id: c.id, name: c.name, logoKind: c.kind, builtin: true,
+              id: c.id, name: c.name, logoKind: c.kind, builtin: true, ruleKeyText: 'source.' + c.key,
               patternSummaryText: (c.rootUrl || '').trim() || 'Not configured',
               // Commit 2 (tracker 1e557816): what this GitHub token can
               // actually see right now, confirmed live against the API
@@ -15642,7 +15678,7 @@ class Component extends DCLogic {
           if (!isTauri) return null;
           const n = (c.patterns || []).length;
           return {
-            id: c.id, name: c.name, glyph: c.glyph, color: c.color, builtin: false,
+            id: c.id, name: c.name, glyph: c.glyph, color: c.color, builtin: false, ruleKeyText: 'source.' + c.key,
             patternSummaryText: n + ' pattern' + (n === 1 ? '' : 's') + (n ? ' · ' + (c.patterns[0].label || c.patterns[0].regex) : ''),
             statusLabel: !isEnabled ? 'Deactivated' : (c.credentialConfigured ? 'Connected' : 'Needs API key'),
             statusColor: !isEnabled ? col('gray').dot : (c.credentialConfigured ? col('green').dot : col('amber').dot),
@@ -15664,7 +15700,10 @@ class Component extends DCLogic {
         const anyPatternError = patterns.some(p => p.hasError);
         const nameTrimmed = form ? draft.name.trim() : '';
         const macroTrimmed = form ? draft.macro.trim() : '';
-        const canSave = !!form && !!nameTrimmed && !!macroTrimmed && !anyPatternError;
+        const connectorsNow = s.connectedSources || [];
+        const customKey = form ? this.draftConnectorKey(draft, form.id, true) : '';
+        const customKeyError = form ? connectorKeyError(customKey, connectorsNow, form.id) : '';
+        const canSave = !!form && !!nameTrimmed && !!macroTrimmed && !anyPatternError && !customKeyError;
         const swatches = form ? PALETTE_ORDER.map(n => col(n).dot).map(c => ({
           color: c, border: draft.color === c ? '2px solid var(--text-strong)' : '2px solid transparent', onPick: () => this.updateConnectorDraft({ color: c })
         })) : [];
@@ -15675,7 +15714,9 @@ class Component extends DCLogic {
         const githubAliasRepoTrimmed = (builtinForm && builtinForm.kind === 'github' && builtinDraft) ? (builtinDraft.aliasRepo || '').trim() : '';
         const githubAliasError = githubAliasFormError(githubAliasPatternTrimmed, githubAliasRepoTrimmed);
         const builtinNameTrimmed = builtinDraft ? (builtinDraft.name || '').trim() : '';
-        const canSaveBuiltin = !!builtinForm && !!builtinNameTrimmed && !!builtinRootUrlTrimmed && !githubAliasError;
+        const builtinKey = builtinForm ? this.draftConnectorKey(builtinDraft, builtinForm.id, false) : '';
+        const builtinKeyError = builtinForm ? connectorKeyError(builtinKey, connectorsNow, builtinForm.id) : '';
+        const canSaveBuiltin = !!builtinForm && !!builtinNameTrimmed && !!builtinRootUrlTrimmed && !githubAliasError && !builtinKeyError;
         return {
           rows,
           formVisible: !!form || !!builtinForm,
@@ -15706,6 +15747,8 @@ class Component extends DCLogic {
           // own draft default) so saving without touching it still gets
           // a sensible name, same as today's behavior for a single instance.
           builtinNameValue: builtinDraft ? builtinDraft.name : '', onBuiltinNameChange: e => this.updateBuiltinDraft({ name: e.target.value }),
+          builtinKeyValue: builtinKey, onBuiltinKeyChange: e => this.updateBuiltinDraft({ key: e.target.value }),
+          builtinKeyError, showBuiltinKeyError: !!builtinKeyError, builtinKeyPreview: 'source.' + (builtinKey || '...'),
           builtinRootUrlLabel: builtinSpec ? builtinSpec.rootUrlLabel : '',
           builtinRootUrlValue: builtinDraft ? builtinDraft.rootUrl : '', onBuiltinRootUrlChange: e => this.updateBuiltinDraft({ rootUrl: e.target.value }),
           builtinRootUrlPlaceholder: builtinSpec ? builtinSpec.rootUrlPlaceholder : '',
@@ -15784,6 +15827,8 @@ class Component extends DCLogic {
           onDelete: () => { if (form && form.id) this.deleteConnectorSource(form.id); },
           saveButtonBg: canSave ? 'var(--accent-fill)' : 'var(--n28)', saveButtonCursor: canSave ? 'pointer' : 'not-allowed',
           nameValue: draft ? draft.name : '', onNameChange: e => this.updateConnectorDraft({ name: e.target.value }),
+          keyValue: customKey, onKeyChange: e => this.updateConnectorDraft({ key: e.target.value }),
+          keyError: customKeyError, showKeyError: !!customKeyError, keyPreview: 'source.' + (customKey || '...'),
           glyphValue: draft ? draft.glyph : '', onGlyphChange: e => this.updateConnectorDraft({ glyph: e.target.value }),
           previewGlyph: draft ? (draft.glyph || (draft.name ? draft.name[0].toUpperCase() : '?')) : '?',
           previewColor: draft ? draft.color : col('gray').dot,

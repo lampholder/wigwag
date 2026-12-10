@@ -3797,8 +3797,9 @@ class Component extends DCLogic {
     this.autoGrowTextareas();
     this.measureTableOverflow();
     this.measureStatusBarOverflow();
-    this._onWindowResize = () => { this.measureTableOverflow(); this.measureStatusBarOverflow(); this.measureKanbanOverflow(); this.recomputeAddItemPlaceholder(); };
+    this._onWindowResize = () => { this.measureTableOverflow(); this.measureStatusBarOverflow(); this.measureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.syncTauriFullscreen(); };
     window.addEventListener('resize', this._onWindowResize);
+    this.syncTauriFullscreen();
     this.setupAppearanceControl();
     this._mobileMq = window.matchMedia('(max-width: 640px)');
     this._onMobileMqChange = e => this.setState({ isMobileViewport: e.matches }, () => this.setupAppearanceControl());
@@ -5327,6 +5328,7 @@ class Component extends DCLogic {
     // as slideOverIssueId/slideOverVisible (see closeSlideOver).
     connectorFormVisible: false,
     builtinFormOpen: null,
+    tauriFullscreen: false,
     addSourceTypePickerOpen: false,
     switcherOpen: false,
     switcherScopeId: null,
@@ -10184,6 +10186,25 @@ class Component extends DCLogic {
   isTauriNotificationRuntime = () => !!(window.__TAURI__ && window.__TAURI__.notification);
   isTauriWindowedRuntime = () => !!(window.__TAURI__ && window.__TAURI__.window);
   isTauriMacOS = () => /Mac/.test(navigator.platform || navigator.userAgent || '');
+  // macOS hides the traffic lights in fullscreen, so the titlebar's
+  // spacer for them would just leave a gap before the logo. Entering or
+  // leaving fullscreen resizes the webview, so this runs on every resize
+  // (and once at mount); the second check catches the end of the
+  // fullscreen animation, whose last resize can land before the window
+  // reports its new state.
+  syncTauriFullscreen() {
+    if (!this.isTauriWindowedRuntime() || !this.isTauriMacOS()) return;
+    const check = () => {
+      let p;
+      try { p = window.__TAURI__.window.getCurrentWindow().isFullscreen(); } catch (e) { return; }
+      Promise.resolve(p).then(fs => {
+        if (typeof fs === 'boolean' && fs !== this.state.tauriFullscreen) this.setState({ tauriFullscreen: fs });
+      }).catch(() => {});
+    };
+    check();
+    clearTimeout(this._fullscreenRecheck);
+    this._fullscreenRecheck = setTimeout(check, 700);
+  }
   onWindowMinimize = () => window.__TAURI__.window.getCurrentWindow().minimize();
   onWindowToggleMaximize = () => window.__TAURI__.window.getCurrentWindow().toggleMaximize();
   onWindowClose = () => window.__TAURI__.window.getCurrentWindow().close();
@@ -16226,7 +16247,7 @@ class Component extends DCLogic {
       viewSourceSep: !!(s.githubRepo && s.githubRepo.includes('/')),
       appVersionLabel: s.installedAppVersion ? ('App ' + s.installedAppVersion + ((!this.isTauriUpdaterRuntime() || s.updateCheckState === 'none') ? '' : (' \u00b7 ' + (s.updateCheckState === 'checking' ? 'Checking\u2026' : s.updateCheckState === 'error' ? 'Check failed' : s.updateCheckState === 'available' ? 'Update available' : 'Check for updates')))) : '',
       isTauriWindowedRuntime: this.isTauriWindowedRuntime(),
-      showMacTrafficLightSpacer: this.isTauriWindowedRuntime() && this.isTauriMacOS(),
+      showMacTrafficLightSpacer: this.isTauriWindowedRuntime() && this.isTauriMacOS() && !s.tauriFullscreen,
       showCustomWindowControls: this.isTauriWindowedRuntime() && !this.isTauriMacOS(),
       onWindowMinimize: this.onWindowMinimize, onWindowToggleMaximize: this.onWindowToggleMaximize, onWindowClose: this.onWindowClose,
       tier2VerticalPadding: this.isTauriWindowedRuntime() ? '8px' : '20px',

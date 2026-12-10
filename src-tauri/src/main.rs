@@ -28,36 +28,29 @@ fn connected_source_ping() -> String {
     "ok".into()
 }
 
-// Tracker 0ff73acf: the macOS traffic lights sat too close to the
-// window's top-left corner and weren't vertically centered against the
-// logo/wordmark row. There's no tauri.conf.json field for this --
-// `traffic_light_position` only exists as a Rust-side builder method
-// (confirmed by reading tauri 2.12.2's and wry 0.57.0's own vendored
-// source; no equivalent key in the config schema), set once at window-
-// creation time, so the macOS window can no longer be auto-created
-// purely from tauri.macos.conf.json -- it needs `"create": false`
-// there instead, built manually here via the documented
-// `WebviewWindowBuilder::from_config` + `create:false` pattern (see
-// tauri-utils' own WindowConfig doc comment), reusing every other
-// setting (title/size/decorations/titleBarStyle/hiddenTitle) from the
-// config unchanged and just adding the inset on top.
+// Tracker 0ff73acf: the macOS traffic lights are inset from the
+// window's top-left corner to line up with the logo/wordmark row.
+// The position lives in tauri.macos.conf.json as the WINDOW-level
+// `trafficLightPosition` (tuned from a real build: x=16, y=22), which
+// from_config below carries into every window this app creates.
 //
-// Started as a reasoned guess (X=28 to line up with the row's own left
-// padding, Y=14 to aim for vertical center against the logo/wordmark),
-// since this sandbox has no real macOS webview to check against --
-// tuned once already from a real build (Tom: "8px down and 12px left").
-#[cfg(target_os = "macos")]
-const MAC_TRAFFIC_LIGHT_POSITION: (f64, f64) = (16.0, 22.0);
+// It used to be set here via WebviewWindowBuilder::traffic_light_position,
+// which is the WEBVIEW-level (wry) inset: wry only re-applies it from its
+// view's drawRect:. macOS moves the buttons back to their default spot,
+// with no redraw, on setTitle: (the app retitles the window on every
+// project switch) and on leaving fullscreen, so they drifted up to the
+// top-left corner. tao re-applies its own window-level inset after both
+// (tao's set_title_async and windowDidExitFullscreen:), which is why the
+// config-level setting stays put.
 
 // Shared by the macOS main-window setup below AND open_project_window --
 // every window this app ever creates (the first one, on macOS, or any
 // later one) gets the same base chrome (from the single configured
 // window in tauri.conf.json/tauri.macos.conf.json -- size/decorations/
 // titleBarStyle/hiddenTitle all come along for free via from_config)
-// plus the same macOS traffic-light inset. label/url/title are the only
+// and macOS traffic-light position. label/url/title are the only
 // per-window overrides; everything else is config-driven and platform-
-// resolved already, so this never needs its own per-platform branches
-// beyond the traffic-light cfg.
+// resolved already, so this needs no per-platform branches.
 fn build_wigwag_window(
     app: &tauri::AppHandle,
     label: String,
@@ -67,13 +60,9 @@ fn build_wigwag_window(
     let mut config = app.config().app.windows[0].clone();
     config.label = label;
     config.url = url;
-    let builder = tauri::WebviewWindowBuilder::from_config(app, &config)?.title(title);
-    #[cfg(target_os = "macos")]
-    let builder = builder.traffic_light_position(tauri::LogicalPosition::new(
-        MAC_TRAFFIC_LIGHT_POSITION.0,
-        MAC_TRAFFIC_LIGHT_POSITION.1,
-    ));
-    builder.build()
+    tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .title(title)
+        .build()
 }
 
 #[cfg(target_os = "macos")]

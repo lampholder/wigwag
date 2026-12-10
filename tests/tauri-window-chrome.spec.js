@@ -21,6 +21,7 @@ async function stubTauriWindow(page, { version, updater = false, failFirstNSetTi
         minimize: () => { window.__windowCalls.minimize++; },
         toggleMaximize: () => { window.__windowCalls.toggleMaximize++; },
         close: () => { window.__windowCalls.close++; },
+        isFullscreen: () => Promise.resolve(!!window.__isFullscreen),
         setTitle: (t) => {
           window.__titleCallAttempts++;
           if (window.__titleCallAttempts <= failFirstN) return Promise.reject(new Error('simulated setTitle failure'));
@@ -93,6 +94,33 @@ test.describe('Tauri windowed-mode titlebar', () => {
     await expect(page.locator('[data-testid=btn-window-minimize]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-window-toggle-maximize]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-window-close]')).toHaveCount(0);
+  });
+
+  test('Tauri on macOS: fullscreen drops the traffic-light spacer so the logo moves left, and it comes back on leaving fullscreen', async ({ page }) => {
+    await stubTauriWindow(page);
+    await stubPlatform(page, 'MacIntel');
+    await h.gotoTracker(page);
+    const spacer = page.locator('[data-testid=mac-traffic-light-spacer]');
+    await expect(spacer).toHaveCount(1);
+    const wordmark = page.locator('[data-tauri-drag-region]').first().getByText('Wigwag', { exact: true });
+    const leftBefore = (await wordmark.boundingBox()).x;
+
+    // Entering fullscreen resizes the webview.
+    await page.evaluate(() => { window.__isFullscreen = true; window.dispatchEvent(new Event('resize')); });
+    await expect(spacer).toHaveCount(0);
+    expect((await wordmark.boundingBox()).x).toBeLessThan(leftBefore - 40);
+
+    await page.evaluate(() => { window.__isFullscreen = false; window.dispatchEvent(new Event('resize')); });
+    await expect(spacer).toHaveCount(1);
+  });
+
+  test('Tauri on macOS: a fullscreen state reached without a final resize is still picked up once the transition settles', async ({ page }) => {
+    await stubTauriWindow(page);
+    await stubPlatform(page, 'MacIntel');
+    await h.gotoTracker(page);
+    // The window reports fullscreen only after its last resize event.
+    await page.evaluate(() => { window.dispatchEvent(new Event('resize')); window.__isFullscreen = true; });
+    await expect(page.locator('[data-testid=mac-traffic-light-spacer]')).toHaveCount(0, { timeout: 3000 });
   });
 
   test('outside Tauri entirely, the header still renders its normal content (logo, search, appearance) unaffected', async ({ page }) => {

@@ -410,6 +410,24 @@ no reason to carry a deleted issue's data at all, unlike a `'full'` export
 (GitHub push, plain JSONL download, "View source", clipboard/share),
 which keeps the tombstone for exactly the sync-fidelity reason above.
 
+**Deleting also redacts (tracker 13e5abf7).** The tombstone stays, but
+every other entry on the issue, comments included, is replaced by its
+content-free redacted stub (`redactEntry`, which still verifies against
+`sig.redacted`) the moment it's deleted, from the UI, bulk delete or the
+AI `delete` tool alike. Live-reported: an issue dropped into the wrong
+project auto-enriched, was deleted, and its content sat on in the synced
+file. Issues deleted before this shipped are offered for redaction in the
+project's Danger Zone. Not in a room yet: the Matrix bridge never sends a
+redaction to the room (tracker a188ea5a).
+
+**A redacted copy always wins a merge (tracker e6a1bf10).** `unionByKey`
+keeps the local copy of an entry both sides carry, except that a redacted
+copy beats an unredacted one from either side. Without that, a
+collaborator still holding the full entry kept it on merge and pushed it
+straight back. `mergeHasRealChanges` counts a redaction-only merge as a
+change for the same reason. Limits: past git commits of the file, devices
+still running an older build, and files already exported are out of reach.
+
 Field deletion, by contrast, stays a direct, unlogged removal -- field
 definitions aren't replayed from an external timeline the way issue
 history is, so this asymmetry is deliberate, not an oversight.

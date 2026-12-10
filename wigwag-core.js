@@ -4085,11 +4085,50 @@ function buildCsvImportPlan(csv, fieldDefs, issues, opts) {
 // stable enough to dedupe on, since two independently-authored entries
 // are exceedingly unlikely to collide on sortKey+actor+content.
 function entryKey(h) { return h.id || ('legacy|' + (h.sortKey || 0) + '|' + (h.actor || '') + '|' + JSON.stringify(h.value !== undefined ? h.value : h.text)); }
+// Tracker e6a1bf10: when both sides carry the same entry, a redacted
+// copy always beats an unredacted one, whichever side it came from.
+// Redaction is one-way (the stub still verifies via sig.redacted), so
+// without this a collaborator whose device still held the full entry kept
+// it on merge and their next push wrote the content back into the file.
 function unionByKey(localList, incomingList, keyFn) {
   const map = new Map();
   for (const item of localList) map.set(keyFn(item), item);
-  for (const item of incomingList) if (!map.has(keyFn(item))) map.set(keyFn(item), item);
+  for (const item of incomingList) {
+    const key = keyFn(item);
+    const have = map.get(key);
+    if (!have || (item.redacted && !have.redacted)) map.set(key, item);
+  }
   return [...map.values()].sort((a, b) => (a.sortKey || 0) - (b.sortKey || 0));
+}
+// How many entries in a list are redacted -- a merge that only redacts
+// existing entries changes no list length, so change detection compares
+// this as well.
+function redactedCount(list) {
+  let n = 0;
+  for (const h of (list || [])) if (h && h.redacted) n++;
+  return n;
+}
+// Tracker 13e5abf7: deleting an issue redacts it. Every entry on every
+// field (comments included) becomes a content-free stub that still
+// verifies; only the deletion tombstone itself is kept whole, so sync
+// still sees the issue as deleted rather than resurrecting it.
+function redactIssueContent(issue) {
+  const fields = {};
+  for (const colId in (issue.fields || {})) {
+    const history = (issue.fields[colId] && issue.fields[colId].history) || [];
+    fields[colId] = { history: colId === ISSUE_DELETED_FIELD_ID ? history : history.map(h => h.redacted ? h : redactEntry(h)) };
+  }
+  return { ...issue, fields };
+}
+// Whether a (deleted) issue still holds any unredacted content outside
+// its tombstone -- what the clean-up action for issues deleted before
+// delete-redacts shipped looks for.
+function issueHasUnredactedContent(issue) {
+  for (const colId in (issue.fields || {})) {
+    if (colId === ISSUE_DELETED_FIELD_ID) continue;
+    if (((issue.fields[colId] && issue.fields[colId].history) || []).some(h => !h.redacted)) return true;
+  }
+  return false;
 }
 // Unions every field's own history independently (nothing is ever
 // dropped -- a losing edit is still sitting right there in history) and
@@ -4790,9 +4829,10 @@ function mergeHasRealChanges(localIssues, computed) {
     if (!local) return true; // a genuinely new issue
     const fieldIds = new Set([...Object.keys(mi.fields || {}), ...Object.keys(local.fields || {})]);
     for (const colId of fieldIds) {
-      const mergedLen = ((mi.fields[colId] && mi.fields[colId].history) || []).length;
-      const localLen = ((local.fields[colId] && local.fields[colId].history) || []).length;
-      if (mergedLen !== localLen) return true;
+      const mergedHistory = (mi.fields[colId] && mi.fields[colId].history) || [];
+      const localHistory = (local.fields[colId] && local.fields[colId].history) || [];
+      if (mergedHistory.length !== localHistory.length) return true;
+      if (redactedCount(mergedHistory) !== redactedCount(localHistory)) return true;
     }
   }
   return false;
@@ -6057,7 +6097,7 @@ function flattenProjectTree(nodes, depth, guides) {
 const WigwagCoreExports = {
   xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
-  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
+  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,
   buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
   parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,

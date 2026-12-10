@@ -3990,3 +3990,42 @@ test('connectorKeyError: identifier-shaped, not reserved, unique among other con
   assert.match(core.connectorKeyError('text', cs, null), /reserved/);
   assert.match(core.connectorKeyError('', cs, null), /required/);
 });
+
+// Tracker e6a1bf10: a redacted copy always wins a merge, from either side.
+test('unionByKey: a redacted copy beats an unredacted one, whichever side it is on', () => {
+  const full = { id: 'h1', sortKey: 1, actor: 'a', value: 'secret' };
+  const stub = core.redactEntry(full);
+  assert.deepEqual(core.unionByKey([full], [stub], core.entryKey), [stub]);
+  assert.deepEqual(core.unionByKey([stub], [full], core.entryKey), [stub]);
+});
+
+test('mergeHasRealChanges: a merge that only redacts an existing entry counts as a change', () => {
+  const full = { id: 'h1', sortKey: 1, actor: 'a', value: 'secret' };
+  const local = [{ id: 'i1', fields: { title: { history: [full] } } }];
+  const merged = [{ id: 'i1', fields: { title: { history: [core.redactEntry(full)] } } }];
+  assert.equal(core.mergeHasRealChanges(local, { mergedIssues: merged }), true);
+  const local2 = [{ id: 'i1', fields: { title: { history: [full] } } }];
+  const incoming = [{ id: 'i1', fields: { title: { history: [core.redactEntry(full)] } } }];
+  const computed = core.computeIssueMerge(local2, incoming, { title: { type: 'text' } }, {});
+  assert.equal(computed.mergedIssues[0].fields.title.history[0].redacted, true);
+  assert.equal(core.mergeHasRealChanges(local2, computed), true);
+});
+
+// Tracker 13e5abf7: deleting redacts everything but the tombstone.
+test('redactIssueContent: every entry and comment becomes a stub; the tombstone stays whole', () => {
+  const tomb = { id: 't', sortKey: 9, actor: 'a', value: true };
+  const issue = { id: 'i1', fields: {
+    title: { history: [{ id: 'h1', sortKey: 1, actor: 'a', value: 'Misfiled customer deal' }] },
+    comments: { history: [{ id: 'c1', sortKey: 2, actor: 'a', text: 'private note' }] },
+    [core.ISSUE_DELETED_FIELD_ID]: { history: [tomb] }
+  } };
+  assert.equal(core.issueHasUnredactedContent(issue), true);
+  const out = core.redactIssueContent(issue);
+  assert.equal(out.fields.title.history[0].redacted, true);
+  assert.equal(out.fields.title.history[0].value, undefined);
+  assert.equal(out.fields.comments.history[0].text, undefined);
+  assert.deepEqual(out.fields[core.ISSUE_DELETED_FIELD_ID].history, [tomb]);
+  assert.equal(core.issueIsDeleted(out), true);
+  assert.equal(core.issueHasUnredactedContent(out), false);
+  assert.ok(!JSON.stringify(out).includes('Misfiled') && !JSON.stringify(out).includes('private note'));
+});

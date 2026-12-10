@@ -15,7 +15,7 @@ const {
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
   CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText, compileConnectorMacro,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
-  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
+  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, resolveFieldValueView,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope, EXPORT_TRUST_KEY, lookupSenderTrust, classifySenderTrust, rememberSenderTrust, classifyExportProvenance
@@ -3100,6 +3100,13 @@ class Component extends DCLogic {
     const owner = await this.aiResolveAssistant(projectId);
     const via = { kind: 'ai', client_id: clientId, client_name: this.aiClientName(clientId) };
     await this.aiAppendFieldEntry(projectId, live, issueId, ISSUE_DELETED_FIELD_ID, { value: true }, owner, false, via);
+    // Tracker 13e5abf7: same redaction the UI's own delete applies.
+    if (live) this.redactDeletedIssues([issueId]);
+    else {
+      const doc = await docStore.getDoc(projectId);
+      const idx = doc ? (doc.issues || []).findIndex(i => i.id === issueId) : -1;
+      if (idx !== -1) { doc.issues[idx] = redactIssueContent(doc.issues[idx]); await docStore.putDoc(projectId, doc); }
+    }
     await this.aiLogAccessEvent(projectId, live, owner, '"' + this.aiClientName(clientId) + '" (via ' + aiAssistantLabel(owner.identity) + ') deleted an issue');
     return { ok: true };
   }
@@ -4295,7 +4302,8 @@ class Component extends DCLogic {
     const localNotesKeys = new Set(localProjectHistory.filter(h => h.field === PROJECT_NOTES_FIELD_ID).map(h => entryKey(h)));
     const notesChanged = notesMergeEntries.length > 0 || incomingProjectHistory.some(h => h.field === PROJECT_NOTES_FIELD_ID && !localNotesKeys.has(entryKey(h)));
     const localCommentKeys = new Set((this.state.projectComments || []).map(c => entryKey(c)));
-    const commentsChanged = ((parsed.projectComments) || []).some(c => !localCommentKeys.has(entryKey(c)));
+    const localRedactedCommentKeys = new Set((this.state.projectComments || []).filter(c => c.redacted).map(c => entryKey(c)));
+    const commentsChanged = ((parsed.projectComments) || []).some(c => !localCommentKeys.has(entryKey(c)) || (c.redacted && !localRedactedCommentKeys.has(entryKey(c))));
     this.setState({ pendingMerge: { parsed, inboundInfo: inboundInfo || null, computed: { ...computed, notesMergeEntries, notesChanged, commentsChanged } } });
   }
   // A refresh-sourced pendingMerge (inboundInfo.kind === 'refresh') has a
@@ -9550,10 +9558,25 @@ class Component extends DCLogic {
       selectedIssueIds: st.selectedIssueIds.includes(nextId) ? st.selectedIssueIds : st.selectedIssueIds.concat([nextId])
     }));
   }
+  // Tracker 13e5abf7: deleting redacts. Every entry on a deleted issue,
+  // comments included, becomes a content-free stub (it still verifies);
+  // only the tombstone is kept whole so sync still sees the deletion.
+  // Also the clean-up path for issues deleted before this shipped.
+  redactDeletedIssues(issueIds) {
+    const idSet = new Set(issueIds);
+    this.setState(st => ({
+      issues: st.issues.map(iss => {
+        if (!idSet.has(iss.id) || !issueIsDeleted(iss)) return iss;
+        const withFields = redactIssueContent(iss);
+        return { ...withFields, values: deriveIssueValues(withFields, st.fieldDefs), fieldRefs: deriveIssueFieldRefs(withFields, st.fieldDefs), deleted: true };
+      })
+    }));
+  }
   deleteIssue(issueId) {
     const wasOpen = this.state.slideOverIssueId === issueId;
     this.requireAttribution(() => {
       this.appendSignedHistory(issueId, { text: 'Deleted issue', field: ISSUE_DELETED_FIELD_ID, value: true });
+      this.redactDeletedIssues([issueId]);
       if (wasOpen) this.setState({ slideOverIssueId: null });
     });
     if (wasOpen) {
@@ -9910,10 +9933,11 @@ class Component extends DCLogic {
   bulkDeleteSelected() {
     const ids = this.effectiveSelectedIds();
     if (!ids.length) return;
-    this.confirmAction('Delete ' + ids.length + ' issue' + (ids.length === 1 ? '' : 's') + '? This can\'t be undone.', () => {
+    this.confirmAction('Delete ' + ids.length + ' issue' + (ids.length === 1 ? '' : 's') + '? Their content will be permanently removed -- this can\'t be undone.', () => {
       this.requireAttribution(() => {
         const idSet = new Set(ids);
         ids.forEach(id => this.appendSignedHistory(id, { text: 'Deleted issue', field: ISSUE_DELETED_FIELD_ID, value: true }));
+        this.redactDeletedIssues(ids);
         this.setState(s => ({
           slideOverIssueId: idSet.has(s.slideOverIssueId) ? null : s.slideOverIssueId,
           selectedIssueIds: []
@@ -14452,7 +14476,7 @@ class Component extends DCLogic {
           onSwitchToComments: () => this.setState({ activityTab: 'comments' }),
           onSwitchToHistory: () => this.setState({ activityTab: 'history' }),
           noActivity: slideOverActiveList.length === 0,
-          onDelete: () => { this.confirmAction('Delete this issue? This can\'t be undone.', () => this.deleteIssue(issue.id), 'Delete'); }
+          onDelete: () => { this.confirmAction('Delete this issue? Its content will be permanently removed -- this can\'t be undone.', () => this.deleteIssue(issue.id), 'Delete'); }
         };
       }
     }
@@ -14498,6 +14522,7 @@ class Component extends DCLogic {
         onRedact: () => this.redactProjectHistoryEntry(h.id)
       })).sort((a, b) => b.sortKey - a.sortKey);
       const noteActiveList = s.activityTab === 'history' ? noteHistoryEntries : noteCommentEntries;
+      const unredactedDeletedIds = s.issues.filter(iss => issueIsDeleted(iss) && issueHasUnredactedContent(iss)).map(iss => iss.id);
       note = {
         sections: projectPanelSectionDefs.map(d => ({
           id: d.id, label: d.label, configured: d.configured, dotColor: d.dotColor,
@@ -14568,6 +14593,12 @@ class Component extends DCLogic {
         saveEditComment: this.saveEditProjectComment,
         cancelEditComment: this.cancelEditProjectComment,
         onDeleteProject: () => this.openDeleteProjectConfirm(),
+        // Tracker 13e5abf7: issues deleted before deleting redacted still
+        // hold their content. Not offered in a room yet: redactions don't
+        // reach the room (see the Matrix redaction tracker issue).
+        hasUnredactedDeleted: !ROOM_MODE_CAPABILITIES && unredactedDeletedIds.length > 0,
+        redactDeletedBlurb: unredactedDeletedIds.length + ' deleted issue' + (unredactedDeletedIds.length === 1 ? '' : 's') + ' still hold' + (unredactedDeletedIds.length === 1 ? 's' : '') + ' content in this project\'s file. Redacting removes it everywhere this project syncs.',
+        onRedactDeleted: () => this.confirmAction('Redact ' + unredactedDeletedIds.length + ' deleted issue' + (unredactedDeletedIds.length === 1 ? '' : 's') + '? Their content will be permanently removed -- this can\'t be undone.', () => this.redactDeletedIssues(unredactedDeletedIds), 'Redact'),
         // Tracker 5adde8ac: in a room, deleting removes the project for
         // everyone, and only moderators can (same gate as creating one).
         canDeleteProject: !ROOM_MODE_CAPABILITIES || !!s.isRoomModerator,

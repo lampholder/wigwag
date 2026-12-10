@@ -89,7 +89,7 @@ test.describe('Issue deletion: in-app confirm modal + tombstone', () => {
     await expect(page.locator('[data-testid=row]')).toHaveCount(7);
   });
 
-  test('a deleted issue keeps its full history in storage but is excluded from live counts', async ({ page }) => {
+  test('a deleted issue stays in storage as a tombstone but is excluded from live counts', async ({ page }) => {
     await h.clickTitleToPeek(page, 1);
     await page.locator('[data-testid=slideover-delete-btn]').click();
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
@@ -98,5 +98,60 @@ test.describe('Issue deletion: in-app confirm modal + tombstone', () => {
     expect(doc.issues.length).toBe(9); // full fidelity kept for another party/device to see the deletion
     const liveCount = doc.issues.filter(i => !h.issueFieldHistory(i, '__deleted__').some(hh => hh.value === true)).length;
     expect(liveCount).toBe(8); // matches what buildSourceText('squashed', ...) would keep, and what the grid shows
+  });
+
+  // Tracker 13e5abf7: deleting redacts. Live-reported: an issue dropped
+  // into the wrong project auto-enriched, was deleted, and its content was
+  // still sitting in the synced file.
+  test('deleting redacts the issue: its content leaves storage, only the tombstone is kept whole', async ({ page }) => {
+    const before = await h.idbGetProjectDoc(page, 'demo-milestone');
+    const target = before.issues[0];
+    // The demo's first issue is a linked GitHub issue -- the enriched case.
+    const title = 'Sidebar sizing does not stick';
+    const href = 'github.com/acme/app/issues/3298';
+    expect(JSON.stringify(target)).toContain(title);
+
+    await h.clickTitleToPeek(page, 1);
+    await page.locator('[data-testid=slideover-delete-btn]').click();
+    await expect(page.locator('[data-testid=confirm-dialog-modal]')).toContainText('permanently removed');
+    await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
+    await page.waitForTimeout(300);
+
+    const doc = await h.idbGetProjectDoc(page, 'demo-milestone');
+    const deleted = doc.issues.find(i => i.id === target.id);
+    expect(JSON.stringify(deleted)).not.toContain(title);
+    expect(JSON.stringify(deleted)).not.toContain(href);
+    for (const colId of Object.keys(deleted.fields)) {
+      const hist = h.issueFieldHistory(deleted, colId);
+      if (colId === '__deleted__') expect(hist.some(e => e.value === true && !e.redacted)).toBe(true);
+      else expect(hist.every(e => e.redacted)).toBe(true);
+    }
+    await page.reload({ waitUntil: 'networkidle' });
+    await page.waitForTimeout(300);
+    await expect(page.locator('[data-testid=row]')).toHaveCount(8);
+  });
+
+  test('issues deleted before deleting redacted can be redacted from the Danger Zone', async ({ page }) => {
+    const doc = await h.readActiveMilestoneDoc(page);
+    const dead = { id: 'misfiled-old', fieldRefs: {}, fieldLoading: {}, fields: {} };
+    h.pushFieldEntry(dead, 'title', 'Misfiled customer deal');
+    h.pushFieldEntry(dead, '__deleted__', true);
+    doc.issues.push(dead);
+    await h.writeActiveMilestoneDoc(page, doc);
+    await page.reload({ waitUntil: 'networkidle' });
+    await h.waitForBootSplashGone(page);
+
+    await page.locator('[data-testid=btn-notes]').click();
+    await h.selectProjectPanelSection(page, 'danger');
+    await expect(page.locator('[data-testid=redact-deleted-blurb]')).toContainText('1 deleted issue still holds content');
+    await page.locator('[data-testid=btn-redact-deleted-issues]').click();
+    await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
+    await expect(page.locator('[data-testid=redact-deleted-row]')).toHaveCount(0);
+    await page.waitForTimeout(300);
+
+    const after = await h.idbGetProjectDoc(page, 'demo-milestone');
+    const redacted = after.issues.find(i => i.id === 'misfiled-old');
+    expect(JSON.stringify(redacted)).not.toContain('Misfiled customer deal');
+    expect(h.issueFieldHistory(redacted, '__deleted__').some(e => e.value === true)).toBe(true);
   });
 });

@@ -475,3 +475,24 @@ test.describe('Global search: cold multi-project boot', () => {
     await expect(page.locator('[data-testid=global-search-result]')).toHaveCount(1);
   });
 });
+
+// Tracker ea195ff9, live-reported: searching "ACME" listed ACME/Clink/Test
+// and ACME/Checker above the project actually called ACME.
+test.describe('Global search: ranking', () => {
+  test('an exact project name comes first, then starts-with, shallower before deeper', async ({ page }) => {
+    await h.gotoTracker(page);
+    for (const name of ['ACME/Clink/Test', 'ACME/Checker', 'ACME']) {
+      await h.openTrackerSwitcher(page);
+      await h.createNamedBlankProject(page, name);
+      await page.waitForTimeout(200);
+    }
+    await openGlobalSearch(page);
+    await page.locator('[data-testid=global-search-input]').fill('ACME');
+    await page.waitForTimeout(300);
+    // The demo data also has issues mentioning ACME; projects rank above
+    // them, so only the first three matter here.
+    await expect(page.locator('[data-testid=global-search-result-title]').nth(2)).toHaveText('ACME/Clink/Test');
+    const titles = (await page.locator('[data-testid=global-search-result-title]').allTextContents()).slice(0, 3);
+    expect(titles).toEqual(['ACME', 'ACME/Checker', 'ACME/Clink/Test']);
+  });
+});

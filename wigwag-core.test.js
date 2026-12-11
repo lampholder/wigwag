@@ -4037,3 +4037,16 @@ test('resolveProjectCode: falls back only when there is no code entry at all; a 
   assert.equal(core.resolveProjectCode([{ field: F, value: 'SUP', sortKey: 1 }], 'OLD'), 'SUP');
   assert.equal(core.resolveProjectCode([{ field: F, value: 'SUP', sortKey: 1 }, { field: F, value: null, sortKey: 2 }], 'SUP'), null);
 });
+
+// Tracker ea195ff9: search ranking by match quality.
+test('searchMatchQuality: exact (whole or last path segment) < starts-with < word-start < anywhere', () => {
+  const q = core.searchMatchQuality;
+  assert.equal(q('ACME', 'acme', true), 0);
+  assert.equal(q('Clients/ACME', 'acme', true), 0);
+  assert.equal(q('ACME/Checker', 'acme', true), 1);
+  assert.equal(q('Clients/ACME Corp', 'acme', true), 1);
+  assert.equal(q('Fix the acme login', 'acme', false), 2);
+  assert.equal(q('Bigacme', 'acme', false), 3);
+  assert.equal(q('Nothing here', 'acme', false), -1);
+  assert.equal(q('a/b', 'a/b', true), 0);
+});

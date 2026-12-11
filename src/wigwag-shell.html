@@ -6116,6 +6116,25 @@ async function probeMatrixRoomAccess({ fetchImpl, homeserverUrl, accessToken, ro
 // as far as it goes). Exact-name collision: a project named exactly
 // "Acme" alongside others under "Acme/..." makes that project the
 // folder's own header (clickable, not a child row) -- `folderProj`.
+// Tracker ea195ff9: how well `text` matches an already-lowercased query,
+// lower is better, -1 for no match. 0 exact (the whole text, or for a
+// '/'-pathed project name its last segment), 1 the text or any path
+// segment starts with it, 2 a word inside starts with it, 3 anywhere.
+// Live-reported: "ACME" listed ACME/Clink/Test and ACME/Checker above the
+// project actually called ACME.
+function searchMatchQuality(text, q, pathed) {
+  const t = String(text || '').toLowerCase();
+  if (!q || !t.includes(q)) return -1;
+  const segs = pathed ? t.split('/').map(x => x.trim()) : [t.trim()];
+  if (t.trim() === q || segs[segs.length - 1] === q) return 0;
+  if (t.startsWith(q) || segs.some(x => x.startsWith(q))) return 1;
+  let i = t.indexOf(q);
+  while (i !== -1) {
+    if (i === 0 || /[^a-z0-9]/.test(t[i - 1])) return 2;
+    i = t.indexOf(q, i + 1);
+  }
+  return 3;
+}
 function buildProjectTree(projects) {
   const entries = projects.map(p => ({ segments: (p.name || '').split('/'), proj: p }));
   function siblings(ents) {
@@ -6188,7 +6207,7 @@ const WigwagCoreExports = {
   WIGWAG_MATRIX_PROJECT_STATE_TYPE, matrixStateEventContentFromProjectCreation, projectIdFromMatrixStateEvent, matrixStateEventContentFromProjectDeletion, deletedProjectIdFromMatrixStateEvent, deletedProjectIdsFromMatrixEvents, sendMatrixProjectStateEvent, getMatrixRoomState,
   WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, matrixStateEventContentFromLayoutProposal, layoutProposalFromMatrixStateEvent, layoutProposalProjectId, sendMatrixLayoutProposal, isModeratorForStateEvent,
   WIGWAG_MATRIX_SNAPSHOT_TYPE, encryptSnapshotPayload, decryptSnapshotPayload, matrixEventContentFromSnapshotManifest, snapshotManifestFromMatrixEvent, findLatestSnapshotManifests, resolveSnapshotPayload, decodeAllMatrixEntryItems, sendMatrixSnapshotManifest,
-  resolveMatrixRoomAlias, fetchMatrixRoomEntries, sendMatrixEntry, probeMatrixRoomAccess, buildProjectTree, flattenProjectTree,
+  resolveMatrixRoomAlias, fetchMatrixRoomEntries, sendMatrixEntry, probeMatrixRoomAccess, searchMatchQuality, buildProjectTree, flattenProjectTree,
   fetchWithMatrixRetry429, uploadMatrixMedia, downloadMatrixMedia, parseMxcUri
 };
 

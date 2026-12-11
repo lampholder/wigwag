@@ -11,7 +11,7 @@
 const {
   xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
-  buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
+  buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, searchMatchQuality, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
   CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText, compileConnectorMacro,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
@@ -12403,18 +12403,31 @@ class Component extends DCLogic {
     // match (1 vs 2), and a linked-ref substring match (e.g. part of a
     // Jira key like CSI-123) is the weakest tier since it's a secondary
     // field, not the issue's own identity.
+    //
+    // Tracker ea195ff9: within a tier, `quality` (searchMatchQuality: exact,
+    // starts-with, word-start, anywhere) decides, then the shallower /
+    // shorter name, then the open project, then alphabetical. An exact
+    // project name joins tier 0 -- typing a project's full name is as
+    // deliberate a lookup as pasting its id.
     (this._gsIndex || []).forEach(({ project, issues }) => {
-      if (idOk && project.id.toLowerCase().startsWith(idq)) out.push({ kind: 'project', score: 0, project });
-      else if (textOk && project.name.toLowerCase().includes(raw)) out.push({ kind: 'project', score: 1, project });
+      const nameQ = textOk ? searchMatchQuality(project.name, raw, true) : -1;
+      if (idOk && project.id.toLowerCase().startsWith(idq)) out.push({ kind: 'project', score: 0, quality: 0, project, label: project.name });
+      else if (nameQ === 0) out.push({ kind: 'project', score: 0, quality: 0, project, label: project.name });
+      else if (nameQ > 0) out.push({ kind: 'project', score: 1, quality: nameQ, project, label: project.name });
       issues.forEach(iss => {
         const refTexts = iss.refTexts || [];
         const refExact = textOk && refTexts.some(t => t === raw || t.endsWith('/' + raw));
-        if ((idOk && iss.id.toLowerCase().startsWith(idq)) || refExact) out.push({ kind: 'issue', score: 0, project, iss });
-        else if (textOk && iss.title.toLowerCase().includes(raw)) out.push({ kind: 'issue', score: 2, project, iss });
-        else if (textOk && refTexts.some(t => t.includes(raw))) out.push({ kind: 'issue', score: 3, project, iss });
+        const titleQ = textOk ? searchMatchQuality(iss.title, raw, false) : -1;
+        if ((idOk && iss.id.toLowerCase().startsWith(idq)) || refExact) out.push({ kind: 'issue', score: 0, quality: 0, project, iss, label: iss.title });
+        else if (titleQ !== -1) out.push({ kind: 'issue', score: 2, quality: titleQ, project, iss, label: iss.title });
+        else if (textOk && refTexts.some(t => t.includes(raw))) out.push({ kind: 'issue', score: 3, quality: 3, project, iss, label: iss.title });
       });
     });
-    out.sort((a, b) => (a.score - b.score) || ((b.project.id === cur) - (a.project.id === cur)));
+    const depth = m => m.kind === 'project' ? String(m.project.name || '').split('/').length : 1;
+    out.sort((a, b) => (a.score - b.score) || (a.quality - b.quality)
+      || (depth(a) - depth(b)) || (String(a.label || '').length - String(b.label || '').length)
+      || ((b.project.id === cur) - (a.project.id === cur))
+      || String(a.label || '').localeCompare(String(b.label || '')));
     return out.slice(0, 30);
   }
   openGlobalSearch = () => {

@@ -135,43 +135,47 @@ test.describe('Tracker switcher', () => {
     await expect(page.locator('[data-testid=tracker-name-input]')).toHaveCount(0); // no inline editor exists anymore
   });
 
-  test('renaming inside the project panel: Enter commits, Escape cancels, a stray blur does neither (deliberate friction)', async ({ page }) => {
-    const title = page.locator('[data-testid=tracker-name-title]');
+  // Tracker ad1b503d (design_handoff_project_panel.zip): Name and Code are
+  // fields in the panel's General section, saved on Enter or blur like
+  // fields elsewhere (this replaced the old Rename... editor, whose stray
+  // blur deliberately did nothing).
+  async function openGeneral(page) {
     await page.locator('[data-testid=btn-notes]').click();
     await page.waitForTimeout(300);
+    await h.selectProjectPanelSection(page, 'general');
+  }
 
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    const input = page.locator('[data-testid=notes-rename-input]');
-    await expect(page.getByText('This name is stored in the file', { exact: false })).toBeVisible();
+  test('renaming in the General section: Enter and blur commit, Escape reverts, an empty name reverts', async ({ page }) => {
+    const title = page.locator('[data-testid=tracker-name-title]');
+    await openGeneral(page);
+    const input = page.locator('[data-testid=project-name-input]');
 
     await input.fill('Renamed via Enter');
-    await page.keyboard.press('Enter');
+    await input.press('Enter');
     await page.waitForTimeout(200);
     await expect(title).toContainText('Renamed via Enter');
-    await expect(page.locator('[data-testid=notes-rename-input]')).toHaveCount(0); // back to reading mode
+    await expect(page.locator('[data-testid=notes-project-title]')).toHaveText('Renamed via Enter');
 
-    await page.locator('[data-testid=notes-rename-btn]').click();
     await input.fill('should be discarded');
-    await page.keyboard.press('Escape');
+    await input.press('Escape');
     await page.waitForTimeout(150);
-    await expect(page.locator('[data-testid=notes-rename-input]')).toHaveCount(0);
+    await expect(input).toHaveValue('Renamed via Enter');
     await expect(title).toContainText('Renamed via Enter');
 
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    await input.fill('should NOT be committed by a stray click');
-    await page.locator('[data-testid=notes-panel]').click({ position: { x: 20, y: 300 } }); // stray click elsewhere in the panel, not Cancel/Rename
+    await input.fill('Renamed via blur');
+    await page.locator('[data-testid=project-panel-section-heading]').click();
     await page.waitForTimeout(150);
-    await expect(input).toBeVisible(); // still in the editing state -- blur alone did nothing
-    await expect(input).toHaveValue('should NOT be committed by a stray click'); // draft preserved, not lost either
+    await expect(title).toContainText('Renamed via blur');
 
-    await page.locator('[data-testid=notes-rename-commit-btn]').click();
+    await input.fill('   ');
+    await input.press('Enter');
     await page.waitForTimeout(150);
-    await expect(title).toContainText('should NOT be committed by a stray click');
+    await expect(input).toHaveValue('Renamed via blur');
 
     await page.locator('[data-testid=notes-close-btn]').click();
     await page.waitForTimeout(300);
     await h.openTrackerSwitcher(page);
-    await expect(page.locator('[data-testid=switcher-project-row]').first()).toContainText('should NOT be committed by a stray click');
+    await expect(page.locator('[data-testid=switcher-project-row]').first()).toContainText('Renamed via blur');
   });
 
   // Tracker #149: a project's name used to be purely local browser metadata
@@ -181,11 +185,9 @@ test.describe('Tracker switcher', () => {
   // a real field:'__project_name__' entry, so it round-trips through the
   // same signed-history mechanism as everything else in the file.
   test('renaming appends a real, derivable field:__project_name__ history entry, not just the narrative text', async ({ page }) => {
-    await page.locator('[data-testid=btn-notes]').click();
-    await page.waitForTimeout(300);
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    await page.locator('[data-testid=notes-rename-input]').fill('Derivable Name Test');
-    await page.keyboard.press('Enter');
+    await openGeneral(page);
+    await page.locator('[data-testid=project-name-input]').fill('Derivable Name Test');
+    await page.locator('[data-testid=project-name-input]').press('Enter');
     await page.waitForTimeout(200);
 
     const doc = await h.idbGetProjectDoc(page, 'demo-milestone');
@@ -197,29 +199,20 @@ test.describe('Tracker switcher', () => {
   });
 
   // Live-requested (Tom): a short, memorable project code ("SUP" rather
-  // than a bare uuid prefix), set from the same project panel as the
-  // rename flow, with no permission gate (same requireAttribution-only
-  // norm as everything else), grounded in real Jira project-key rules
-  // (2-10 chars, starts with a letter, letters/digits only -- no hyphen,
-  // since Jira itself disallows one there for exactly the reason wigwag's
-  // own "<code>-<suffix>" id format would make ambiguous; no underscore
-  // either, a documented source of Jira's own bugs).
+  // than a bare uuid prefix), with no permission gate (same
+  // requireAttribution-only norm as everything else), grounded in real
+  // Jira project-key rules (2-10 chars, starts with a letter,
+  // letters/digits only).
   test.describe('Project code', () => {
-    test('setting a code for the first time shows the badge and appends a real, derivable field:__project_code__ history entry', async ({ page }) => {
-      await page.locator('[data-testid=btn-notes]').click();
-      await page.waitForTimeout(300);
-      await expect(page.locator('[data-testid=notes-project-code-edit-btn]')).toHaveText('Set…');
-      await expect(page.getByText('Not set', { exact: true })).toBeVisible();
-
-      await page.locator('[data-testid=notes-project-code-edit-btn]').click();
-      const input = page.locator('[data-testid=notes-project-code-input]');
-      await expect(page.getByText('shown everywhere this project is referenced', { exact: false })).toBeVisible();
+    test('setting a code for the first time appends a real, derivable field:__project_code__ history entry', async ({ page }) => {
+      await openGeneral(page);
+      const input = page.locator('[data-testid=project-code-input]');
+      await expect(input).toHaveValue('');
+      await expect(input).toHaveAttribute('placeholder', 'e.g. GOO');
       await input.fill('sup');
-      await page.keyboard.press('Enter');
+      await input.press('Enter');
       await page.waitForTimeout(200);
-
-      await expect(page.locator('[data-testid=notes-project-code-badge]')).toHaveText('SUP'); // auto-uppercased
-      await expect(page.locator('[data-testid=notes-project-code-input]')).toHaveCount(0);
+      await expect(input).toHaveValue('SUP'); // auto-uppercased
 
       const doc = await h.idbGetProjectDoc(page, 'demo-milestone');
       const codeEntries = doc.projectHistory.filter(h => h.field === '__project_code__');
@@ -228,68 +221,60 @@ test.describe('Tracker switcher', () => {
       expect(doc.fieldDefs['__project_code__']).toBeUndefined(); // sentinel never leaks into fieldDefs
     });
 
-    test('changing an already-set code appends a new entry (append-only) and the warning is shown every time, not just the first', async ({ page }) => {
-      await page.locator('[data-testid=btn-notes]').click();
-      await page.waitForTimeout(300);
-      await page.locator('[data-testid=notes-project-code-edit-btn]').click();
-      await page.locator('[data-testid=notes-project-code-input]').fill('SUP');
-      await page.keyboard.press('Enter');
+    test('changing an already-set code appends a new entry (append-only)', async ({ page }) => {
+      await openGeneral(page);
+      const input = page.locator('[data-testid=project-code-input]');
+      await input.fill('SUP');
+      await input.press('Enter');
+      await page.waitForTimeout(200);
+      await input.fill('NEW');
+      await page.locator('[data-testid=project-panel-section-heading]').click(); // blur saves too
       await page.waitForTimeout(200);
 
-      await page.locator('[data-testid=notes-project-code-edit-btn]').click(); // now "Edit..."
-      await expect(page.getByText('shown everywhere this project is referenced', { exact: false })).toBeVisible();
-      await page.locator('[data-testid=notes-project-code-input]').fill('NEW');
-      await page.keyboard.press('Enter');
-      await page.waitForTimeout(200);
-
-      await expect(page.locator('[data-testid=notes-project-code-badge]')).toHaveText('NEW');
+      await expect(input).toHaveValue('NEW');
       const doc = await h.idbGetProjectDoc(page, 'demo-milestone');
       const codeEntries = doc.projectHistory.filter(h => h.field === '__project_code__');
-      expect(codeEntries.length).toBe(2); // append-only, both entries survive
       expect(codeEntries.map(e => e.value)).toEqual(['SUP', 'NEW']);
     });
 
-    test('an invalid code (too short, or starting with a digit) is rejected inline, without committing or closing the editor', async ({ page }) => {
-      await page.locator('[data-testid=btn-notes]').click();
-      await page.waitForTimeout(300);
-      await page.locator('[data-testid=notes-project-code-edit-btn]').click();
-      const input = page.locator('[data-testid=notes-project-code-input]');
+    test('an invalid code (too short, or starting with a digit) is rejected inline, without committing', async ({ page }) => {
+      await openGeneral(page);
+      const input = page.locator('[data-testid=project-code-input]');
 
       await input.fill('S'); // one char, below the 2-char minimum
-      await page.keyboard.press('Enter');
+      await input.press('Enter');
       await page.waitForTimeout(150);
-      await expect(page.locator('[data-testid=notes-project-code-error]')).toBeVisible();
-      await expect(input).toBeVisible(); // still editing -- nothing committed
+      await expect(page.locator('[data-testid=project-code-error]')).toBeVisible();
+      await expect(input).toHaveValue('S'); // draft kept so it can be fixed
 
       await input.fill('1AB'); // starts with a digit, not a letter
-      await page.keyboard.press('Enter');
+      await input.press('Enter');
       await page.waitForTimeout(150);
-      await expect(page.locator('[data-testid=notes-project-code-error]')).toBeVisible();
-      await expect(input).toBeVisible();
+      await expect(page.locator('[data-testid=project-code-error]')).toBeVisible();
 
       const doc = await h.idbGetProjectDoc(page, 'demo-milestone');
       expect((doc.projectHistory || []).filter(h => h.field === '__project_code__').length).toBe(0);
     });
 
-    test('Escape cancels without committing; a blank draft also cancels rather than clearing an already-set code', async ({ page }) => {
-      await page.locator('[data-testid=btn-notes]').click();
-      await page.waitForTimeout(300);
-      await page.locator('[data-testid=notes-project-code-edit-btn]').click();
-      await page.locator('[data-testid=notes-project-code-input]').fill('SUP');
-      await page.keyboard.press('Enter');
+    test('Escape reverts without committing; an empty field clears a set code', async ({ page }) => {
+      await openGeneral(page);
+      const input = page.locator('[data-testid=project-code-input]');
+      await input.fill('SUP');
+      await input.press('Enter');
       await page.waitForTimeout(200);
 
-      await page.locator('[data-testid=notes-project-code-edit-btn]').click();
-      await page.locator('[data-testid=notes-project-code-input]').fill('ZZZ');
-      await page.keyboard.press('Escape');
+      await input.fill('ZZZ');
+      await input.press('Escape');
       await page.waitForTimeout(150);
-      await expect(page.locator('[data-testid=notes-project-code-badge]')).toHaveText('SUP');
+      await expect(input).toHaveValue('SUP');
 
-      await page.locator('[data-testid=notes-project-code-edit-btn]').click();
-      await page.locator('[data-testid=notes-project-code-input]').fill('');
-      await page.keyboard.press('Enter');
-      await page.waitForTimeout(150);
-      await expect(page.locator('[data-testid=notes-project-code-badge]')).toHaveText('SUP'); // unchanged, not cleared
+      await input.fill('');
+      await input.press('Enter');
+      await page.waitForTimeout(200);
+      await expect(input).toHaveValue('');
+      const doc = await h.idbGetProjectDoc(page, 'demo-milestone');
+      const codeEntries = doc.projectHistory.filter(h => h.field === '__project_code__');
+      expect(codeEntries.map(e => e.value)).toEqual(['SUP', null]);
     });
   });
 

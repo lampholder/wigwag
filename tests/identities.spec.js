@@ -212,10 +212,9 @@ test.describe('Multiple identities: switcher scopes, projects, breadcrumb', () =
     // And it's genuinely renamable -- the actual bug report.
     await page.locator('[data-testid=btn-notes]').click();
     await page.waitForTimeout(300);
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    await page.waitForTimeout(150);
-    await page.locator('[data-testid=notes-rename-input]').fill('Wigwag');
-    await page.locator('[data-testid=notes-rename-commit-btn]').click();
+    await h.selectProjectPanelSection(page, 'general');
+    await page.locator('[data-testid=project-name-input]').fill('Wigwag');
+    await page.locator('[data-testid=project-name-input]').press('Enter');
     await page.waitForTimeout(300);
     await expect(page.locator('[data-testid=notes-panel]')).toContainText('Wigwag');
     await page.locator('[data-testid=notes-close-btn]').click();
@@ -391,10 +390,9 @@ test.describe('Active identity reconciles with the active project at boot (regre
     // doesn't need to re-prompt for an email that identity already has.
     await page.locator('[data-testid=btn-notes]').click();
     await page.waitForTimeout(300);
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    await page.waitForTimeout(150);
-    await page.locator('[data-testid=notes-rename-input]').fill('Renamed B1');
-    await page.locator('[data-testid=notes-rename-commit-btn]').click();
+    await h.selectProjectPanelSection(page, 'general');
+    await page.locator('[data-testid=project-name-input]').fill('Renamed B1');
+    await page.locator('[data-testid=project-name-input]').press('Enter');
     await page.waitForTimeout(300);
     await expect(page.locator('[data-testid=email-gate-input]')).toHaveCount(0);
     await expect(page.locator('[data-testid=tracker-name-title]')).toHaveText('Renamed B1');

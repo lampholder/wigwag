@@ -3373,10 +3373,13 @@ test.describe('Share menu restructure', () => {
     await page.locator('[data-testid=btn-notes]').click();
     await page.waitForTimeout(300);
     await h.selectProjectPanelSection(page, 'sync');
-    await expect(page.getByText('EXPORT', { exact: true })).toBeVisible();
+    // Tracker ad1b503d: an "Export" row in the section skeleton.
+    const section = page.locator('[data-testid=project-sync-section]');
+    await expect(section.getByText('Export', { exact: true })).toBeVisible();
     const csvBtn = page.locator('[data-testid=btn-export-csv]');
     await expect(csvBtn).toHaveText('Export as CSV…');
-    await expect(csvBtn.locator('..')).toContainText("A flat snapshot for spreadsheets. It can't be applied back as an update — use Send for that.");
+    await expect(section).toContainText('CSV is a flat snapshot for spreadsheets.');
+    await expect(section).toContainText('Neither can be applied back as an update.');
   });
 
   test('"Export as CSV…" downloads a real CSV: header row of visible column labels, select/multiselect resolved to labels', async ({ page }) => {
@@ -3910,10 +3913,9 @@ test.describe('No flash of full-screen modal overlays on page load', () => {
     await page.locator('[data-testid=btn-notes]').click();
     await page.waitForTimeout(200);
     await expect(page.locator('[data-testid=notes-panel]')).toBeVisible();
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    await page.waitForTimeout(150);
-    await page.locator('[data-testid=notes-rename-input]').fill('Renamed After Mount');
-    await page.locator('[data-testid=notes-rename-commit-btn]').click();
+    await h.selectProjectPanelSection(page, 'general');
+    await page.locator('[data-testid=project-name-input]').fill('Renamed After Mount');
+    await page.locator('[data-testid=project-name-input]').press('Enter');
     await page.waitForTimeout(300);
     if (await page.locator('[data-testid=email-gate-input]').count()) {
       await checkCentered('email-gate-overlay', 'email-gate-modal');

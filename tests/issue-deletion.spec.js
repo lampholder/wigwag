@@ -143,7 +143,7 @@ test.describe('Issue deletion: in-app confirm modal + tombstone', () => {
 
     await page.locator('[data-testid=btn-notes]').click();
     await h.selectProjectPanelSection(page, 'danger');
-    await expect(page.locator('[data-testid=redact-deleted-blurb]')).toContainText('1 deleted issue still holds content');
+    await expect(page.locator('[data-testid=redact-deleted-row-blurb]')).toContainText('1 deleted issue still holds content');
     await page.locator('[data-testid=btn-redact-deleted-issues]').click();
     await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
     await expect(page.locator('[data-testid=redact-deleted-row]')).toHaveCount(0);

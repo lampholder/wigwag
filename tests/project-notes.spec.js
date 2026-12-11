@@ -273,9 +273,12 @@ test.describe('Project panel sections', () => {
 
   test('the panel opens on Notes by default, and switching sections shows only that section\'s content', async ({ page }) => {
     await page.locator('[data-testid=btn-notes]').click();
-    await expect(page.locator('[data-testid=project-panel-nav-item]')).toHaveText(['Notes', 'Sync & Export', 'Merge history', 'Media', 'Share with AI', 'Danger Zone']);
-    const navLabels = (await page.locator('[data-testid=project-panel-nav-item]').allTextContents()).map(t => t.trim());
-    expect(navLabels).toEqual(['Notes', 'Sync & Export', 'Merge history', 'Media', 'Share with AI', 'Danger Zone']); // tracker #124 (5c3051e9); Media added for e16588b6; Share with AI for MCP (it explains it needs the desktop app elsewhere)
+    // Tracker ad1b503d: two groups (Project, Settings), then Danger zone
+    // under a divider. Media added for e16588b6; Share with AI for MCP.
+    await expect(page.locator('[data-testid=project-panel-nav-item]')).toHaveText(['Notes', 'Merge history', 'Media', 'General', 'Sync & Export', 'Share with AI', 'Danger zone']);
+    await expect(page.locator('[data-testid=project-panel-nav-group]')).toHaveText(['Project', 'Settings']);
+    await expect(page.locator('[data-testid=project-panel-nav-item][data-section-id=notes]')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('[data-testid=project-panel-section-heading]')).toHaveText('Notes');
     await expect(page.locator('[data-testid=notes-body-wrap]')).toBeVisible();
     await expect(page.locator('[data-testid=settings-github-repo]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-delete-project]')).toHaveCount(0);
@@ -289,6 +292,29 @@ test.describe('Project panel sections', () => {
     await h.selectProjectPanelSection(page, 'danger');
     await expect(page.locator('[data-testid=settings-github-repo]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-delete-project]')).toBeVisible();
+  });
+
+  // Tracker ad1b503d (design_handoff_project_panel.zip).
+  test('header shows name, parent and short ID; General has the full ID; Danger zone is a boxed action with device-only copy', async ({ page }) => {
+    await page.locator('[data-testid=btn-notes]').click();
+    await page.waitForTimeout(300);
+    await expect(page.locator('[data-testid=notes-project-title]')).toHaveText('Delivery tracker');
+    await expect(page.locator('[data-testid=project-panel-meta]')).toContainText('#demo-mil');
+    await expect(page.locator('[data-testid=notes-close-btn]')).toHaveAttribute('aria-label', 'Close');
+    await expect(page.locator('[data-testid=project-panel-nav]')).toHaveAttribute('aria-label', 'Project panel');
+    await expect(page.locator('[data-testid=notes-rename-btn]')).toHaveCount(0); // Rename left the header
+
+    await h.selectProjectPanelSection(page, 'general');
+    await expect(page.locator('[data-testid=project-panel-section-heading]')).toHaveText('General');
+    await expect(page.locator('[data-testid=project-id-value]')).toHaveText('demo-milestone');
+    await expect(page.locator('label[for=project-general-name]')).toHaveText('Name');
+    await page.locator('[data-testid=project-id-copy-btn]').click();
+    await expect(page.locator('[data-testid=project-id-copy-btn]')).toContainText('Copied');
+
+    await h.selectProjectPanelSection(page, 'danger');
+    await expect(page.locator('[data-testid=project-panel-nav-item][data-section-id=danger]')).toHaveAttribute('aria-current', 'page');
+    await expect(page.locator('[data-testid=delete-project-box]')).toContainText('Delete this project');
+    await expect(page.locator('[data-testid=delete-project-box-blurb]')).toHaveText('Removes the project and all its issues, comments and history from this device. Copies other people have synced are not affected.');
   });
 
   test('reopening the panel always lands back on Notes, even after leaving it on a different section', async ({ page }) => {

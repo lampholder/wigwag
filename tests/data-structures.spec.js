@@ -1385,10 +1385,11 @@ test.describe('Project-level schema history (Batch 3)', () => {
     await h.gotoTracker(page);
     await page.locator('[data-testid=btn-notes]').click();
     await page.waitForTimeout(300);
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    await page.locator('[data-testid=notes-rename-input]').fill('Renamed tracker');
-    await page.locator('[data-testid=notes-rename-commit-btn]').click();
+    await h.selectProjectPanelSection(page, 'general');
+    await page.locator('[data-testid=project-name-input]').fill('Renamed tracker');
+    await page.locator('[data-testid=project-name-input]').press('Enter');
     await page.waitForTimeout(200);
+    await h.selectProjectPanelSection(page, 'notes');
 
     // Comments and history are separate tabs now (tracker issue
     // 1f177ff2) -- a rename is a history entry.
@@ -1408,8 +1409,8 @@ test.describe('Project-level schema history (Batch 3)', () => {
 
     // Renaming back to the same name is a no-op -- no duplicate entry.
     const countBefore = doc.projectHistory.length;
-    await page.locator('[data-testid=notes-rename-btn]').click();
-    await page.locator('[data-testid=notes-rename-commit-btn]').click();
+    await h.selectProjectPanelSection(page, 'general');
+    await page.locator('[data-testid=project-name-input]').press('Enter');
     await page.waitForTimeout(200);
     const docAfter = await h.readActiveMilestoneDoc(page);
     expect(docAfter.projectHistory.length).toBe(countBefore);

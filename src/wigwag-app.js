@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -2627,7 +2627,17 @@ class Component extends DCLogic {
   commitProjectCodeEdit() {
     if (!this.state.projectCodeEditing) return;
     const code = (this.state.projectCodeDraft || '').trim().toUpperCase();
-    if (!code) { this.cancelEditProjectCode(); return; }
+    // Tracker ad1b503d: an empty Code field means "not set" -- clearing a
+    // set code writes a null value (deriveProjectCode then reports none).
+    if (!code) {
+      const prev = this.state.projectCode;
+      if (!prev) { this.cancelEditProjectCode(); return; }
+      this.requireAttribution(() => {
+        this.setState({ projectCodeEditing: false, projectCodeDraft: '', projectCodeError: '' });
+        this.appendProjectHistory({ text: 'Cleared project code "' + prev + '"', field: PROJECT_CODE_FIELD_ID, value: null });
+      });
+      return;
+    }
     if (!isValidProjectCode(code)) {
       this.setState({ projectCodeError: '2-10 letters/numbers, starting with a letter -- no hyphens or other punctuation (same as a real Jira key).' });
       return;
@@ -3938,7 +3948,7 @@ class Component extends DCLogic {
         columnOrder: reconcileColumnOrder(this.columnOrderFor(this.state.projectId), hydratedProject.fieldDefs, hiddenFieldIds2),
         projects: this.state.projects.map(m => m.id === activeProjectId && hydratedProject.projectName && hydratedProject.projectName !== m.name ? { ...m, name: hydratedProject.projectName } : m),
         projectNotes: hydratedProject.projectNotes != null ? hydratedProject.projectNotes : (doc.projectNotes || this.state.projectNotes),
-        projectCode: hydratedProject.projectCode != null ? hydratedProject.projectCode : this.state.projectCode
+        projectCode: resolveProjectCode(hydratedProject.projectHistory, this.state.projectCode)
       });
       this.checkForNewMentions(hydratedIssues);
       this.checkForSubscribedIssueUpdates(hydratedIssues);
@@ -4820,8 +4830,7 @@ class Component extends DCLogic {
       insertUnsigned: (entry) => this.setState(st => {
         const projectHistory = [...st.projectHistory, entry];
         const derivedNotes = deriveProjectNotes(projectHistory);
-        const derivedCode = deriveProjectCode(projectHistory);
-        return { projectHistory, fieldDefs: deriveFieldDefs(projectHistory), projectNotes: derivedNotes != null ? derivedNotes : st.projectNotes, projectCode: derivedCode != null ? derivedCode : st.projectCode };
+        return { projectHistory, fieldDefs: deriveFieldDefs(projectHistory), projectNotes: derivedNotes != null ? derivedNotes : st.projectNotes, projectCode: resolveProjectCode(projectHistory, st.projectCode) };
       }),
       patchSignature: (id, sortKey, sig, pubKey) => this.setState(st => ({
         projectHistory: st.projectHistory.map(h => h.id === id ? { ...h, sig, pubKey } : h)
@@ -4985,10 +4994,7 @@ class Component extends DCLogic {
       if (hydratedProject.projectNotes != null && hydratedProject.projectNotes !== projectNotes0) {
         projectNotes = hydratedProject.projectNotes;
       }
-      let projectCode = this.state.projectCode;
-      if (hydratedProject.projectCode != null && hydratedProject.projectCode !== projectCode) {
-        projectCode = hydratedProject.projectCode;
-      }
+      const projectCode = resolveProjectCode(hydratedProject.projectHistory, this.state.projectCode);
       let hiddenFieldIds = hiddenFieldIds0;
       if (!hadTimestampFieldsBeforeHydrate) {
         hiddenFieldIds = [...hiddenFieldIds0, ...['created', 'updated'].filter(tid => !hiddenFieldIds0.includes(tid))];
@@ -14487,13 +14493,18 @@ class Component extends DCLogic {
     const issuesByIdForMerge = {};
     s.issues.forEach(iss => { issuesByIdForMerge[iss.id] = iss; });
     const mergeHistoryNeedsAttention = (s.mergeLog || []).some(r => mergeRecordNeedsAttention(r, issuesByIdForMerge));
+    // Tracker ad1b503d (design_handoff_project_panel.zip): two groups --
+    // what's in the project, then how it's configured -- with Danger zone
+    // on its own under a divider. Every section gets a heading and a
+    // one-line description from this same table.
     const projectPanelSectionDefs = [
-      { id: 'notes', label: 'Notes', configured: false, dotColor: 'var(--accent-fill)' },
-      { id: 'sync', label: ROOM_MODE_CAPABILITIES ? 'Export' : 'Sync & Export', configured: !ROOM_MODE_CAPABILITIES && !!(s.githubRepo && s.githubRepo.trim()), dotColor: 'var(--accent-fill)' },
-      { id: 'merge-history', label: 'Merge history', configured: mergeHistoryNeedsAttention, dotColor: 'var(--c31)' },
-      { id: 'media', label: 'Media', configured: false, dotColor: 'var(--accent-fill)' },
-      { id: 'aiAccess', label: 'Share with AI', configured: s.aiGrants.some(g => g.projectId === s.projectId && mcpGrantIsLive(g, Date.now())), dotColor: 'var(--accent-fill)' },
-      { id: 'danger', label: 'Danger Zone', configured: false, dotColor: 'var(--accent-fill)' }
+      { id: 'notes', group: 'Project', label: 'Notes', description: 'Notes and discussion for the whole project.', configured: false, dotColor: 'var(--accent-fill)' },
+      { id: 'merge-history', group: 'Project', label: 'Merge history', description: 'Every update merged into this project on this device, newest first.', configured: mergeHistoryNeedsAttention, dotColor: 'var(--c31)' },
+      { id: 'media', group: 'Project', label: 'Media', description: 'Files attached to this project\'s issues and notes, stored on this device.', configured: false, dotColor: 'var(--accent-fill)' },
+      { id: 'general', group: 'Settings', label: 'General', description: 'The project\'s name and short code.', configured: false, dotColor: 'var(--accent-fill)' },
+      { id: 'sync', group: 'Settings', label: ROOM_MODE_CAPABILITIES ? 'Export' : 'Sync & Export', description: ROOM_MODE_CAPABILITIES ? 'Export this project as a spreadsheet.' : 'Sync this project with a GitHub repo, or export it as a spreadsheet.', configured: !ROOM_MODE_CAPABILITIES && !!(s.githubRepo && s.githubRepo.trim()), dotColor: 'var(--accent-fill)' },
+      { id: 'aiAccess', group: 'Settings', label: 'Share with AI', description: 'Let an AI assistant read or work on this project, for a time you choose.', configured: s.aiGrants.some(g => g.projectId === s.projectId && mcpGrantIsLive(g, Date.now())), dotColor: 'var(--accent-fill)' },
+      { id: 'danger', group: null, label: 'Danger zone', description: 'Actions here can\'t be undone.', configured: false, dotColor: 'var(--accent-fill)' }
     ];
     const activeProjectPanelSectionId = s.projectPanelSection || 'notes';
     let note = null;
@@ -14523,21 +14534,62 @@ class Component extends DCLogic {
       })).sort((a, b) => b.sortKey - a.sortKey);
       const noteActiveList = s.activityTab === 'history' ? noteHistoryEntries : noteCommentEntries;
       const unredactedDeletedIds = s.issues.filter(iss => issueIsDeleted(iss) && issueHasUnredactedContent(iss)).map(iss => iss.id);
+      const activeSectionDef = projectPanelSectionDefs.find(d => d.id === activeProjectPanelSectionId) || projectPanelSectionDefs[0];
+      const metaParent = meta ? (meta.identityId ? ((s.identities.find(i => i.id === meta.identityId) || {}).label || '') : 'Shared with you') : '';
+      // A flat row list (group label / divider / item) rather than nested
+      // loops, so the menu stays one simple sc-for.
+      const navRows = [];
+      let lastGroup;
+      projectPanelSectionDefs.forEach(d => {
+        if (d.group !== lastGroup) {
+          if (d.group) navRows.push({ key: 'g-' + d.group, isLabel: true, isDivider: false, isItem: false, label: d.group });
+          else navRows.push({ key: 'divider', isLabel: false, isDivider: true, isItem: false });
+          lastGroup = d.group;
+        }
+        navRows.push({ key: d.id, isLabel: false, isDivider: false, isItem: true, id: d.id });
+      });
       note = {
-        sections: projectPanelSectionDefs.map(d => ({
-          id: d.id, label: d.label, configured: d.configured, dotColor: d.dotColor,
-          weight: d.id === activeProjectPanelSectionId ? '600' : '450',
-          color: d.id === 'danger' ? 'var(--c17)' : (d.id === activeProjectPanelSectionId ? 'var(--text-primary)' : 'var(--n23)'),
-          bg: d.id === activeProjectPanelSectionId ? 'var(--surface-selected)' : 'transparent',
-          // openShareWithAiDialog() seeds aiShareClientId/scopes/duration
-          // fresh -- without this, aiShareClientId stayed '' forever
-          // (its initial-state value) unless a user happened to manually
-          // re-touch the client dropdown, even though a lone client's
-          // <select> already visually showed it as chosen. createAiGrant()
-          // then silently no-ops on an empty aiShareClientId, which is
-          // exactly "clicking Share does nothing" -- reported live.
-          onPick: () => { if (d.id === 'aiAccess') this.openShareWithAiDialog(); this.setState({ projectPanelSection: d.id }); }
-        })),
+        sectionHeading: activeSectionDef.label,
+        sectionDescription: activeSectionDef.description,
+        hasMetaParent: !!metaParent && (!ROOM_MODE_CAPABILITIES || !!ROOM_MODE_CAPABILITIES.multiIdentity),
+        metaParent,
+        isGeneral: activeProjectPanelSectionId === 'general',
+        general: {
+          nameValue: s.trackerNameEditing ? s.trackerNameDraft : (meta ? meta.name : ''),
+          onNameFocus: () => { if (!this.state.trackerNameEditing) this.startEditTrackerName(); },
+          onNameChange: e => this.onTrackerNameDraftChange(e),
+          onNameBlur: () => this.commitTrackerNameEdit(),
+          onNameKeyDown: e => {
+            if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelTrackerNameEdit(); e.target.blur(); }
+          },
+          codeValue: s.projectCodeEditing ? s.projectCodeDraft : (s.projectCode || ''),
+          onCodeFocus: () => { if (!this.state.projectCodeEditing) this.startEditProjectCode(); },
+          onCodeChange: e => this.onProjectCodeDraftChange(e),
+          onCodeBlur: () => this.commitProjectCodeEdit(),
+          onCodeKeyDown: e => {
+            if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelEditProjectCode(); e.target.blur(); }
+          },
+          hasCodeError: !!s.projectCodeError,
+          codeErrorText: s.projectCodeError || '',
+          projectId: s.projectId || '',
+          idCopyLabel: s.projectRefCopyLabel ? 'Copied' : 'Copy',
+          onCopyId: () => this.copyProjectRef()
+        },
+        navRows: navRows.map(r => {
+          if (!r.isItem) return r;
+          const d = projectPanelSectionDefs.find(x => x.id === r.id);
+          const selected = d.id === activeProjectPanelSectionId;
+          const isDangerItem = d.id === 'danger';
+          return { ...r, label: d.label, configured: d.configured, dotColor: d.dotColor,
+            ariaCurrent: selected ? 'page' : 'false',
+            weight: selected ? '600' : '450',
+            color: selected ? (isDangerItem ? 'var(--danger-ink)' : 'var(--text-primary)') : 'var(--n41)',
+            bg: selected ? (isDangerItem ? 'var(--danger-tint)' : 'var(--surface-selected)') : 'transparent',
+            hoverBg: selected ? (isDangerItem ? 'var(--danger-tint)' : 'var(--surface-selected)') : 'var(--surface-hover)',
+            onPick: () => { if (d.id === 'aiAccess') this.openShareWithAiDialog(); this.setState({ projectPanelSection: d.id }); } };
+        }),
         isNotes: activeProjectPanelSectionId === 'notes',
         isSync: activeProjectPanelSectionId === 'sync',
         showGithubSyncSection: activeProjectPanelSectionId === 'sync' && !ROOM_MODE_CAPABILITIES,
@@ -14603,9 +14655,12 @@ class Component extends DCLogic {
         // everyone, and only moderators can (same gate as creating one).
         canDeleteProject: !ROOM_MODE_CAPABILITIES || !!s.isRoomModerator,
         cannotDeleteProject: !!ROOM_MODE_CAPABILITIES && !s.isRoomModerator,
+        // Verified against deleteProject: outside a room it only removes the
+        // local copy (docStore + local prefs); a synced GitHub file and
+        // anyone else's copy are left alone. In a room it's a room action.
         deleteProjectBlurb: ROOM_MODE_CAPABILITIES
           ? 'Removes this project for everyone in this room. Its history stays in the room, but no one will see the project.'
-          : "Permanently removes this project and everything in it from this browser. This can't be undone.",
+          : 'Removes the project and all its issues, comments and history from this device. Copies other people have synced are not affected.',
         rename: {
           isReading: !s.trackerNameEditing,
           isRenaming: s.trackerNameEditing,

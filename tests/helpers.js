@@ -425,10 +425,12 @@ async function addBlankProject(page) {
 async function renameActiveProject(page, name) {
   await page.locator('[data-testid=btn-notes]').click();
   await page.waitForTimeout(300);
-  await page.locator('[data-testid=notes-rename-btn]').click();
+  // Tracker ad1b503d: Name is a field in the panel's General section,
+  // saved on Enter or blur.
+  await page.locator('[data-testid=project-panel-nav-item][data-section-id="general"]').click();
   await page.waitForTimeout(150);
-  await page.locator('[data-testid=notes-rename-input]').fill(name);
-  await page.locator('[data-testid=notes-rename-commit-btn]').click();
+  await page.locator('[data-testid=project-name-input]').fill(name);
+  await page.locator('[data-testid=project-name-input]').press('Enter');
   await page.waitForTimeout(200);
   await page.locator('[data-testid=notes-close-btn]').click();
   await page.waitForTimeout(200);

@@ -4029,3 +4029,11 @@ test('redactIssueContent: every entry and comment becomes a stub; the tombstone 
   assert.equal(core.issueHasUnredactedContent(out), false);
   assert.ok(!JSON.stringify(out).includes('Misfiled') && !JSON.stringify(out).includes('private note'));
 });
+
+// Tracker ad1b503d: a cleared code (null value) wins once any code entry exists.
+test('resolveProjectCode: falls back only when there is no code entry at all; a clear wins', () => {
+  const F = '__project_code__';
+  assert.equal(core.resolveProjectCode([], 'OLD'), 'OLD');
+  assert.equal(core.resolveProjectCode([{ field: F, value: 'SUP', sortKey: 1 }], 'OLD'), 'SUP');
+  assert.equal(core.resolveProjectCode([{ field: F, value: 'SUP', sortKey: 1 }, { field: F, value: null, sortKey: 2 }], 'SUP'), null);
+});

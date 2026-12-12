@@ -137,3 +137,96 @@ test.describe('Keyboard: project panel', () => {
     await expect(page.locator('[data-testid=notes-panel]')).toHaveCount(0);
   });
 });
+
+test.describe('Keyboard: hover and filter hand-off', () => {
+  test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
+
+  test('while moving by keyboard, a row under a still cursor shows no hover highlight; moving the mouse brings hover back', async ({ page }) => {
+    const row3 = page.locator('[data-testid=row][data-row-num="3"]');
+    const box = await row3.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.waitForTimeout(100);
+    const hoverBg = await row3.evaluate(el => getComputedStyle(el).backgroundColor);
+
+    await page.keyboard.press('j');
+    await page.waitForTimeout(150);
+    const kbBg = await row3.evaluate(el => getComputedStyle(el).backgroundColor);
+    expect(kbBg).not.toBe(hoverBg);
+    expect(await page.evaluate(() => document.body.hasAttribute('data-keyboard-nav'))).toBe(true);
+
+    await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2);
+    await page.waitForTimeout(150);
+    await expect(focused(page)).toHaveCount(0);
+    expect(await row3.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(hoverBg);
+  });
+
+  test('Enter or Down in the filter leaves it applied and puts focus on the first matching row, ready for j/k', async ({ page }) => {
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    await page.keyboard.press('/');
+    await page.keyboard.type('sidebar');
+    await page.waitForTimeout(200);
+    const matches = await page.locator('[data-testid=row]').count();
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(150);
+    await expect(page.locator('[data-testid=filter-input]')).not.toBeFocused();
+    await expect(page.locator('[data-testid=filter-input]')).toHaveValue('sidebar');
+    await expect(page.locator('[data-testid=row]')).toHaveCount(matches);
+    await expect(focused(page)).toHaveAttribute('data-row-num', '1');
+
+    await page.keyboard.press('/');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(150);
+    await expect(page.locator('[data-testid=filter-input]')).not.toBeFocused();
+    await expect(focused(page)).toHaveAttribute('data-row-num', '1');
+  });
+});
+
+test.describe('Keyboard: leaving the filter', () => {
+  test('Esc clears the filter, a second Esc leaves the box; Enter leaves it even with no matches', async ({ page }) => {
+    await h.gotoTracker(page);
+    await page.locator('body').click({ position: { x: 5, y: 5 } });
+    const input = page.locator('[data-testid=filter-input]');
+    await page.keyboard.press('/');
+    await page.keyboard.type('sidebar');
+    await page.keyboard.press('Escape');
+    await expect(input).toHaveValue('');
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(input).not.toBeFocused();
+
+    await page.keyboard.press('/');
+    await page.keyboard.type('zzzznomatch');
+    await page.waitForTimeout(200);
+    await page.keyboard.press('Enter');
+    await expect(input).not.toBeFocused();
+    await expect(input).toHaveValue('zzzznomatch');
+  });
+});
+
+test.describe('Keyboard: scrolling the focused row into view', () => {
+  test('j to the last row shows it fully and clears "N more below"; k back to the top clears the header', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await h.gotoTracker(page);
+    await page.waitForTimeout(300);
+    await expect(page.locator('[data-testid=more-below-pill]')).toBeVisible(); // the list really overflows here
+    const n = await page.locator('[data-testid=row]').count();
+
+    for (let i = 0; i < n; i++) await page.keyboard.press('j');
+    await page.waitForTimeout(300);
+    await expect(focused(page)).toHaveAttribute('data-row-num', String(n));
+    await expect(page.locator('[data-testid=more-below-pill]')).not.toBeVisible();
+    const fullyShown = async (rowNum) => page.evaluate((num) => {
+      const row = document.querySelector('[data-testid=row][data-row-num="' + num + '"]');
+      const wrap = row.closest('[data-testid=table-scroll-wrap]');
+      const r = row.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+      const header = wrap.querySelector('[data-testid=col-header]').getBoundingClientRect();
+      return r.bottom <= w.bottom - 22 + 1 && r.top >= header.bottom - 1;
+    }, rowNum);
+    expect(await fullyShown(n)).toBe(true);
+
+    for (let i = 0; i < n; i++) await page.keyboard.press('k');
+    await page.waitForTimeout(300);
+    await expect(focused(page)).toHaveAttribute('data-row-num', '1');
+    expect(await fullyShown(1)).toBe(true);
+  });
+});

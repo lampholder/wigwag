@@ -1638,7 +1638,7 @@ test.describe('Keep "add an item" reachable: full-height flex shell', () => {
     await page.waitForTimeout(400);
 
     await expect(fade).toHaveCount(1);
-    await expect.poll(() => card.evaluate(el => getComputedStyle(el).marginBottom)).toBe('14px');
+    await expect.poll(() => card.evaluate(el => getComputedStyle(el).marginBottom)).toBe('26px'); // 26px so the last row clears the 22px fade at the end of the scroll range (tracker de4e6784)
     await expect.poll(() => fade.evaluate(el => getComputedStyle(el.parentElement).position)).toBe('relative');
 
     // The fade stays pinned to the scroll viewport's bottom edge, not the

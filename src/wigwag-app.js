@@ -2755,7 +2755,9 @@ class Component extends DCLogic {
     // (adding the spacer can't flip the answer back).
     const el = document.querySelector('[data-testid="table-scroll-wrap"]');
     if (!el || el.offsetParent === null) return; // not actually laid out (e.g. an embedding host's iframe is still display:none) -- nothing meaningful to measure yet
-    const currentSpacer = this.state.tableOverflow ? 14 : 0;
+    // 26px end spacer: enough for the last row to clear the 22px bottom
+    // fade at the very end of the scroll range (it used to stop 7px into it).
+    const currentSpacer = this.state.tableOverflow ? 26 : 0;
     const overflows = (el.scrollHeight - currentSpacer) > (el.clientHeight + 1);
     const patch = {};
     if (overflows !== this.state.tableOverflow) patch.tableOverflow = overflows;
@@ -3726,9 +3728,20 @@ class Component extends DCLogic {
     this._onEscCapture = (e) => { if (e.key === 'Escape' && this.isTauriWindowedRuntime()) e.preventDefault(); };
     window.addEventListener('keydown', this._onEscCapture, true);
     // The keyboard row-focus highlight (tracker de4e6784) is for keyboard
-    // use only; any mouse press hides it again.
+    // use only: a mouse press, or the mouse really moving, ends keyboard
+    // mode (and brings hover highlighting back). Only a real change of
+    // position counts -- scrolling a row into view under a still cursor
+    // must not end it.
     this._onRowFocusMouseDown = () => { if (this.state.rowFocusVisible) this.setState({ rowFocusVisible: false }); };
     document.addEventListener('mousedown', this._onRowFocusMouseDown, true);
+    this._onRowFocusMouseMove = (e) => {
+      const last = this._lastMousePos;
+      this._lastMousePos = { x: e.clientX, y: e.clientY };
+      if (!this.state.rowFocusVisible || !last) return;
+      if (Math.abs(e.clientX - last.x) + Math.abs(e.clientY - last.y) < 3) return;
+      this.setState({ rowFocusVisible: false });
+    };
+    document.addEventListener('mousemove', this._onRowFocusMouseMove, true);
     this._onStorageEvent = (e) => {
       if (e.storageArea !== localStorage) return;
       if (e.key === PROJECTS_KEY) {
@@ -4017,6 +4030,7 @@ class Component extends DCLogic {
     document.removeEventListener('keydown', this._onGlobalKeyDown);
     window.removeEventListener('keydown', this._onEscCapture, true);
     document.removeEventListener('mousedown', this._onRowFocusMouseDown, true);
+    document.removeEventListener('mousemove', this._onRowFocusMouseMove, true);
     window.removeEventListener('storage', this._onStorageEvent);
     if (this._docSyncChannel) this._docSyncChannel.close();
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
@@ -5151,7 +5165,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -9622,11 +9636,36 @@ class Component extends DCLogic {
     else idx = Math.max(0, Math.min(ids.length - 1, ids.indexOf(cur) + dir));
     this.setState({ focusAnchorId: ids[idx], rowFocusVisible: true }, () => this.scrollFocusedRowIntoView());
   }
+  // Keeps the focused row fully clear of the sticky column header and of
+  // the table's 22px bottom fade band -- measureTableOverflow counts a row
+  // in that band as "below", so a plain scrollIntoView({block:'nearest'})
+  // left the last row half-faded with "1 more below" still showing. The
+  // first and last rows scroll all the way, so the pill clears too.
   scrollFocusedRowIntoView() {
     const id = this.state.focusAnchorId;
     if (!id) return;
     const el = document.querySelector('[data-testid="row"][data-issue-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
-    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+    if (!el) return;
+    const wrap = el.closest('[data-testid="table-scroll-wrap"]');
+    if (!wrap) { if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); return; }
+    const ids = this.currentRowOrderIds();
+    const idx = ids.indexOf(id);
+    if (idx === 0) { wrap.scrollTop = 0; return; }
+    if (idx === ids.length - 1) { wrap.scrollTop = wrap.scrollHeight; return; }
+    const r = el.getBoundingClientRect();
+    const w = wrap.getBoundingClientRect();
+    const header = wrap.querySelector('[data-testid="col-header"]');
+    const headerBottom = header ? header.getBoundingClientRect().bottom : w.top;
+    const topLimit = Math.max(w.top, headerBottom) + 4;
+    const bottomLimit = w.bottom - 22 - 4;
+    if (r.top < topLimit) wrap.scrollTop -= (topLimit - r.top);
+    else if (r.bottom > bottomLimit) wrap.scrollTop += (r.bottom - bottomLimit);
+  }
+  // While moving through the list by keyboard, hover highlighting (row
+  // background and the drag grip) is switched off via this body flag.
+  syncKeyboardNavBodyFlag() {
+    const on = !!this.state.rowFocusVisible;
+    if (document.body && document.body.hasAttribute('data-keyboard-nav') !== on) document.body.toggleAttribute('data-keyboard-nav', on);
   }
   focusProjectFilter() {
     const el = document.querySelector('[data-testid="filter-input"]');
@@ -12643,8 +12682,20 @@ class Component extends DCLogic {
         return;
       }
     }
-    if (e.key === 'Escape' && this.state.filterQuery) {
-      e.preventDefault(); e.stopPropagation(); this.setState({ filterQuery: '' });
+    // Esc clears the filter; Esc on an already-empty filter leaves the box.
+    if (e.key === 'Escape') {
+      e.preventDefault(); e.stopPropagation();
+      if (this.state.filterQuery) this.setState({ filterQuery: '' });
+      else e.target.blur();
+      return;
+    }
+    // Tracker de4e6784: Enter or Down (with no suggestion list open) leaves
+    // the filter, keeps it applied, and puts keyboard focus on the first
+    // matching row, ready for j/k. With no matches it still leaves the box.
+    if ((e.key === 'Enter' || e.key === 'ArrowDown') && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      e.target.blur();
+      if (this.currentRowOrderIds().length) this.moveRowFocus('top');
     }
   };
   scrollActiveFilterSuggestionIntoView() {
@@ -14699,7 +14750,6 @@ class Component extends DCLogic {
             weight: selected ? '600' : '450',
             color: selected ? (isDangerItem ? 'var(--danger-ink)' : 'var(--text-primary)') : 'var(--n41)',
             bg: selected ? (isDangerItem ? 'var(--danger-tint)' : 'var(--surface-selected)') : 'transparent',
-            hoverBg: selected ? (isDangerItem ? 'var(--danger-tint)' : 'var(--surface-selected)') : 'var(--surface-hover)',
             onPick: () => { if (d.id === 'aiAccess') this.openShareWithAiDialog(); this.setState({ projectPanelSection: d.id }); } };
         }),
         isNotes: activeProjectPanelSectionId === 'notes',
@@ -16465,7 +16515,7 @@ class Component extends DCLogic {
       tableBorderLeftOuter: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? '1px solid var(--surface)' : '1px solid var(--n34)'),
       tableBorderBottom: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? '1px solid var(--surface)' : '1px solid var(--n34)'),
       tableBorderRight: ROOM_MODE_CAPABILITIES ? 'none' : '1px solid var(--n34)',
-      tableCardMargin: ROOM_MODE_CAPABILITIES ? '0' : ('0 28px ' + (s.tableOverflow ? '14px' : '0px') + ' ' + (isFrozenActive ? '-1px' : '28px')),
+      tableCardMargin: ROOM_MODE_CAPABILITIES ? '0' : ('0 28px ' + (s.tableOverflow ? '26px' : '0px') + ' ' + (isFrozenActive ? '-1px' : '28px')),
       headerRowBg: 'var(--surface-header)',
       tableCornerBorder: ROOM_MODE_CAPABILITIES ? 'none' : '1px solid var(--n34)',
       tableRegionInset: isFrozenActive ? 'padding-left:28px;' : '',
@@ -16516,7 +16566,7 @@ class Component extends DCLogic {
       headerRadius: ROOM_MODE_CAPABILITIES ? '0px' : (isFrozenActive ? '0px' : (issues.length === 0 ? '8px' : '8px 8px 0px 0px')),
       headerGutterRadius: ROOM_MODE_CAPABILITIES ? '0px' : (isFrozenActive ? '0px' : (issues.length === 0 ? '8px 0px 0px 8px' : '8px 0px 0px 0px')),
       tableOverflow: s.tableOverflow,
-      tableBottomSpacer: s.tableOverflow ? '14px' : '0px',
+      tableBottomSpacer: s.tableOverflow ? '26px' : '0px',
       addIssue: this.addIssue,
       addItemOpen: s.addItemOpen,
       addItemCollapsed: !s.addItemOpen,

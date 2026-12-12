@@ -41,6 +41,9 @@
     [data-testid="row-drag-grip"]:hover, [data-testid="row-drag-grip"][data-dragging="true"] { opacity:1; color:var(--n43); }
     [data-testid="row-drag-grip"][data-dragging="true"] { cursor:grabbing; }
     body[data-row-dragging] [data-testid="row"]:hover [data-testid="row-drag-grip"]:not([data-dragging="true"]) { opacity:0; }
+    body[data-keyboard-nav] [data-testid="row"]:hover [data-testid="row-drag-grip"] { opacity:0; }
+    body[data-keyboard-nav] [data-testid="row"]:hover { background: var(--row-bg) !important; }
+    [data-testid="project-panel-nav-item"][aria-current="page"]:hover { background: var(--nav-bg) !important; }
     input:-webkit-autofill, textarea:-webkit-autofill, select:-webkit-autofill,
     input:-webkit-autofill:hover, textarea:-webkit-autofill:hover, select:-webkit-autofill:hover,
     input:-webkit-autofill:focus, textarea:-webkit-autofill:focus, select:-webkit-autofill:focus {
@@ -1107,7 +1110,7 @@
       </div>
 
       <sc-for list="{{ rows }}" as="row" hint-placeholder-count="9">
-        <div data-testid="row" data-row-num="{{ row.rowNumber }}" data-issue-id="{{ row.issue.id }}" data-keyboard-focused="{{ row.isKeyboardFocused }}" style="display:flex; align-items:stretch; min-height:34px; border-bottom: {{ row.rowBorderBottom }}; background: {{ row.rowBg }}; border-radius: {{ row.rowRadius }}; opacity: {{ row.dimOpacity }};" style-hover="background: var(--n38); --reveal:1;">
+        <div data-testid="row" data-row-num="{{ row.rowNumber }}" data-issue-id="{{ row.issue.id }}" data-keyboard-focused="{{ row.isKeyboardFocused }}" style="display:flex; align-items:stretch; min-height:34px; border-bottom: {{ row.rowBorderBottom }}; background: {{ row.rowBg }}; --row-bg: {{ row.rowBg }}; border-radius: {{ row.rowRadius }}; opacity: {{ row.dimOpacity }};" style-hover="background: var(--n38); --reveal:1;">
           <div data-testid="row-menu-wrap" style="width: {{ gutterWidth }}px; flex-shrink:0; box-sizing:border-box; display:flex; align-items:center; justify-content:center; position:relative; {{ row.gutterStickyStyle }}">
             <button data-testid="row-drag-grip" type="button" aria-label="Drag to reorder" title="Drag to reorder · Alt+↑/↓ to move" data-dragging="{{ row.isDragSource }}" sc-camel-on-mouse-down="{{ row.onGripMouseDown }}" style="position:absolute; {{ gripHitStyle }} top:50%; transform:translateY(-50%); height:28px; padding:0; margin:0; border:0; background:transparent; display:flex; align-items:center; justify-content:center; font:inherit;">
               <svg width="10" height="15" sc-camel-view-box="0 0 10 15" aria-hidden="true" style="flex-shrink:0;"><g fill="currentColor"><circle cx="2.5" cy="2.5" r="1.5"></circle><circle cx="7.5" cy="2.5" r="1.5"></circle><circle cx="2.5" cy="7.5" r="1.5"></circle><circle cx="7.5" cy="7.5" r="1.5"></circle><circle cx="2.5" cy="12.5" r="1.5"></circle><circle cx="7.5" cy="12.5" r="1.5"></circle></g></svg>
@@ -2715,7 +2718,7 @@
         <sc-for list="{{ note.navRows }}" as="nr" hint-placeholder-count="4">
           <sc-if value="{{ nr.isLabel }}" hint-placeholder-val="{{ false }}"><div data-testid="project-panel-nav-group" style="padding:10px 10px 6px; font-size:11px; font-weight:650; text-transform:uppercase; letter-spacing:0.05em; color:var(--text-secondary);">{{ nr.label }}</div></sc-if>
           <sc-if value="{{ nr.isDivider }}" hint-placeholder-val="{{ false }}"><div data-testid="project-panel-nav-divider" style="height:1px; background:var(--border-subtle); margin:12px 10px;"></div></sc-if>
-          <sc-if value="{{ nr.isItem }}" hint-placeholder-val="{{ true }}"><button type="button" data-testid="project-panel-nav-item" data-section-id="{{ nr.id }}" aria-current="{{ nr.ariaCurrent }}" sc-camel-on-click="{{ nr.onPick }}" style="display:flex; align-items:center; gap:8px; width:100%; box-sizing:border-box; text-align:left; border:none; padding:7px 10px; margin:0; border-radius:6px; font-family:inherit; font-size:13.5px; font-weight:{{ nr.weight }}; color: {{ nr.color }}; background: {{ nr.bg }}; cursor:pointer;" style-hover="background: {{ nr.hoverBg }};">
+          <sc-if value="{{ nr.isItem }}" hint-placeholder-val="{{ true }}"><button type="button" data-testid="project-panel-nav-item" data-section-id="{{ nr.id }}" aria-current="{{ nr.ariaCurrent }}" sc-camel-on-click="{{ nr.onPick }}" style="display:flex; align-items:center; gap:8px; width:100%; box-sizing:border-box; text-align:left; border:none; padding:7px 10px; margin:0; border-radius:6px; font-family:inherit; font-size:13.5px; font-weight:{{ nr.weight }}; color: {{ nr.color }}; background: {{ nr.bg }}; --nav-bg: {{ nr.bg }}; cursor:pointer;" style-hover="background: var(--surface-hover);">
             <span style="flex:1; min-width:0;">{{ nr.label }}</span>
             <sc-if value="{{ nr.configured }}" hint-placeholder-val="{{ false }}"><span style="width:6px; height:6px; border-radius:50%; background: {{ nr.dotColor }}; flex-shrink:0;"></span></sc-if>
           </button></sc-if>

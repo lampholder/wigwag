@@ -4050,3 +4050,18 @@ test('searchMatchQuality: exact (whole or last path segment) < starts-with < wor
   assert.equal(q('Nothing here', 'acme', false), -1);
   assert.equal(q('a/b', 'a/b', true), 0);
 });
+
+// Tracker 1c5f3310: squash stubs never act as a redaction on merge.
+test('unionByKey: a squashed stub loses to a full entry from either side; a real redaction still wins', () => {
+  const full = { id: 'h1', sortKey: 1, actor: 'a', value: 'old' };
+  const latest = { id: 'h2', sortKey: 2, actor: 'a', value: 'new' };
+  const squashedHistory = core.squashHistory([{ ...full, field: 'f' }, { ...latest, field: 'f' }]);
+  const stub = squashedHistory.find(h => h.id === 'h1');
+  assert.equal(stub.redacted, true);
+  assert.equal(stub.squashed, true);
+  assert.deepEqual(core.unionByKey([full], [stub], core.entryKey), [full]);
+  assert.deepEqual(core.unionByKey([stub], [full], core.entryKey), [full]);
+  const real = core.redactEntry(full);
+  assert.deepEqual(core.unionByKey([stub], [real], core.entryKey), [real]);
+  assert.deepEqual(core.unionByKey([full], [real], core.entryKey), [real]);
+});

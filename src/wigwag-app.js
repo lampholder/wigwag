@@ -2451,7 +2451,7 @@ class Component extends DCLogic {
       projectCodeEditing: false, projectCodeDraft: '', projectCodeError: '',
       projectNotesOpen: false, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: '', projectCommentDraft: '',
       deleteProjectConfirmOpen: false, deleteProjectNameDraft: '', confirmDialog: null,
-      selectedIssueIds: [], focusAnchorId: null, rowMoveAnnouncement: '', rowDrag: null,
+      selectedIssueIds: [], focusAnchorId: null, rowFocusVisible: false, rowMoveAnnouncement: '', rowDrag: null,
       bulkFieldMenuOpen: false, bulkFieldMenuColId: null, bulkTextDraft: '', bulkMultiDraft: {}
     }, after);
     this.checkForNewMentions(hydratedIssues);
@@ -3635,7 +3635,7 @@ class Component extends DCLogic {
         if (this.state.issueJsonViewOpen) { this.closeIssueJsonView(); return; }
         if (this.state.activeCell) { this.cancelEdit(); return; }
         if (this.state.foreignRef) { this.closeForeignSlideOver(); return; }
-        if (this.state.slideOverIssueId) { this.closeSlideOver(); return; }
+        if (this.state.slideOverIssueId) { const closedId = this.state.slideOverIssueId; this.closeSlideOver(); this.setState({ focusAnchorId: closedId }); return; }
         if (this.state.selectedIssueIds.length) { this.setState({ selectedIssueIds: [] }); return; }
         if (this.state.deleteProjectConfirmOpen) { this.setState({ deleteProjectConfirmOpen: false, deleteProjectNameDraft: '' }); return; }
         if (this.state.projectNotesOpen) { this.closeProjectNotes(); return; }
@@ -3646,6 +3646,49 @@ class Component extends DCLogic {
         e.preventDefault();
         this.setState({ widgetFilterOpen: true });
         return;
+      }
+      // Tracker 73842aae: "/" focuses the project filter on desktop too
+      // (not only in a room), and Cmd/Ctrl+F does in the desktop app --
+      // in a browser that would hijack the browser's own find.
+      if (!ROOM_MODE_CAPABILITIES && (!!ROOM_MODE_CAPABILITIES || !this.state.isMobileViewport)) {
+        const slash = !typingTarget && e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey;
+        const findKey = (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'f' || e.key === 'F') && this.isTauriWindowedRuntime();
+        if ((slash || findKey) && this.focusProjectFilter()) { e.preventDefault(); return; }
+      }
+      // "p" toggles the project panel (the header's Project button) -- same
+      // gating as the list keys below, except it also closes an open panel.
+      if (!typingTarget && e.key === 'p' && !e.metaKey && !e.ctrlKey && !e.altKey && (!!ROOM_MODE_CAPABILITIES || !this.state.isMobileViewport)) {
+        if (this.state.projectNotesOpen) { e.preventDefault(); this.closeProjectNotes(); return; }
+        if (this.listKeyboardNavAvailable()) { e.preventDefault(); this.toggleProjectNotes(); return; }
+      }
+      // Tracker de4e6784: vim-style list keys, only when no issue is open.
+      if (!typingTarget && !e.metaKey && !e.ctrlKey && !e.altKey && this.listKeyboardNavAvailable()) {
+        const k = e.key;
+        const plainArrow = (k === 'ArrowDown' || k === 'ArrowUp') && !e.shiftKey;
+        if (k === 'j' || k === 'k' || plainArrow) { e.preventDefault(); this.moveRowFocus((k === 'j' || k === 'ArrowDown') ? 1 : -1); return; }
+        if (k === 'J' || k === 'K') {
+          e.preventDefault();
+          // Unlike Shift+Down/Up, the row you start from is selected too,
+          // like vim's visual selection.
+          const start = this.focusedRowId();
+          if (start && !this.state.selectedIssueIds.includes(start)) this.setState(st => ({ selectedIssueIds: st.selectedIssueIds.concat([start]) }));
+          this.moveFocusAndExtendSelection(k === 'J' ? 1 : -1);
+          this.setState({ rowFocusVisible: true }, () => this.scrollFocusedRowIntoView());
+          return;
+        }
+        if (k === 'G') { e.preventDefault(); this.moveRowFocus('bottom'); return; }
+        if (k === 'g') {
+          e.preventDefault();
+          if (this._pendingG && Date.now() - this._pendingG < 800) { this._pendingG = 0; this.moveRowFocus('top'); }
+          else this._pendingG = Date.now();
+          return;
+        }
+        const onControl = e.target && e.target.closest && e.target.closest('button, a, select, [role=button]');
+        if ((k === 'Enter' || k === 'o') && !onControl) {
+          const id = this.focusedRowId();
+          if (id) { e.preventDefault(); this.openSlideOver(id); }
+          return;
+        }
       }
       if (!typingTarget && (e.key === 'x' || e.key === 'X') && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
@@ -3674,6 +3717,18 @@ class Component extends DCLogic {
       this.setState({ addItemOpen: true });
     };
     document.addEventListener('keydown', this._onGlobalKeyDown);
+    // Tracker 62b84b58: on macOS an Esc the page doesn't claim goes back to
+    // the window as "cancel", which a fullscreen window treats as "leave
+    // fullscreen". The desktop app always claims Esc (capture phase, so it
+    // runs whatever else handles the key); nothing here reads
+    // defaultPrevented. Fullscreen still exits via the green button, the
+    // View menu or Ctrl+Cmd+F.
+    this._onEscCapture = (e) => { if (e.key === 'Escape' && this.isTauriWindowedRuntime()) e.preventDefault(); };
+    window.addEventListener('keydown', this._onEscCapture, true);
+    // The keyboard row-focus highlight (tracker de4e6784) is for keyboard
+    // use only; any mouse press hides it again.
+    this._onRowFocusMouseDown = () => { if (this.state.rowFocusVisible) this.setState({ rowFocusVisible: false }); };
+    document.addEventListener('mousedown', this._onRowFocusMouseDown, true);
     this._onStorageEvent = (e) => {
       if (e.storageArea !== localStorage) return;
       if (e.key === PROJECTS_KEY) {
@@ -3960,6 +4015,8 @@ class Component extends DCLogic {
     document.removeEventListener('mousedown', this._onOutsideMouseDown, true);
     if (this._onTaskClick) document.removeEventListener('click', this._onTaskClick, true);
     document.removeEventListener('keydown', this._onGlobalKeyDown);
+    window.removeEventListener('keydown', this._onEscCapture, true);
+    document.removeEventListener('mousedown', this._onRowFocusMouseDown, true);
     window.removeEventListener('storage', this._onStorageEvent);
     if (this._docSyncChannel) this._docSyncChannel.close();
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
@@ -5460,7 +5517,7 @@ class Component extends DCLogic {
     columnFilters: {},
     columnFilterExcludedIds: [],
     selectedIssueIds: [],
-    focusAnchorId: null, rowMoveAnnouncement: '', rowDrag: null,
+    focusAnchorId: null, rowFocusVisible: false, rowMoveAnnouncement: '', rowDrag: null,
     bulkFieldMenuOpen: false,
     bulkCopyMenuOpen: false,
     bulkFieldMenuColId: null,
@@ -9538,6 +9595,46 @@ class Component extends DCLogic {
   // 'x' toggles the row at the keyboard focus anchor, defaulting to the
   // first visible row if nothing has been focused yet (a previous click,
   // 'x', or Shift+Up/Down all set the anchor).
+  // Tracker de4e6784: list keys only apply on the plain desktop grid, with
+  // no issue open and nothing else (dialog, menu, editor) taking keys.
+  listKeyboardNavAvailable() {
+    const s = this.state;
+    if (!(!!ROOM_MODE_CAPABILITIES || !this.state.isMobileViewport) || s.kanbanColId) return false;
+    return !(s.slideOverIssueId || s.foreignRef || s.globalSearchOpen || s.settingsOpen || s.projectNotesOpen || s.switcherOpen
+      || s.pendingMerge || s.confirmDialog || s.fieldEditorColId || s.ruleBuilderColId || s.activeCell || s.selectedCell
+      || s.addItemOpen || s.sourceViewOpen || s.issueJsonViewOpen || s.exportMenuOpen || s.openColMenuId || s.addFieldOpen
+      || s.pasteImportOpen || s.pasteMergeOpen || s.deleteProjectConfirmOpen);
+  }
+  focusedRowId() {
+    const ids = this.currentRowOrderIds();
+    return (this.state.focusAnchorId && ids.includes(this.state.focusAnchorId)) ? this.state.focusAnchorId : null;
+  }
+  // dir: 1 / -1, or 'top' / 'bottom'. With no focused row yet, the first
+  // press lands on the first row either way.
+  moveRowFocus(dir) {
+    const ids = this.currentRowOrderIds();
+    if (!ids.length) return;
+    const cur = this.focusedRowId();
+    let idx;
+    if (dir === 'top') idx = 0;
+    else if (dir === 'bottom') idx = ids.length - 1;
+    else if (!cur) idx = 0;
+    else idx = Math.max(0, Math.min(ids.length - 1, ids.indexOf(cur) + dir));
+    this.setState({ focusAnchorId: ids[idx], rowFocusVisible: true }, () => this.scrollFocusedRowIntoView());
+  }
+  scrollFocusedRowIntoView() {
+    const id = this.state.focusAnchorId;
+    if (!id) return;
+    const el = document.querySelector('[data-testid="row"][data-issue-id="' + (window.CSS && CSS.escape ? CSS.escape(id) : id) + '"]');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  }
+  focusProjectFilter() {
+    const el = document.querySelector('[data-testid="filter-input"]');
+    if (!el) return false;
+    el.focus();
+    if (el.select) el.select();
+    return true;
+  }
   toggleFocusedRowByKeyboard() {
     const orderedIds = this.currentRowOrderIds();
     if (!orderedIds.length) return;
@@ -14372,7 +14469,8 @@ class Component extends DCLogic {
       const cellsById = {};
       cells.forEach(c => { cellsById[c.colId] = c; });
       const rowIsSelected = selectedSet.has(issue.id);
-      const rowBg = rowIsSelected ? 'var(--c21)' : 'var(--surface)';
+      const rowIsKeyboardFocused = !!s.rowFocusVisible && s.focusAnchorId === issue.id && !s.slideOverIssueId;
+      const rowBg = rowIsSelected ? 'var(--c21)' : (rowIsKeyboardFocused ? 'var(--surface-selected)' : 'var(--surface)');
       const isLastRow = rowPos === issues.length - 1;
       const segments = s.columnOrder.map((id, i) => {
         const rowBorderLeft = (i === 0 || i === freezeIdx + 1) ? 'none' : '1px solid var(--n32)';
@@ -14389,7 +14487,8 @@ class Component extends DCLogic {
         dimOpacity: (s.rowDrag && s.rowDrag.issueId === issue.id) ? '0.38' : (issue.__dimmedByColumnFilter ? '0.5' : '1'),
         isDragSource: !!(s.rowDrag && s.rowDrag.issueId === issue.id),
         onGripMouseDown: (e) => this.rowGripMouseDown(issue.id, e),
-        rowBg, gutterStickyStyle: gutterStickyStyle(false, rowBg, isLastRow),
+        rowBg, gutterStickyStyle: gutterStickyStyle(false, rowBg, isLastRow) + (rowIsKeyboardFocused ? ' box-shadow: inset 3px 0 0 var(--accent-fill);' : ''),
+        isKeyboardFocused: rowIsKeyboardFocused ? 'true' : 'false',
         rowRadius: (isLastRow && !isFrozenActive) ? '0px 0px 8px 8px' : '0px',
         rowBorderBottom: isLastRow ? 'none' : '1px solid var(--border-subtle)',
         isSelected: rowIsSelected,
@@ -16135,7 +16234,6 @@ class Component extends DCLogic {
         this.setState(st => ({ exportMenuOpen: !st.exportMenuOpen, sendCopied: false, exportMenuAnchorRightPx: anchorRightPx, exportMenuAnchorTopPx: anchorTopPx }));
       },
       onExportJsonl: () => { this.buildSignedExportText('full').then(text => this.downloadTextFile(text, this.exportFilename(), 'application/x-jsonl')); this.setState({ exportMenuOpen: false }); },
-      onExportJsonlSquashed: () => { this.buildSignedExportText('squashed').then(text => this.downloadTextFile(text, this.exportFilename(), 'application/x-jsonl')); this.setState({ exportMenuOpen: false }); },
       onCopyToClipboard: () => {
         clearTimeout(this._sendCopiedTimer);
         this.buildSignedExportText('full')

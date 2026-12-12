@@ -7,6 +7,21 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
+// Tracker 1c5f3310: "Save light project file" is gone; the squashed form
+// lives on only inside "Save as interactive HTML", embedded as
+// window.__wigwagExportSnapshot. This pulls that JSONL back out.
+async function squashedExportLines(page) {
+  await page.locator('[data-testid=btn-export]').click();
+  const [dl] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('[data-testid=btn-export-html]').click(),
+  ]);
+  const html = require('fs').readFileSync(await dl.path(), 'utf8');
+  const m = html.match(/window\.__wigwagExportSnapshot = ([\s\S]*?);\/\*\/wigwag-export-snapshot\*\//);
+  if (!m) throw new Error('no embedded snapshot in the HTML export');
+  return JSON.parse(m[1]).trim().split('\n').map(l => JSON.parse(l));
+}
+
 // Builds a raw `{type:'issue', ...}` JSONL line in format v2's real
 // exported shape -- fields: {colId: {history: [...]}} -- for tests that
 // hand-construct a pasted/imported fixture file. parseJsonl only ever
@@ -108,12 +123,7 @@ test.describe('JSONL export/import', () => {
     await page.locator('div[style*="z-index: 75"]').getByText('Off track').click();
     await page.waitForTimeout(150);
 
-    await page.locator('[data-testid=btn-export]').click();
-    const downloadPromise = page.waitForEvent('download');
-    await page.locator('[data-testid=btn-export-jsonl-squashed]').click();
-    const download = await downloadPromise;
-    const fs = require('fs');
-    const lines = fs.readFileSync(await download.path(), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    const lines = await squashedExportLines(page);
     const issue1 = lines.find(l => l.type === 'issue' && l.id === 'i1');
     const ragEntries = issue1.fields.rag.history;
     // Seed data already has one RAG entry ("On track"); the two UI edits
@@ -143,12 +153,7 @@ test.describe('JSONL export/import', () => {
     await page.waitForTimeout(200);
     await expect(page.locator('[data-testid=col-header][data-col="rag"]')).toHaveCount(0);
 
-    await page.locator('[data-testid=btn-export]').click();
-    const downloadPromise = page.waitForEvent('download');
-    await page.locator('[data-testid=btn-export-jsonl-squashed]').click();
-    const download = await downloadPromise;
-    const fs = require('fs');
-    const lines = fs.readFileSync(await download.path(), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    const lines = await squashedExportLines(page);
     const issue1 = lines.find(l => l.type === 'issue' && l.id === 'i1');
     const ragEntries = issue1.fields.rag.history;
     expect(ragEntries.length).toBeGreaterThan(0);
@@ -435,13 +440,7 @@ test.describe('Redaction (two-signature squashing)', () => {
     await h.typeAndCommit(page, 'second note');
     await page.waitForTimeout(300);
 
-    await page.locator('[data-testid=btn-export]').click();
-    const [dl] = await Promise.all([
-      page.waitForEvent('download'),
-      page.locator('[data-testid=btn-export-jsonl-squashed]').click(),
-    ]);
-    const fs = require('fs');
-    const lines = fs.readFileSync(await dl.path(), 'utf8').trim().split('\n').map(l => JSON.parse(l));
+    const lines = await squashedExportLines(page);
     const fieldsLine = lines.find(l => l.type === 'fields');
     const issueLine = lines.find(l => l.type === 'issue' && l.id === 'i1');
     const mitigationEntries = issueLine.fields.mitigation.history;

@@ -3295,15 +3295,18 @@ test.describe('Share menu restructure', () => {
   // (clipboard-first), each row gets an icon, and the two file-save rows
   // are relabeled "Save full/light project file..." with copy describing
   // what they actually contain.
-  test('the Send menu lists Copy to clipboard / Save full project file / Save light project file / Save as interactive HTML, in that order, each with sub-copy', async ({ page }) => {
+  // Tracker 1c5f3310: "Save light project file" was dropped (confusing,
+  // and nobody had ever sent one); the full one is now just "Save project
+  // file".
+  test('the Send menu lists Copy to clipboard / Save project file / Save as interactive HTML, in that order, each with sub-copy', async ({ page }) => {
     await page.locator('[data-testid=btn-export]').click();
-    const items = page.locator('[data-testid=btn-copy-to-clipboard], [data-testid=btn-export-jsonl], [data-testid=btn-export-jsonl-squashed], [data-testid=btn-export-html]');
-    await expect(items).toHaveCount(4);
+    const items = page.locator('[data-testid=btn-copy-to-clipboard], [data-testid=btn-export-jsonl], [data-testid=btn-export-html]');
+    await expect(items).toHaveCount(3);
     const texts = (await items.allTextContents()).map(t => t.replace(/\s+/g, ' ').trim());
     expect(texts[0]).toBe('Copy to clipboard Paste straight into an email or chat');
-    expect(texts[1]).toBe('Save full project file… Everything, including full change history');
-    expect(texts[2]).toBe('Save light project file… Current state only — smaller, history squashed');
-    expect(texts[3]).toBe('Save as interactive HTML… A single page anyone can open in a browser');
+    expect(texts[1]).toBe('Save project file… Everything, including full change history');
+    expect(texts[2]).toBe('Save as interactive HTML… A single page anyone can open in a browser');
+    await expect(page.locator('[data-testid=btn-export-jsonl-squashed]')).toHaveCount(0);
     // CSV is no longer in this menu at all -- moved to the project panel's EXPORT section.
     await expect(page.locator('[data-testid=btn-export-csv]')).toHaveCount(0);
   });

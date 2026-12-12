@@ -101,19 +101,6 @@ test.describe('Merge provenance: signed export envelope', () => {
     expect(envelope.sig.sig).toBeTruthy();
   });
 
-  test('"Export as JSONL (squashed)" also carries a valid envelope', async ({ page }) => {
-    await page.locator('[data-testid=btn-export]').click();
-    const [dl] = await Promise.all([
-      page.waitForEvent('download'),
-      page.locator('[data-testid=btn-export-jsonl-squashed]').click(),
-    ]);
-    const fs = require('fs');
-    const text = fs.readFileSync(await dl.path(), 'utf8');
-    const envelope = JSON.parse(text.split('\n')[0]);
-    expect(envelope.type).toBe('wigwag.export');
-    expect(envelope.sig).toBeTruthy();
-  });
-
   test('"Copy to clipboard" also carries a valid envelope', async ({ page }) => {
     await page.locator('[data-testid=btn-export]').click();
     await page.locator('[data-testid=btn-copy-to-clipboard]').click();

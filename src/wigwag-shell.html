@@ -3544,7 +3544,7 @@ function squashHistory(history, fieldDefs) {
     if (!h.field) return h;
     const fieldDeleted = fieldDefs && !(h.field in fieldDefs);
     if (!fieldDeleted && keepIds.has(h.id)) return h;
-    return redactProjectEntry(h);
+    return h.redacted ? h : { ...redactProjectEntry(h), squashed: true };
   });
 }
 // Per-issue (format v2): squashes each field's OWN history array
@@ -3578,7 +3578,7 @@ function squashIssueFields(fields, fieldDefs) {
     if (isCommentStream) { squashed[colId] = { history }; continue; }
     const latest = history.reduce((a, b) => (b.sortKey > a.sortKey ? b : a));
     const fieldDeleted = fieldDefs && colId !== ISSUE_DELETED_FIELD_ID && colId !== RANK_FIELD_ID && !(colId in fieldDefs);
-    squashed[colId] = { history: history.map(h => (!fieldDeleted && h.id === latest.id) ? h : redactEntry(h)) };
+    squashed[colId] = { history: history.map(h => (!fieldDeleted && h.id === latest.id) ? h : (h.redacted ? h : { ...redactEntry(h), squashed: true })) };
   }
   return squashed;
 }
@@ -4166,13 +4166,19 @@ function entryKey(h) { return h.id || ('legacy|' + (h.sortKey || 0) + '|' + (h.a
 // Redaction is one-way (the stub still verifies via sig.redacted), so
 // without this a collaborator whose device still held the full entry kept
 // it on merge and their next push wrote the content back into the file.
+//
+// Tracker 1c5f3310: a squashed export's stubs (squashed: true) are NOT a
+// redaction -- squashing only thins a shared copy. Ranked below a full
+// entry, so a squashed file or HTML snapshot merged back into a full copy
+// can never wipe its history, and a full copy restores a squashed one.
+function entryMergeRank(h) { return h.redacted ? (h.squashed ? 0 : 2) : 1; }
 function unionByKey(localList, incomingList, keyFn) {
   const map = new Map();
   for (const item of localList) map.set(keyFn(item), item);
   for (const item of incomingList) {
     const key = keyFn(item);
     const have = map.get(key);
-    if (!have || (item.redacted && !have.redacted)) map.set(key, item);
+    if (!have || entryMergeRank(item) > entryMergeRank(have)) map.set(key, item);
   }
   return [...map.values()].sort((a, b) => (a.sortKey || 0) - (b.sortKey || 0));
 }

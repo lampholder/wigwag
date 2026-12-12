@@ -4079,3 +4079,20 @@ test.describe('add-item bar alignment', () => {
     });
   }
 });
+
+// Live-reported (Tom): the add-an-item bar was ~1px taller focused than
+// unfocused (input row 19px vs hint row 18px), so it jumped on focus. Both
+// rows are pinned to 18px now.
+test.describe('Add-an-item bar', () => {
+  test('is the same height collapsed, focused, and with text typed -- it never jumps', async ({ page }) => {
+    await h.gotoTracker(page);
+    const bar = page.locator('[data-testid=add-item-plus]').locator('..');
+    const height = () => bar.evaluate(el => el.getBoundingClientRect().height);
+    const collapsed = await height();
+    await bar.click();
+    await expect(page.locator('[data-testid=add-item-input]')).toBeFocused();
+    expect(await height()).toBe(collapsed);
+    await page.keyboard.type('A draft title');
+    expect(await height()).toBe(collapsed);
+  });
+});

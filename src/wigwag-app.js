@@ -2447,7 +2447,7 @@ class Component extends DCLogic {
       activeCell: null, selectedCell: null, editDraft: '', optionFilterQuery: '',
       slideOverIssueId: null, slideOverVisible: false, newCommentDraft: '', commentStreamDrafts: {}, editingCommentFieldId: null, editingCommentId: null, editCommentDraft: '',
       switcherOpen: false, unknownProjectCold: null, unknownProjectNotice: null,
-      trackerNameEditing: false, trackerNameDraft: '',
+      trackerNameEditing: false, trackerNameDraft: '', projectHeaderTitleEditing: false,
       projectCodeEditing: false, projectCodeDraft: '', projectCodeError: '',
       projectNotesOpen: false, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: '', projectCommentDraft: '',
       deleteProjectConfirmOpen: false, deleteProjectNameDraft: '', confirmDialog: null,
@@ -2602,15 +2602,16 @@ class Component extends DCLogic {
     if (!name) { this.cancelTrackerNameEdit(); return; }
     const meta = this.state.projects.find(m => m.id === this.state.projectId);
     const oldName = meta ? meta.name : '';
+    if (name === oldName) { this.cancelTrackerNameEdit(); return; }
     this.requireAttribution(() => {
       this.setState({
         projects: this.state.projects.map(m => m.id === this.state.projectId ? { ...m, name } : m),
-        trackerNameEditing: false, trackerNameDraft: ''
+        trackerNameEditing: false, trackerNameDraft: '', projectHeaderTitleEditing: false
       });
       if (name !== oldName) this.appendProjectHistory({ text: 'Renamed project from "' + oldName + '" to "' + name + '"', field: PROJECT_NAME_FIELD_ID, value: name });
     });
   }
-  cancelTrackerNameEdit() { this.setState({ trackerNameEditing: false, trackerNameDraft: '' }); }
+  cancelTrackerNameEdit() { this.setState({ trackerNameEditing: false, trackerNameDraft: '', projectHeaderTitleEditing: false }); }
   // Live-reported (Tom): a short, memorable project code ("SUP" rather
   // than a bare uuid prefix) -- same no-permission-gate norm as renaming
   // the project itself (requireAttribution is the only gate, same as
@@ -14717,8 +14718,24 @@ class Component extends DCLogic {
         hasMetaParent: !!metaParent && (!ROOM_MODE_CAPABILITIES || !!ROOM_MODE_CAPABILITIES.multiIdentity),
         metaParent,
         isGeneral: activeProjectPanelSectionId === 'general',
+        // Live-reported (Tom): after the tidy-up moved Rename into General,
+        // clicking the header title did nothing. It's click-to-edit again,
+        // like an issue title in the side panel: Enter or blur saves, Esc
+        // cancels.
+        headerTitle: {
+          isEditing: !!s.projectHeaderTitleEditing,
+          isReading: !s.projectHeaderTitleEditing,
+          draft: s.trackerNameDraft,
+          onClick: () => { this.startEditTrackerName(); this.setState({ projectHeaderTitleEditing: true }); },
+          onChange: e => this.onTrackerNameDraftChange(e),
+          onBlur: () => this.commitTrackerNameEdit(),
+          onKeyDown: e => {
+            if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); }
+            else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelTrackerNameEdit(); }
+          }
+        },
         general: {
-          nameValue: s.trackerNameEditing ? s.trackerNameDraft : (meta ? meta.name : ''),
+          nameValue: (s.trackerNameEditing && !s.projectHeaderTitleEditing) ? s.trackerNameDraft : (meta ? meta.name : ''),
           onNameFocus: () => { if (!this.state.trackerNameEditing) this.startEditTrackerName(); },
           onNameChange: e => this.onTrackerNameDraftChange(e),
           onNameBlur: () => this.commitTrackerNameEdit(),

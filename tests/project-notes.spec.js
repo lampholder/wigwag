@@ -317,6 +317,36 @@ test.describe('Project panel sections', () => {
     await expect(page.locator('[data-testid=delete-project-box-blurb]')).toHaveText('Removes the project and all its issues, comments and history from this device. Copies other people have synced are not affected.');
   });
 
+  // Live-reported (Tom): after the tidy-up the header title stopped being
+  // renamable. Click-to-edit, like an issue title in the side panel.
+  test('clicking the panel title renames in place: Enter saves, Esc cancels, blur saves', async ({ page }) => {
+    await page.locator('[data-testid=btn-notes]').click();
+    await page.waitForTimeout(300);
+    const title = page.locator('[data-testid=notes-project-title]');
+    const input = page.locator('[data-testid=project-title-input]');
+
+    await title.click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue('Delivery tracker');
+    await input.fill('Renamed from the header');
+    await input.press('Enter');
+    await expect(input).toHaveCount(0);
+    await expect(title).toHaveText('Renamed from the header');
+    await expect(page.locator('[data-testid=tracker-name-title]')).toContainText('Renamed from the header');
+    await expect(page.locator('[data-testid=notes-panel]')).toBeVisible();
+
+    await title.click();
+    await input.fill('discard me');
+    await input.press('Escape');
+    await expect(title).toHaveText('Renamed from the header');
+    await expect(page.locator('[data-testid=notes-panel]')).toBeVisible(); // Esc cancels the edit, not the panel
+
+    await title.click();
+    await input.fill('Saved on blur');
+    await page.locator('[data-testid=project-panel-section-heading]').click();
+    await expect(title).toHaveText('Saved on blur');
+  });
+
   test('reopening the panel always lands back on Notes, even after leaving it on a different section', async ({ page }) => {
     await page.locator('[data-testid=btn-notes]').click();
     await page.waitForTimeout(300);

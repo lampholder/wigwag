@@ -41,8 +41,16 @@
     [data-testid="row-drag-grip"]:hover, [data-testid="row-drag-grip"][data-dragging="true"] { opacity:1; color:var(--n43); }
     [data-testid="row-drag-grip"][data-dragging="true"] { cursor:grabbing; }
     body[data-row-dragging] [data-testid="row"]:hover [data-testid="row-drag-grip"]:not([data-dragging="true"]) { opacity:0; }
-    body[data-keyboard-nav] [data-testid="row"]:hover [data-testid="row-drag-grip"] { opacity:0; }
-    body[data-keyboard-nav] [data-testid="row"]:hover { background: var(--row-bg) !important; }
+    /* One row highlight for mouse and keyboard (see syncKeyboardNavBodyFlag): the hovered row and the
+       keyboard-focused row look identical. --row-hl is read by the row and
+       by its frozen (sticky) cells, so they highlight together. While
+       moving by keyboard the cursor hides and hover is ignored, so only
+       the keyboard row shows it. */
+    [data-testid="row"]:hover, [data-testid="row"][data-keyboard-focused="true"] { --row-hl: var(--n38); }
+    [data-testid="row"][data-keyboard-focused="true"] [data-testid="row-drag-grip"] { opacity:1; }
+    body[data-keyboard-nav] [data-testid="row"]:hover:not([data-keyboard-focused="true"]) { --row-hl: initial; }
+    body[data-keyboard-nav] [data-testid="row"]:hover:not([data-keyboard-focused="true"]) [data-testid="row-drag-grip"] { opacity:0; }
+    body[data-keyboard-nav], body[data-keyboard-nav] * { cursor:none !important; }
     [data-testid="project-panel-nav-item"][aria-current="page"]:hover { background: var(--nav-bg) !important; }
     input:-webkit-autofill, textarea:-webkit-autofill, select:-webkit-autofill,
     input:-webkit-autofill:hover, textarea:-webkit-autofill:hover, select:-webkit-autofill:hover,
@@ -1109,7 +1117,7 @@
       </div>
 
       <sc-for list="{{ rows }}" as="row" hint-placeholder-count="9">
-        <div data-testid="row" data-row-num="{{ row.rowNumber }}" data-issue-id="{{ row.issue.id }}" data-keyboard-focused="{{ row.isKeyboardFocused }}" style="display:flex; align-items:stretch; min-height:34px; border-bottom: {{ row.rowBorderBottom }}; background: {{ row.rowBg }}; --row-bg: {{ row.rowBg }}; border-radius: {{ row.rowRadius }}; opacity: {{ row.dimOpacity }};" style-hover="background: var(--n38); --reveal:1;">
+        <div data-testid="row" data-row-num="{{ row.rowNumber }}" data-issue-id="{{ row.issue.id }}" data-keyboard-focused="{{ row.isKeyboardFocused }}" style="display:flex; align-items:stretch; min-height:34px; border-bottom: {{ row.rowBorderBottom }}; background: var(--row-hl, {{ row.rowBg }}); border-radius: {{ row.rowRadius }}; opacity: {{ row.dimOpacity }};">
           <div data-testid="row-menu-wrap" style="width: {{ gutterWidth }}px; flex-shrink:0; box-sizing:border-box; display:flex; align-items:center; justify-content:center; position:relative; {{ row.gutterStickyStyle }}">
             <button data-testid="row-drag-grip" type="button" aria-label="Drag to reorder" title="Drag to reorder · Alt+↑/↓ to move" data-dragging="{{ row.isDragSource }}" sc-camel-on-mouse-down="{{ row.onGripMouseDown }}" style="position:absolute; {{ gripHitStyle }} top:50%; transform:translateY(-50%); height:28px; padding:0; margin:0; border:0; background:transparent; display:flex; align-items:center; justify-content:center; font:inherit;">
               <svg width="10" height="15" sc-camel-view-box="0 0 10 15" aria-hidden="true" style="flex-shrink:0;"><g fill="currentColor"><circle cx="2.5" cy="2.5" r="1.5"></circle><circle cx="7.5" cy="2.5" r="1.5"></circle><circle cx="2.5" cy="7.5" r="1.5"></circle><circle cx="7.5" cy="7.5" r="1.5"></circle><circle cx="2.5" cy="12.5" r="1.5"></circle><circle cx="7.5" cy="12.5" r="1.5"></circle></g></svg>

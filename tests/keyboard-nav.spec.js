@@ -230,3 +230,50 @@ test.describe('Keyboard: scrolling the focused row into view', () => {
     expect(await fullyShown(1)).toBe(true);
   });
 });
+
+// Live-requested (Tom): hover and keyboard focus are one highlight. The
+// keyboard row looks exactly like a hovered row, the cursor hides while
+// moving by keyboard, and keys carry on from the last row the mouse
+// highlighted.
+test.describe('Keyboard: one highlight for mouse and keyboard', () => {
+  test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
+  const bgOf = (page, num) => page.locator('[data-testid=row][data-row-num="' + num + '"]').evaluate(el => getComputedStyle(el).backgroundColor);
+
+  test('j starts from the hovered row; the keyboard row looks like a hovered one, grip included; the cursor hides', async ({ page }) => {
+    const row3 = page.locator('[data-testid=row][data-row-num="3"]');
+    const box = await row3.boundingBox();
+    await page.mouse.move(box.x + 200, box.y + box.height / 2);
+    await page.waitForTimeout(100);
+    const hoverBg = await bgOf(page, 3);
+    expect(hoverBg).not.toBe(await bgOf(page, 5));
+
+    await page.keyboard.press('j');
+    await expect(focused(page)).toHaveAttribute('data-row-num', '4');
+    expect(await bgOf(page, 4)).toBe(hoverBg);
+    expect(await bgOf(page, 3)).toBe(await bgOf(page, 5)); // the row under the hidden cursor is plain
+    await expect(page.locator('[data-testid=row][data-row-num="4"] [data-testid=row-drag-grip]')).toHaveCSS('opacity', '1');
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=row]')).cursor)).toBe('none');
+
+    // Moving the mouse hands the highlight back to it, and the cursor returns.
+    await page.mouse.move(box.x + 240, box.y + box.height / 2);
+    await expect(focused(page)).toHaveCount(0);
+    expect(await bgOf(page, 3)).toBe(hoverBg);
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=row]')).cursor)).not.toBe('none');
+  });
+
+  test('keys carry on from the last row the mouse highlighted, even after the mouse leaves the table', async ({ page }) => {
+    await page.keyboard.press('j');
+    await page.keyboard.press('j');
+    await expect(focused(page)).toHaveAttribute('data-row-num', '2');
+    const row5 = page.locator('[data-testid=row][data-row-num="5"]');
+    const box = await row5.boundingBox();
+    await page.mouse.move(box.x + 200, box.y + box.height / 2, { steps: 4 });
+    await page.mouse.move(5, 5, { steps: 1 });
+    await page.keyboard.press('k');
+    await expect(focused(page)).toHaveAttribute('data-row-num', '4');
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-testid=slideover]')).toBeVisible();
+    const id4 = await page.locator('[data-testid=row][data-row-num="4"]').getAttribute('data-issue-id');
+    expect(page.url()).toContain(encodeURIComponent(id4));
+  });
+});

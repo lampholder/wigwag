@@ -3673,9 +3673,9 @@ class Component extends DCLogic {
           e.preventDefault();
           // Unlike Shift+Down/Up, the row you start from is selected too,
           // like vim's visual selection.
-          const start = this.focusedRowId();
+          const start = this.keyboardBaseRowId();
           if (start && !this.state.selectedIssueIds.includes(start)) this.setState(st => ({ selectedIssueIds: st.selectedIssueIds.concat([start]) }));
-          this.moveFocusAndExtendSelection(k === 'J' ? 1 : -1);
+          this.moveFocusAndExtendSelection(k === 'J' ? 1 : -1, start);
           this.setState({ rowFocusVisible: true }, () => this.scrollFocusedRowIntoView());
           return;
         }
@@ -3688,7 +3688,7 @@ class Component extends DCLogic {
         }
         const onControl = e.target && e.target.closest && e.target.closest('button, a, select, [role=button]');
         if ((k === 'Enter' || k === 'o') && !onControl) {
-          const id = this.focusedRowId();
+          const id = this.keyboardBaseRowId();
           if (id) { e.preventDefault(); this.openSlideOver(id); }
           return;
         }
@@ -3736,6 +3736,10 @@ class Component extends DCLogic {
     this._onRowFocusMouseDown = () => { if (this.state.rowFocusVisible) this.setState({ rowFocusVisible: false }); };
     document.addEventListener('mousedown', this._onRowFocusMouseDown, true);
     this._onRowFocusMouseMove = (e) => {
+      // Remembers the last row the mouse was over, so keyboard movement
+      // carries on from where the mouse left the highlight.
+      const hoverRow = e.target && e.target.closest ? e.target.closest('[data-testid="row"]') : null;
+      if (hoverRow) this._hoverRowId = hoverRow.getAttribute('data-issue-id');
       const last = this._lastMousePos;
       this._lastMousePos = { x: e.clientX, y: e.clientY };
       if (!this.state.rowFocusVisible || !last) return;
@@ -5295,6 +5299,18 @@ class Component extends DCLogic {
       });
     });
   }
+  // Scrolls the table just enough that a cell's editor sits fully clear of
+  // the 22px bottom fade (as scrollFocusedRowIntoView does for rows); an
+  // editor taller than the view keeps its top under the column header.
+  keepCellEditorInView(el, wrap) {
+    const r = el.getBoundingClientRect();
+    const w = wrap.getBoundingClientRect();
+    const header = wrap.querySelector('[data-testid="col-header"]');
+    const topLimit = Math.max(w.top, header ? header.getBoundingClientRect().bottom : w.top) + 4;
+    const bottomLimit = w.bottom - 22 - 4;
+    if (r.bottom > bottomLimit) wrap.scrollTop += Math.min(r.bottom - bottomLimit, Math.max(0, r.top - topLimit));
+    else if (r.top < topLimit) wrap.scrollTop -= (topLimit - r.top);
+  }
   autoGrowTextareas() {
     const MAX_HEIGHT = 300;
     document.querySelectorAll('[data-testid="new-comment-input"], [data-testid="comment-edit-input"], [data-testid="text-field-edit-textarea"]').forEach(el => {
@@ -5306,6 +5322,13 @@ class Component extends DCLogic {
       // Measured at height:0 so a stretched textarea's scrollHeight
       // (never less than its clientHeight) can't ratchet min-height up.
       if (el.closest('[data-testid="field-cell"]')) {
+        // Measuring at height 0 briefly shrinks the row, and on the last
+        // rows that shrinks the table enough for the browser to clamp its
+        // scroll position -- which then stayed clamped, so each keystroke
+        // jumped the table up and left the editor below the visible area.
+        // Restore the scroll position, then keep the editor in view.
+        const wrap = el.closest('[data-testid="table-scroll-wrap"]');
+        const savedTop = wrap ? wrap.scrollTop : 0;
         el.style.minHeight = '0';
         el.style.height = '0';
         const contentHeight = el.scrollHeight + (el.offsetHeight - el.clientHeight);
@@ -5313,6 +5336,10 @@ class Component extends DCLogic {
         el.style.minHeight = Math.max(34, Math.min(contentHeight, MAX_HEIGHT)) + 'px';
         el.style.overflowY = contentHeight > MAX_HEIGHT ? 'auto' : 'hidden';
         el.__grownFor = el.value;
+        if (wrap) {
+          wrap.scrollTop = savedTop;
+          if (document.activeElement === el) this.keepCellEditorInView(el, wrap);
+        }
         return;
       }
       el.style.height = 'auto';
@@ -9637,12 +9664,24 @@ class Component extends DCLogic {
     const ids = this.currentRowOrderIds();
     return (this.state.focusAnchorId && ids.includes(this.state.focusAnchorId)) ? this.state.focusAnchorId : null;
   }
+  // The row keyboard keys act from. Hover and keyboard focus are one
+  // highlight: when the keyboard isn't already driving it, the last row
+  // the mouse highlighted is where j/k/J/K/Enter start. Each use consumes
+  // the remembered hover, so a stale one never overrides later keyboard
+  // movement.
+  keyboardBaseRowId() {
+    const ids = this.currentRowOrderIds();
+    const hover = this._hoverRowId;
+    this._hoverRowId = null;
+    if (!this.state.rowFocusVisible && hover && ids.includes(hover)) return hover;
+    return this.focusedRowId();
+  }
   // dir: 1 / -1, or 'top' / 'bottom'. With no focused row yet, the first
   // press lands on the first row either way.
   moveRowFocus(dir) {
     const ids = this.currentRowOrderIds();
     if (!ids.length) return;
-    const cur = this.focusedRowId();
+    const cur = this.keyboardBaseRowId();
     let idx;
     if (dir === 'top') idx = 0;
     else if (dir === 'bottom') idx = ids.length - 1;
@@ -9691,7 +9730,7 @@ class Component extends DCLogic {
   toggleFocusedRowByKeyboard() {
     const orderedIds = this.currentRowOrderIds();
     if (!orderedIds.length) return;
-    const targetId = (this.state.focusAnchorId && orderedIds.includes(this.state.focusAnchorId)) ? this.state.focusAnchorId : orderedIds[0];
+    const targetId = this.keyboardBaseRowId() || orderedIds[0];
     this.toggleRowSelection(targetId);
   }
   // Shift+Up/Down: moves the anchor itself one row at a time and unions
@@ -9701,11 +9740,12 @@ class Component extends DCLogic {
   // adding the next row; reversing direction adds the row on the other
   // side rather than shrinking the far end. Good enough for the
   // "extend by a few rows via keyboard" case this exists for.
-  moveFocusAndExtendSelection(direction) {
+  moveFocusAndExtendSelection(direction, fromId) {
     const orderedIds = this.currentRowOrderIds();
     if (!orderedIds.length) return;
     const s = this.state;
-    const curIdx = s.focusAnchorId ? orderedIds.indexOf(s.focusAnchorId) : -1;
+    const baseId = fromId || s.focusAnchorId;
+    const curIdx = baseId ? orderedIds.indexOf(baseId) : -1;
     const fromIdx = curIdx === -1 ? 0 : curIdx;
     const nextIdx = Math.max(0, Math.min(orderedIds.length - 1, fromIdx + direction));
     const nextId = orderedIds[nextIdx];
@@ -14496,11 +14536,11 @@ class Component extends DCLogic {
       const g = freezeGeom[fid];
       const bottomBorder = (isFrozenActive && isLastRow) ? ' border-bottom:' + (g ? darkBorder : lightBorder) + ';' : '';
       if (!g) return bottomBorder;
-      return 'position:sticky; left:' + g.left + 'px; z-index:5; background:' + rowBg + ';' + bottomBorder + (g.isBoundary ? ' border-right:' + darkBorder + ';' : '');
+      return 'position:sticky; left:' + g.left + 'px; z-index:5; background:var(--row-hl, ' + rowBg + ');' + bottomBorder + (g.isBoundary ? ' border-right:' + darkBorder + ';' : '');
     };
     const gutterStickyStyle = (isHeader, rowBg, isLastRow) => {
       if (!isFrozenActive) return '';
-      return 'position:sticky; left:0px; z-index:' + (isHeader ? 50 : 5) + '; background:' + (isHeader ? 'var(--surface-header)' : rowBg) + '; border-left:' + darkBorder + ';' + (isHeader ? ' border-top:' + darkBorder + ';' : '') + ((isLastRow || (isHeader && issues.length === 0)) ? ' border-bottom:' + darkBorder + ';' : '');
+      return 'position:sticky; left:0px; z-index:' + (isHeader ? 50 : 5) + '; background:' + (isHeader ? 'var(--surface-header)' : 'var(--row-hl, ' + rowBg + ')') + '; border-left:' + darkBorder + ';' + (isHeader ? ' border-top:' + darkBorder + ';' : '') + ((isLastRow || (isHeader && issues.length === 0)) ? ' border-bottom:' + darkBorder + ';' : '');
     };
     const headerSegments = s.columnOrder.map((id, i) => {
       const borderLeft = (i === 0 || i === freezeIdx + 1) ? 'none' : '1px solid var(--n28)';
@@ -14549,7 +14589,9 @@ class Component extends DCLogic {
       cells.forEach(c => { cellsById[c.colId] = c; });
       const rowIsSelected = selectedSet.has(issue.id);
       const rowIsKeyboardFocused = !!s.rowFocusVisible && s.focusAnchorId === issue.id && !s.slideOverIssueId;
-      const rowBg = rowIsSelected ? 'var(--c21)' : (rowIsKeyboardFocused ? 'var(--surface-selected)' : 'var(--surface)');
+      // The keyboard-focused row's highlight comes from CSS (--row-hl), the
+      // same one hover uses, so mouse and keyboard look identical.
+      const rowBg = rowIsSelected ? 'var(--c21)' : 'var(--surface)';
       const isLastRow = rowPos === issues.length - 1;
       const segments = s.columnOrder.map((id, i) => {
         const rowBorderLeft = (i === 0 || i === freezeIdx + 1) ? 'none' : '1px solid var(--n32)';
@@ -14566,7 +14608,7 @@ class Component extends DCLogic {
         dimOpacity: (s.rowDrag && s.rowDrag.issueId === issue.id) ? '0.38' : (issue.__dimmedByColumnFilter ? '0.5' : '1'),
         isDragSource: !!(s.rowDrag && s.rowDrag.issueId === issue.id),
         onGripMouseDown: (e) => this.rowGripMouseDown(issue.id, e),
-        rowBg, gutterStickyStyle: gutterStickyStyle(false, rowBg, isLastRow) + (rowIsKeyboardFocused ? ' box-shadow: inset 3px 0 0 var(--accent-fill);' : ''),
+        rowBg, gutterStickyStyle: gutterStickyStyle(false, rowBg, isLastRow),
         isKeyboardFocused: rowIsKeyboardFocused ? 'true' : 'false',
         rowRadius: (isLastRow && !isFrozenActive) ? '0px 0px 8px 8px' : '0px',
         rowBorderBottom: isLastRow ? 'none' : '1px solid var(--border-subtle)',

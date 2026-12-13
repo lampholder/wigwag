@@ -5173,24 +5173,26 @@ class Component extends DCLogic {
   // same data-raw-text-attribute + innerHTML pattern, since the template
   // engine HTML-escapes every {{ }} interpolation (see the comment above
   // escapeHtml()).
-  // In a table cell ('cell' mode) only the box ticks -- the item's text
-  // still selects/edits the cell. In the slide-over ('line' mode) the
-  // whole line ticks, except a link inside it, which still opens.
+  // Only the box ticks, in a table cell ('cell' mode) and in the
+  // slide-over ('panel' mode) alike -- the item's text selects/edits the
+  // field like any other text (tracker 2850af34: when the slide-over
+  // ticked on a click anywhere on the line, an all-checklist field had
+  // nowhere left to click to edit it). The slide-over's bigger box also
+  // ticks from the gutter around it, left of the item's text.
   handleTaskClick(e) {
     const t = e.target;
     if (!t || !t.closest) return;
     const host = t.closest('[data-task-mode]');
     if (!host) return;
     const mode = host.getAttribute('data-task-mode');
-    if (mode !== 'cell' && mode !== 'line') return;
+    if (mode !== 'cell' && mode !== 'panel') return;
     let line = null;
-    const box = t.closest('.md-task-box');
-    if (box) line = box.getAttribute('data-task-line');
-    else if (mode === 'line') {
-      if (t.closest('a, .wigwag-ref-pill')) return;
-      const li = t.closest('.md-task');
-      if (li && host.contains(li)) line = li.getAttribute('data-task-line');
+    let box = t.closest('.md-task-box');
+    if (!box && mode === 'panel' && t.classList && t.classList.contains('md-task') && host.contains(t)) {
+      const text = t.querySelector(':scope > .md-task-text');
+      if (text && e.clientX < text.getBoundingClientRect().left) box = t.querySelector(':scope > .md-task-box');
     }
+    if (box) line = box.getAttribute('data-task-line');
     if (line == null) return;
     e.stopPropagation();
     e.preventDefault(); // state, not the DOM, decides the box -- the re-render shows the result
@@ -5217,7 +5219,7 @@ class Component extends DCLogic {
     document.querySelectorAll('[data-testid="comment-md"], [data-testid="notes-body"], [data-testid="project-comment-md"], [data-testid="text-field-md"]').forEach(el => {
       const raw = el.getAttribute('data-raw-text') || '';
       // Checklists (tracker f900d357): only an element that opts in via
-      // data-task-mode ('cell'/'line', set on text-field cells and the
+      // data-task-mode ('cell'/'panel', set on text-field cells and the
       // slide-over's text fields) renders checkboxes -- comments, notes and
       // comment streams carry no such attribute and render as before.
       const taskMode = el.getAttribute('data-task-mode') || 'off';
@@ -9373,6 +9375,17 @@ class Component extends DCLogic {
   // through to the textarea's own default behavior, not intercepted
   // here), Cmd/Ctrl+Enter commits via the same blur -> commitEdit() path
   // every other field type already uses, Escape cancels.
+  // The one hint every multi-line editor shows (tracker 2850af34), so the
+  // keys are the same and visible everywhere. The Issues field inverts
+  // Enter on purpose, so it has its own.
+  multilineEditHint() {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+    return (mac ? '⌘↵' : 'Ctrl+Enter') + ' to save · Esc to cancel';
+  }
+  issuesFieldEditHint() {
+    const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+    return '↵ to save · ' + (mac ? '⌘↵' : 'Ctrl+Enter') + ' for a new line · Esc to cancel';
+  }
   handleMarkdownEditKey(e, issueId, colId) {
     if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.target.blur(); }
     else if (e.key === 'Escape') { e.stopPropagation(); this.cancelEdit(); }
@@ -10732,17 +10745,29 @@ class Component extends DCLogic {
     setTimeout(() => this.setState({ projectNotesVisible: true }), 20);
   }
   closeProjectNotes = () => {
+    if (this.state.projectNoteEditing) this.saveNoteEdit();
     this.setState({ projectNotesVisible: false, projectCommentDraft: '', projectLinkCopyLabel: 'Copy link' });
     setTimeout(() => this.setState(s => (s.projectNotesVisible ? {} : { projectNotesOpen: false, projectNoteEditing: false })), 280);
   };
   startNoteEdit() { this.setState(s => ({ projectNoteEditing: true, projectNoteDraft: s.projectNotes })); }
   cancelNoteEdit() { this.setState(s => ({ projectNoteEditing: false, projectNoteDraft: s.projectNotes })); }
-  // Closing the panel discards unsaved edits (closeProjectNotes never
-  // touches projectNotes) -- only this commits.
+  // One editing model (tracker 2850af34): notes edit like a text field --
+  // click to edit, click away (blur), Cmd/Ctrl+Enter or closing the panel
+  // saves, Esc reverts. Saving unchanged text records nothing, so just
+  // clicking in and out never adds a "Notes updated" entry.
   saveNoteEdit() {
+    if (!this.state.projectNoteEditing) return;
     const text = this.translateWigwagLinksInText(this.state.projectNoteDraft);
     this.setState({ projectNoteEditing: false });
+    if (text === (this.state.projectNotes || '')) return;
     this.appendProjectHistory({ text: 'Notes updated', field: PROJECT_NOTES_FIELD_ID, value: text });
+  }
+  // A blur only counts as "clicked away" while the window still has focus:
+  // switching apps, or the file picker the attach button opens, blurs the
+  // textarea too, and neither should end the edit.
+  onNoteDraftBlur() {
+    if (typeof document.hasFocus === 'function' && !document.hasFocus()) return;
+    this.saveNoteEdit();
   }
   postProjectComment() {
     const text = this.translateWigwagLinksInText((this.state.projectCommentDraft || '').trim());
@@ -13378,6 +13403,7 @@ class Component extends DCLogic {
       // line, never a file.
       const isAttachable = !!def && def.type === 'text';
       return { isText: true, isEditing: true, isDisplay: false, isMultiline, isPlainInput: !isMultiline, inputValue: s.editDraft, onCellClick: undefined,
+        editHint: isMultiIssueField ? this.issuesFieldEditHint() : this.multilineEditHint(),
         onInputChange: e => this.setState({ editDraft: e.target.value }),
         onInputPaste: isAttachable
           ? (e => this.handleComposerPaste(e, v => this.setState({ editDraft: v }), f => this.attachFilesToTextField(f)))
@@ -13485,15 +13511,16 @@ class Component extends DCLogic {
     // comment above escapeHtml() for why this can't just be a {{ }} prop).
     if (def && def.type === 'text') {
       // Checklists (tracker f900d357): task lines render as checkboxes --
-      // 'cell' mode (only the box ticks) in the table, 'line' mode (the
-      // whole line ticks) in the slide-over; the template picks which.
+      // 'cell' mode in the table, 'panel' mode (a bigger box) in the
+      // slide-over; the template picks which. Either way only the box
+      // ticks (tracker 2850af34).
       // A bound field renders none (ticking would override its source),
       // a read-only cell renders them disabled.
       const progress = isBoundField ? { done: 0, total: 0 } : taskListProgress(currentText);
       const progressComplete = progress.total > 0 && progress.done === progress.total;
       return { isText: true, isEditing: false, isDisplay: true, isLoading: false, isRef: false, isPlain: false,
         isMarkdownText: true, isEmptyMarkdown: !currentText, hasMarkdown: !!currentText, rawText: currentText,
-        taskModeCell: isBoundField ? 'off' : 'cell', taskModeLine: isBoundField ? 'off' : 'line',
+        taskModeCell: isBoundField ? 'off' : 'cell', taskModePanel: isBoundField ? 'off' : 'panel',
         taskIssueId: issue.id, taskColId: colId, taskLocked: readOnly ? 'true' : 'false',
         hasTaskProgress: progress.total > 0, taskProgressComplete: progressComplete, taskProgressIncomplete: !progressComplete,
         taskProgressLabel: progress.done + '/' + progress.total,
@@ -14799,13 +14826,16 @@ class Component extends DCLogic {
         onDraftDrop: e => this.onComposerDrop(e, f => this.attachFilesToNotes(f)),
         onAttachClick: () => { const el = document.querySelector('[data-testid="notes-attach-input"]'); if (el) el.click(); },
         onAttachInputChange: e => { this.attachFilesToNotes(e.target.files); e.target.value = ''; },
+        onDraftBlur: () => this.onNoteDraftBlur(),
+        editHint: this.multilineEditHint(),
+        // Keeps focus in the textarea, so pressing the button isn't a
+        // click-away that saves and closes the editor first.
+        onAttachMouseDown: e => e.preventDefault(),
         onDraftKeyDown: e => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.saveNoteEdit(); }
           else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelNoteEdit(); }
         },
         onStartEdit: e => { if (e && e.target.closest && e.target.closest('a')) return; this.startNoteEdit(); },
-        onCancelEdit: () => this.cancelNoteEdit(),
-        onSaveEdit: () => this.saveNoteEdit(),
         isEmpty: !trimmedNotes,
         hasNotes: !!trimmedNotes,
         rawNotes,
@@ -14817,6 +14847,7 @@ class Component extends DCLogic {
         editCommentDraft: s.editProjectCommentDraft,
         onEditCommentDraftChange: e => this.setState({ editProjectCommentDraft: e.target.value }),
         onEditCommentPaste: e => this.handleMarkdownLinkPaste(e, v => this.setState({ editProjectCommentDraft: v })),
+        editCommentHint: this.multilineEditHint(),
         onEditCommentKeyDown: e => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); this.saveEditProjectComment(); }
           else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.cancelEditProjectComment(); }
@@ -16632,6 +16663,7 @@ class Component extends DCLogic {
       onCommentDragOver: e => this.onCommentDragOver(e),
       onCommentDrop: e => this.onCommentDrop(e),
       editCommentDraft: s.editCommentDraft,
+      editCommentHint: this.multilineEditHint(),
       onEditCommentDraftChange: e => this.setState({ editCommentDraft: e.target.value }),
       onEditCommentPaste: e => this.handleMarkdownLinkPaste(e, v => this.setState({ editCommentDraft: v })),
       onEditCommentKeyDown: e => {

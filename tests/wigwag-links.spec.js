@@ -423,9 +423,9 @@ test.describe('wigwag: links -- prose (comments, notes, multiline text fields)',
 
   test('project notes translate an embedded raw link on save', async ({ page }) => {
     await h.openProjectPanel(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.fill('[data-testid=notes-textarea]', 'Kickoff notes: http://localhost:8935/wigwag.html#/project/demo-milestone/issue/i1');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await expect.poll(async () => (await h.readActiveMilestoneDoc(page)).projectNotes).toBe('Kickoff notes: wigwag:/project/demo-milestone/issue/i1');
   });
 

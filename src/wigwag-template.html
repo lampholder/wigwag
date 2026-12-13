@@ -116,11 +116,10 @@
     [data-task-mode="cell"]:has(.md-task-box) { padding:3px 3px 0; margin:-3px -3px 0; }
     .md-body-oneline[data-task-mode="cell"]:has(.md-task-box) { padding-bottom:3px; margin-bottom:-3px; }
     [data-task-mode="cell"] .md-task-box:hover:not(:disabled) { box-shadow:0 0 0 3px color-mix(in oklch, var(--accent-fill) 22%, transparent); }
-    [data-task-mode="line"] li.md-task { padding:2px 6px 2px 30px; margin:0 -6px 2px; border-radius:6px; cursor:pointer; }
-    [data-task-mode="line"] li.md-task:hover:not(:has(li.md-task:hover)):not(:has(> .md-task-box:disabled)) { background:var(--surface-hover); }
-    [data-task-mode="line"] li.md-task:has(> .md-task-box:disabled) { cursor:default; }
-    [data-task-mode="line"] li.md-task:hover > .md-task-box:not(:checked):not(:disabled) { border-color:var(--text-secondary); }
-    [data-task-mode="line"] .md-task-box { left:6px; top:calc(2px + 0.5lh - 6.5px); width:15px; height:15px; border-radius:4px; }
+    [data-task-mode="panel"] li.md-task { padding:2px 6px 2px 30px; margin:0 -6px 2px; }
+    [data-task-mode="panel"] .md-task-box { left:6px; top:calc(2px + 0.5lh - 6.5px); width:15px; height:15px; border-radius:4px; }
+    [data-task-mode="panel"] .md-task-box:hover:not(:disabled) { box-shadow:0 0 0 4px color-mix(in oklch, var(--accent-fill) 22%, transparent); }
+    [data-task-mode="panel"] .md-task-box:hover:not(:checked):not(:disabled) { border-color:var(--text-secondary); }
     /* Wrap text off: lists flow inline like paragraphs already do (see
        .md-body-oneline p above), so the cell really is one line with an
        ellipsis -- a block list used to show every item regardless. */
@@ -2305,11 +2304,13 @@
                 <sc-if value="{{ slideOver.description.cell.isEditing }}" hint-placeholder-val="{{ false }}">
                   <sc-if value="{{ slideOver.description.cell.isPlainInput }}" hint-placeholder-val="{{ true }}">
                     <input sc-camel-auto-focus="{{ true }}" value="{{ slideOver.description.cell.inputValue }}" sc-camel-on-change="{{ slideOver.description.cell.onInputChange }}" sc-camel-on-blur="{{ slideOver.description.cell.onInputBlur }}" sc-camel-on-key-down="{{ slideOver.description.cell.onInputKeyDown }}" style="width:100%; box-sizing:border-box; padding:7px 9px; border:2px solid var(--accent-fill); border-radius:2px; font-size:13.5px; font-family:inherit; outline:none; background:transparent;">
+                    <span style="position:relative; display:block;"><span style="position:absolute; right:-1px; bottom:-1px; width:7px; height:7px; background: var(--accent-fill); z-index:21; cursor:nwse-resize;"></span></span>
                   </sc-if>
                   <sc-if value="{{ slideOver.description.cell.isMultiline }}" hint-placeholder-val="{{ false }}">
-                    <textarea data-testid="text-field-edit-textarea" sc-camel-auto-focus="{{ true }}" value="{{ slideOver.description.cell.inputValue }}" sc-camel-on-change="{{ slideOver.description.cell.onInputChange }}" sc-camel-on-paste="{{ slideOver.description.cell.onInputPaste }}" sc-camel-on-drag-over="{{ slideOver.description.cell.onInputDragOver }}" sc-camel-on-drop="{{ slideOver.description.cell.onInputDrop }}" sc-camel-on-blur="{{ slideOver.description.cell.onInputBlur }}" sc-camel-on-key-down="{{ slideOver.description.cell.onInputKeyDown }}" style="width:100%; min-height:80px; box-sizing:border-box; padding:7px 9px; border:2px solid var(--accent-fill); border-radius:2px; font-size:13.5px; font-family:inherit; outline:none; resize:vertical;"></textarea>
+                    <div style="position:relative;"><textarea data-testid="text-field-edit-textarea" sc-camel-auto-focus="{{ true }}" value="{{ slideOver.description.cell.inputValue }}" sc-camel-on-change="{{ slideOver.description.cell.onInputChange }}" sc-camel-on-paste="{{ slideOver.description.cell.onInputPaste }}" sc-camel-on-drag-over="{{ slideOver.description.cell.onInputDragOver }}" sc-camel-on-drop="{{ slideOver.description.cell.onInputDrop }}" sc-camel-on-blur="{{ slideOver.description.cell.onInputBlur }}" sc-camel-on-key-down="{{ slideOver.description.cell.onInputKeyDown }}" style="display:block; width:100%; min-height:80px; box-sizing:border-box; padding:7px 9px; border:2px solid var(--accent-fill); border-radius:2px; font-size:13.5px; font-family:inherit; outline:none; resize:vertical;"></textarea><span style="position:absolute; right:-1px; bottom:-1px; width:7px; height:7px; background: var(--accent-fill); z-index:21; cursor:nwse-resize;"></span></div>
+                    <div data-testid="text-field-edit-hint" style="margin-top:4px; font-size:11.5px; color:var(--text-tertiary);">{{ slideOver.description.cell.editHint }}</div>
                   </sc-if>
-                  <span style="position:absolute; right:-1px; bottom:-1px; width:7px; height:7px; background: var(--accent-fill); z-index:21; cursor:nwse-resize;"></span>
+
                 </sc-if>
                 <sc-if value="{{ slideOver.description.cell.isDisplay }}">
                   <sc-if value="{{ slideOver.description.cell.isLoading }}" hint-placeholder-val="{{ false }}">
@@ -2339,7 +2340,7 @@
                       <span sc-camel-on-click="{{ slideOver.description.cell.onClick }}" style="font-size:13.5px; color: var(--text-placeholder); cursor:text;">—</span>
                     </sc-if>
                     <sc-if value="{{ slideOver.description.cell.hasMarkdown }}" hint-placeholder-val="{{ true }}">
-                      <div data-testid="text-field-md" data-task-mode="{{ slideOver.description.cell.taskModeLine }}" data-task-issue="{{ slideOver.description.cell.taskIssueId }}" data-task-col="{{ slideOver.description.cell.taskColId }}" data-task-locked="{{ slideOver.description.cell.taskLocked }}" data-raw-text="{{ slideOver.description.cell.rawText }}" class="md-body" sc-camel-on-click="{{ slideOver.description.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ slideOver.description.cell.boundGlyphGutterStyle }}"></div>
+                      <div data-testid="text-field-md" data-task-mode="{{ slideOver.description.cell.taskModePanel }}" data-task-issue="{{ slideOver.description.cell.taskIssueId }}" data-task-col="{{ slideOver.description.cell.taskColId }}" data-task-locked="{{ slideOver.description.cell.taskLocked }}" data-raw-text="{{ slideOver.description.cell.rawText }}" class="md-body" sc-camel-on-click="{{ slideOver.description.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ slideOver.description.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
                   </sc-if>
                 </sc-if>
@@ -2361,11 +2362,13 @@
                 <sc-if value="{{ f.cell.isEditing }}" hint-placeholder-val="{{ false }}">
                   <sc-if value="{{ f.cell.isPlainInput }}" hint-placeholder-val="{{ true }}">
                     <input sc-camel-auto-focus="{{ true }}" value="{{ f.cell.inputValue }}" sc-camel-on-change="{{ f.cell.onInputChange }}" sc-camel-on-blur="{{ f.cell.onInputBlur }}" sc-camel-on-key-down="{{ f.cell.onInputKeyDown }}" style="width:100%; box-sizing:border-box; padding:7px 9px; border:2px solid var(--accent-fill); border-radius:2px; font-size:13.5px; font-family:inherit; outline:none; background:transparent;">
+                    <span style="position:relative; display:block;"><span style="position:absolute; right:-1px; bottom:-1px; width:7px; height:7px; background: var(--accent-fill); z-index:21; cursor:nwse-resize;"></span></span>
                   </sc-if>
                   <sc-if value="{{ f.cell.isMultiline }}" hint-placeholder-val="{{ false }}">
-                    <textarea data-testid="text-field-edit-textarea" sc-camel-auto-focus="{{ true }}" value="{{ f.cell.inputValue }}" sc-camel-on-change="{{ f.cell.onInputChange }}" sc-camel-on-paste="{{ f.cell.onInputPaste }}" sc-camel-on-drag-over="{{ f.cell.onInputDragOver }}" sc-camel-on-drop="{{ f.cell.onInputDrop }}" sc-camel-on-blur="{{ f.cell.onInputBlur }}" sc-camel-on-key-down="{{ f.cell.onInputKeyDown }}" style="width:100%; min-height:80px; box-sizing:border-box; padding:7px 9px; border:2px solid var(--accent-fill); border-radius:2px; font-size:13.5px; font-family:inherit; outline:none; resize:vertical;"></textarea>
+                    <div style="position:relative;"><textarea data-testid="text-field-edit-textarea" sc-camel-auto-focus="{{ true }}" value="{{ f.cell.inputValue }}" sc-camel-on-change="{{ f.cell.onInputChange }}" sc-camel-on-paste="{{ f.cell.onInputPaste }}" sc-camel-on-drag-over="{{ f.cell.onInputDragOver }}" sc-camel-on-drop="{{ f.cell.onInputDrop }}" sc-camel-on-blur="{{ f.cell.onInputBlur }}" sc-camel-on-key-down="{{ f.cell.onInputKeyDown }}" style="display:block; width:100%; min-height:80px; box-sizing:border-box; padding:7px 9px; border:2px solid var(--accent-fill); border-radius:2px; font-size:13.5px; font-family:inherit; outline:none; resize:vertical;"></textarea><span style="position:absolute; right:-1px; bottom:-1px; width:7px; height:7px; background: var(--accent-fill); z-index:21; cursor:nwse-resize;"></span></div>
+                    <div data-testid="text-field-edit-hint" style="margin-top:4px; font-size:11.5px; color:var(--text-tertiary);">{{ f.cell.editHint }}</div>
                   </sc-if>
-                  <span style="position:absolute; right:-1px; bottom:-1px; width:7px; height:7px; background: var(--accent-fill); z-index:21; cursor:nwse-resize;"></span>
+
                 </sc-if>
                 <sc-if value="{{ f.cell.isDisplay }}">
                   <sc-if value="{{ f.cell.isLoading }}" hint-placeholder-val="{{ false }}">
@@ -2404,7 +2407,7 @@
                       <span sc-camel-on-click="{{ f.cell.onClick }}" style="font-size:13.5px; color: var(--text-placeholder); cursor:text;">—</span>
                     </sc-if>
                     <sc-if value="{{ f.cell.hasMarkdown }}" hint-placeholder-val="{{ true }}">
-                      <div data-testid="text-field-md" data-task-mode="{{ f.cell.taskModeLine }}" data-task-issue="{{ f.cell.taskIssueId }}" data-task-col="{{ f.cell.taskColId }}" data-task-locked="{{ f.cell.taskLocked }}" data-raw-text="{{ f.cell.rawText }}" class="md-body" sc-camel-on-click="{{ f.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ f.cell.boundGlyphGutterStyle }}"></div>
+                      <div data-testid="text-field-md" data-task-mode="{{ f.cell.taskModePanel }}" data-task-issue="{{ f.cell.taskIssueId }}" data-task-col="{{ f.cell.taskColId }}" data-task-locked="{{ f.cell.taskLocked }}" data-raw-text="{{ f.cell.rawText }}" class="md-body" sc-camel-on-click="{{ f.cell.onClick }}" style="font-size:13.5px; cursor:text; {{ f.cell.boundGlyphGutterStyle }}"></div>
                     </sc-if>
                   </sc-if>
                 </sc-if>
@@ -2592,6 +2595,7 @@
                 <sc-if value="{{ a.isComment }}" hint-placeholder-val="{{ false }}">
                   <sc-if value="{{ a.isEditing }}" hint-placeholder-val="{{ false }}">
                     <textarea data-testid="comment-edit-input" sc-camel-auto-focus="{{ true }}" value="{{ editCommentDraft }}" sc-camel-on-change="{{ onEditCommentDraftChange }}" sc-camel-on-paste="{{ onEditCommentPaste }}" sc-camel-on-key-down="{{ onEditCommentKeyDown }}" style="width:100%; box-sizing:border-box; min-height:60px; max-height:300px; padding:8px 10px; border:1px solid var(--c5); border-radius:6px; font-size:13px; font-family:inherit; resize:none; overflow-y:hidden;"></textarea>
+                    <div data-testid="comment-edit-hint" style="margin-top:4px; font-size:11.5px; color:var(--text-tertiary);">{{ editCommentHint }}</div>
                     <div style="display:flex; gap:8px; margin-top:6px;">
                       <span data-testid="comment-edit-save" sc-camel-on-click="{{ saveEditComment }}" style="cursor:pointer; font-size:12px; font-weight:600; color: var(--accent-ink); padding:4px 8px; border-radius:5px;" style-hover="background: var(--c20);">Save</span>
                       <span data-testid="comment-edit-cancel" sc-camel-on-click="{{ cancelEditComment }}" style="cursor:pointer; font-size:12px; color: var(--text-muted); padding:4px 8px; border-radius:5px;" style-hover="background: var(--n54);">Cancel</span>
@@ -2738,19 +2742,15 @@
           <sc-if value="{{ note.isEditing }}" hint-placeholder-val="{{ false }}">
             <span style="display:flex; align-items:center; gap:8px;">
               <input data-testid="notes-attach-input" type="file" sc-camel-on-change="{{ note.onAttachInputChange }}" style="display:none;">
-              <span data-testid="notes-attach-btn" title="Attach a file — inserts a markdown reference at the cursor" sc-camel-on-click="{{ note.onAttachClick }}" style="cursor:pointer; color:var(--text-secondary); display:flex; align-items:center; padding:5px; border-radius:6px;" style-hover="background: var(--surface-hover);">
+              <span data-testid="notes-attach-btn" title="Attach a file — inserts a markdown reference at the cursor" sc-camel-on-mouse-down="{{ note.onAttachMouseDown }}" sc-camel-on-click="{{ note.onAttachClick }}" style="cursor:pointer; color:var(--text-secondary); display:flex; align-items:center; padding:5px; border-radius:6px;" style-hover="background: var(--surface-hover);">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"></path></svg>
               </span>
-              <span data-testid="notes-cancel-btn" sc-camel-on-click="{{ note.onCancelEdit }}" style="cursor:pointer; font-size:12px; color: var(--text-muted); padding:4px 8px; border-radius:5px;" style-hover="background:var(--n55);">Cancel</span>
-              <span data-testid="notes-save-btn" sc-camel-on-click="{{ note.onSaveEdit }}" style="cursor:pointer; font-size:12px; font-weight:600; color:var(--ink-on-accent); background: var(--accent-fill); padding:5px 12px; border-radius:5px;" style-hover="background:var(--c22);">Save</span>
             </span>
-          </sc-if>
-          <sc-if value="{{ note.isReading }}" hint-placeholder-val="{{ true }}">
-            <span data-testid="notes-edit-btn" sc-camel-on-click="{{ note.onStartEdit }}" style="cursor:pointer; font-size:12px; font-weight:500; color: var(--accent-ink); padding:4px 8px; border-radius:5px;" style-hover="background:var(--c21);">Edit</span>
           </sc-if>
         </div>
         <sc-if value="{{ note.isEditing }}" hint-placeholder-val="{{ false }}">
-          <textarea data-testid="notes-textarea" sc-camel-auto-focus="{{ true }}" value="{{ note.draft }}" sc-camel-on-change="{{ note.onDraftChange }}" sc-camel-on-paste="{{ note.onDraftPaste }}" sc-camel-on-drag-over="{{ note.onDraftDragOver }}" sc-camel-on-drop="{{ note.onDraftDrop }}" sc-camel-on-key-down="{{ note.onDraftKeyDown }}" placeholder="What should anyone opening this file know?  ## Headings, - bullets, **bold**, `code`" style="width:100%; max-width:760px; box-sizing:border-box; min-height:180px; resize:vertical; border:1px solid var(--accent-fill); outline:none; background:var(--surface); border-radius:6px; padding:12px 14px; font-size:13px; line-height:1.6; font-family:ui-monospace,monospace; color:inherit;"></textarea>
+          <textarea data-testid="notes-textarea" sc-camel-auto-focus="{{ true }}" value="{{ note.draft }}" sc-camel-on-change="{{ note.onDraftChange }}" sc-camel-on-paste="{{ note.onDraftPaste }}" sc-camel-on-drag-over="{{ note.onDraftDragOver }}" sc-camel-on-drop="{{ note.onDraftDrop }}" sc-camel-on-key-down="{{ note.onDraftKeyDown }}" sc-camel-on-blur="{{ note.onDraftBlur }}" placeholder="What should anyone opening this file know?  ## Headings, - bullets, **bold**, `code`" style="width:100%; max-width:760px; box-sizing:border-box; min-height:180px; resize:vertical; border:1px solid var(--accent-fill); outline:none; background:var(--surface); border-radius:6px; padding:12px 14px; font-size:13px; line-height:1.6; font-family:ui-monospace,monospace; color:inherit;"></textarea>
+          <div data-testid="notes-edit-hint" style="margin-top:4px; font-size:11.5px; color:var(--text-tertiary);">{{ note.editHint }}</div>
         </sc-if>
         <sc-if value="{{ note.isReading }}" hint-placeholder-val="{{ true }}">
           <div data-testid="notes-body-wrap" sc-camel-on-click="{{ note.onStartEdit }}" title="Click to edit" style="max-width:760px; cursor:text; border:1px solid transparent; border-radius:6px; padding:12px 14px; margin:0 -14px; min-height:44px;" style-hover="background:var(--n17);">
@@ -2815,6 +2815,7 @@
                 <sc-if value="{{ a.isComment }}" hint-placeholder-val="{{ false }}">
                   <sc-if value="{{ a.isEditing }}" hint-placeholder-val="{{ false }}">
                     <textarea data-testid="project-comment-edit-input" sc-camel-auto-focus="{{ true }}" value="{{ note.editCommentDraft }}" sc-camel-on-change="{{ note.onEditCommentDraftChange }}" sc-camel-on-paste="{{ note.onEditCommentPaste }}" sc-camel-on-key-down="{{ note.onEditCommentKeyDown }}" style="width:100%; box-sizing:border-box; min-height:60px; max-height:300px; padding:8px 10px; border:1px solid var(--c5); border-radius:6px; font-size:13px; font-family:inherit; resize:none; overflow-y:hidden;"></textarea>
+                    <div data-testid="project-comment-edit-hint" style="margin-top:4px; font-size:11.5px; color:var(--text-tertiary);">{{ note.editCommentHint }}</div>
                     <div style="display:flex; gap:8px; margin-top:6px;">
                       <span data-testid="project-comment-edit-save" sc-camel-on-click="{{ note.saveEditComment }}" style="cursor:pointer; font-size:12px; font-weight:600; color: var(--accent-ink); padding:4px 8px; border-radius:5px;" style-hover="background: var(--c20);">Save</span>
                       <span data-testid="project-comment-edit-cancel" sc-camel-on-click="{{ note.cancelEditComment }}" style="cursor:pointer; font-size:12px; color: var(--text-muted); padding:4px 8px; border-radius:5px;" style-hover="background: var(--n54);">Cancel</span>

@@ -76,7 +76,7 @@ test.describe('Paste a link over a selection -> wraps as markdown link', () => {
   test('project notes', async ({ page }) => {
     await h.gotoTracker(page);
     await h.openProjectPanel(page);
-    await page.locator('[data-testid=notes-edit-btn]').click().catch(async () => {
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } }).catch(async () => {
       await page.locator('[data-testid=notes-body-wrap]').click();
     });
     const textarea = page.locator('[data-testid=notes-textarea]');

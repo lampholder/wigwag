@@ -72,9 +72,9 @@ test.describe('Checklists: rendering', () => {
     await h.closeSlideover(page);
 
     await h.openProjectPanel(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('- [ ] a notes task');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await expect(page.locator('[data-testid=notes-body]')).toContainText('[ ] a notes task');
     await expect(page.locator('[data-testid=notes-body] input')).toHaveCount(0);
   });
@@ -140,23 +140,40 @@ test.describe('Checklists: ticking', () => {
     await expect.poll(() => page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-task-line'))).toBe('3');
   });
 
-  test('in the slide-over, clicking anywhere on the line ticks it, a link inside it still just opens', async ({ page }) => {
+  // Tracker 2850af34: when a click anywhere on the line ticked it, a field
+  // of nothing but checklist items had nowhere left to click to edit it.
+  // Now only the box (and the gutter around it) ticks, as in the table.
+  test('in the slide-over only the box ticks; clicking the item text edits, even in an all-checklist field', async ({ page }) => {
     await setMitigation(page, 2, '- [ ] first\n- [ ] see https://example.com/y');
     const slideover = await h.openSlideover(page, 2);
     const field = h.slideoverField(page, 'mitigation');
-    await field.locator('.md-task-text').first().click();
+    await field.locator('input.md-task-box').first().click();
     await expect.poll(() => mitigationOf(page, 'i2')).toBe('- [x] first\n- [ ] see https://example.com/y');
     await expect(field.locator('[data-testid=text-field-edit-textarea]')).toHaveCount(0); // no editor opened
     await expect(field.locator('input.md-task-box').first()).toBeChecked();
 
+    // The gutter left of the text, around the box, ticks too.
+    const li = field.locator('li.md-task').nth(1);
+    const box = await li.boundingBox();
+    await page.mouse.click(box.x + 2, box.y + box.height / 2);
+    await expect.poll(() => mitigationOf(page, 'i2')).toBe('- [x] first\n- [x] see https://example.com/y');
+
+    // A link inside an item still just opens.
     const [popup] = await Promise.all([
       page.context().waitForEvent('page', { timeout: 5000 }),
       field.locator('.md-task-text a').click(),
     ]);
     expect(popup).toBeTruthy();
     await page.waitForTimeout(300);
-    expect(await mitigationOf(page, 'i2')).toBe('- [x] first\n- [ ] see https://example.com/y');
+    expect(await mitigationOf(page, 'i2')).toBe('- [x] first\n- [x] see https://example.com/y');
     await expect(slideover).toBeVisible();
+
+    // The item's text is just text: select, then edit -- nothing ticks.
+    await field.locator('.md-task-text').first().click();
+    await field.locator('.md-task-text').first().click();
+    await expect(field.locator('[data-testid=text-field-edit-textarea]')).toBeVisible();
+    await expect(field.locator('[data-testid=text-field-edit-textarea]')).toHaveValue('- [x] first\n- [x] see https://example.com/y');
+    await expect(field.locator('[data-testid=text-field-edit-hint]')).toContainText('to save · Esc to cancel');
   });
 
   test('in the slide-over, clicking outside the task lines still opens the editor', async ({ page }) => {
@@ -174,7 +191,7 @@ test.describe('Checklists: ticking', () => {
     await h.openSlideover(page, 2);
     const field = h.slideoverField(page, 'mitigation');
     await expect(field.locator('[data-testid=task-progress-label]')).toHaveText('1/2');
-    await field.locator('.md-task-text').nth(1).click();
+    await field.locator('input.md-task-box').nth(1).click();
     await expect(field.locator('[data-testid=task-progress-label]')).toHaveText('2/2');
     await expect(field.locator('[data-testid=task-progress] svg')).toHaveCount(1);
     // A field with no boxes shows no count.
@@ -191,7 +208,7 @@ test.describe('Checklists: ticking', () => {
     await h.waitForBootSplashGone(page);
     const slideover = await h.openSlideover(page, 2);
     await expect(slideover.locator('[data-testid=task-progress-label]').first()).toHaveText('0/2');
-    await slideover.locator('.md-task-text').first().click();
+    await slideover.locator('input.md-task-box').first().click();
     await expect(slideover.locator('[data-testid=task-progress-label]').first()).toHaveText('1/2');
   });
 

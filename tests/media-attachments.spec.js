@@ -674,9 +674,9 @@ test.describe('Media attachments: generalized to every text field', () => {
     await expect(h.fieldCell(page, 1, colId)).toContainText('diagram.png');
   });
 
-  test('project notes has a working paperclip, next to Cancel/Save', async ({ page }) => {
+  test('project notes has a working paperclip, and using it does not end the edit', async ({ page }) => {
     await h.openProjectPanel(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.waitForTimeout(150);
 
     const textarea = page.locator('[data-testid=notes-textarea]');
@@ -691,7 +691,7 @@ test.describe('Media attachments: generalized to every text field', () => {
     const draft = await textarea.inputValue();
     expect(draft).toMatch(/^See the attached diagram\.\[diagram\.svg\]\(wigwag-media:[a-f0-9]{64}\)$/);
 
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(300);
     await expect(page.locator('[data-testid=notes-body-wrap]')).toContainText('diagram.svg');
   });

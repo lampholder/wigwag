@@ -33,9 +33,9 @@ test.describe('Project notes', () => {
 
   test('writing markdown and saving renders headings, bold, code, and bullets as real elements', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('# Cutover plan\n\n**Bold** and `code`.\n\n- item one\n- item two');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
 
     const body = page.locator('[data-testid=notes-body]');
@@ -47,9 +47,9 @@ test.describe('Project notes', () => {
 
   test('a bare email address renders as a person pill linking to mailto:, with the domain dimmed', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('Ping priya@lant.uk about this.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
 
     const pill = page.locator('[data-testid=notes-body] a.email-pill');
@@ -63,9 +63,9 @@ test.describe('Project notes', () => {
 
   test('a sentence-final period after an email is not swallowed into the address', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('Collating with priya@lant.uk.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
 
     await expect(page.locator('[data-testid=notes-body] a.email-pill')).toHaveAttribute('href', 'mailto:priya@lant.uk');
@@ -73,9 +73,9 @@ test.describe('Project notes', () => {
 
   test('a bare URL becomes a clickable link without any markdown wrapping', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('See https://example.com/runbook for the steps.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
 
     const link = page.locator('[data-testid=notes-body] a[href="https://example.com/runbook"]');
@@ -91,9 +91,9 @@ test.describe('Project notes', () => {
   // into edit mode underneath the new tab.
   test('clicking a link inside the rendered notes only opens it -- it does not also enter edit mode', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('See https://example.com/runbook for the steps.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
 
     const link = page.locator('[data-testid=notes-body] a[href="https://example.com/runbook"]');
@@ -105,31 +105,65 @@ test.describe('Project notes', () => {
     await expect(page.locator('[data-testid=notes-textarea]')).toHaveCount(0);
   });
 
-  test('Cancel discards the draft without touching the saved notes', async ({ page }) => {
+  test('Esc discards the draft without touching the saved notes', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('Saved text');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
 
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('Discarded text');
-    await page.locator('[data-testid=notes-cancel-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('Escape');
     await page.waitForTimeout(150);
 
     await expect(page.locator('[data-testid=notes-body]')).toContainText('Saved text');
     await expect(page.locator('[data-testid=notes-body]')).not.toContainText('Discarded text');
   });
 
-  test('closing the panel (overlay click) without saving discards unsaved edits, it does not silently commit', async ({ page }) => {
+  // One editing model (tracker 2850af34): notes edit like a text field.
+  test('notes have no Edit, Save or Cancel buttons; the keys are hinted under the editor', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
-    await page.locator('[data-testid=notes-textarea]').fill('Never saved');
+    await expect(page.locator('[data-testid=notes-edit-btn]')).toHaveCount(0);
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
+    await expect(page.locator('[data-testid=notes-save-btn]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=notes-cancel-btn]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=notes-edit-hint]')).toContainText('to save · Esc to cancel');
+    await expect(page.locator('[data-testid=notes-attach-btn]')).toBeVisible();
+  });
+
+  test('clicking away from the notes saves them', async ({ page }) => {
+    await openNotes(page);
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
+    await page.locator('[data-testid=notes-textarea]').fill('Saved by clicking away');
+    await page.locator('[data-testid=project-panel-section-heading]').click();
+    await expect(page.locator('[data-testid=notes-textarea]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=notes-body]')).toContainText('Saved by clicking away');
+  });
+
+  test('closing the panel (overlay click) mid-edit saves the notes rather than losing them', async ({ page }) => {
+    await openNotes(page);
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
+    await page.locator('[data-testid=notes-textarea]').fill('Kept on close');
     await page.locator('[data-testid=notes-overlay]').click({ position: { x: 10, y: 10 } });
     await page.waitForTimeout(400);
 
     await openNotes(page);
-    await expect(page.locator('[data-testid=notes-body-wrap]')).toContainText('No notes yet — click to add.');
+    await expect(page.locator('[data-testid=notes-body]')).toContainText('Kept on close');
+  });
+
+  test('clicking in and out without changing anything records no "Notes updated" entry', async ({ page }) => {
+    await openNotes(page);
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
+    await page.locator('[data-testid=notes-textarea]').fill('Once');
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
+    const count = async () => ((await h.readActiveMilestoneDoc(page)).projectHistory || []).filter(e => e.field === '__project_notes__').length;
+    await expect.poll(count).toBe(1);
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
+    await page.locator('[data-testid=project-panel-section-heading]').click();
+    await expect(page.locator('[data-testid=notes-textarea]')).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(await count()).toBe(1);
   });
 
   test('pressing Escape closes the panel, same as the overlay/close button', async ({ page }) => {
@@ -142,7 +176,7 @@ test.describe('Project notes', () => {
 
   test('Escape while editing notes only cancels the edit -- a second Escape then closes the panel', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('draft');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
@@ -156,9 +190,9 @@ test.describe('Project notes', () => {
 
   test('notes persist across reload', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('Persisted notes.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
     await closeNotes(page);
 
@@ -170,9 +204,9 @@ test.describe('Project notes', () => {
 
   test('notes are per-milestone: a new blank milestone starts empty, and switching back restores the original', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('Original milestone notes.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
     await closeNotes(page);
 
@@ -193,9 +227,9 @@ test.describe('Project notes', () => {
 
   test('notes are stored as a plain markdown string in the fields line, not any issue row, and never HTML', async ({ page }) => {
     await openNotes(page);
-    await page.locator('[data-testid=notes-edit-btn]').click();
+    await page.locator('[data-testid=notes-body-wrap]').click({ position: { x: 4, y: 4 } });
     await page.locator('[data-testid=notes-textarea]').fill('Contact priya@lant.uk please.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(200);
     await closeNotes(page);
 
@@ -479,7 +513,7 @@ test.describe('Project Notes participates in real merge (not silently overwritte
     await page.locator('[data-testid=btn-notes]').click();
     await page.locator('[data-testid=notes-body-wrap]').click();
     await page.locator('[data-testid=notes-textarea]').fill('Local notes.');
-    await page.locator('[data-testid=notes-save-btn]').click();
+    await page.locator('[data-testid=notes-textarea]').press('ControlOrMeta+Enter');
     await page.waitForTimeout(300);
     await page.locator('[data-testid=notes-close-btn]').click();
     await page.waitForTimeout(200);

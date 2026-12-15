@@ -4065,3 +4065,40 @@ test('unionByKey: a squashed stub loses to a full entry from either side; a real
   assert.deepEqual(core.unionByKey([stub], [real], core.entryKey), [real]);
   assert.deepEqual(core.unionByKey([full], [real], core.entryKey), [real]);
 });
+
+// Tracker f51b6fcf: refresh rows have no lane entry ids.
+test('buildMergeIssueTimeline: a lane-less refresh row becomes one inbound event, before -> after', () => {
+  const issue = { fields: { status: { history: [
+    { id: 'a', actor: 'tom', value: 'todo', sortKey: 100 },
+    { id: 'b', actor: 'tom', value: 'doing', sortKey: 200 }
+  ] } } };
+  // Staged (gate): only the value, nothing written yet.
+  const staged = core.buildMergeIssueTimeline(issue, [{ field: 'status', preMergeLocalEntryId: 'a', resultEntryId: null, value: 'doing' }], { fallbackSortKey: 999 });
+  assert.equal(staged.length, 1);
+  assert.equal(staged[0].side, 'incoming');
+  assert.equal(staged[0].value, 'doing');
+  assert.equal(staged[0].prevValue, 'todo');
+  assert.equal(staged[0].sortKey, 999);
+  // Written (Merge History): the real entry, its real time.
+  const written = core.buildMergeIssueTimeline(issue, [{ field: 'status', preMergeLocalEntryId: 'a', resultEntryId: 'b' }]);
+  assert.deepEqual([written[0].id, written[0].sortKey, written[0].prevValue], ['b', 200, 'todo']);
+  // Backed out (entry deleted): falls back to the stored value, or nothing.
+  const gone = { fields: { status: { history: [{ id: 'a', actor: 'tom', value: 'todo', sortKey: 100 }] } } };
+  assert.equal(core.buildMergeIssueTimeline(gone, [{ field: 'status', preMergeLocalEntryId: 'a', resultEntryId: 'b', value: 'doing' }], { fallbackSortKey: 5 })[0].value, 'doing');
+  assert.equal(core.buildMergeIssueTimeline(gone, [{ field: 'status', preMergeLocalEntryId: 'a', resultEntryId: 'b' }]).length, 0);
+  // A row WITH lane ids is unchanged (no extra synthetic event).
+  const laned = core.buildMergeIssueTimeline(issue, [{ field: 'status', localEntryIds: ['a'], incomingEntryIds: ['b'], resultEntryId: 'b' }]);
+  assert.equal(laned.length, 2);
+});
+
+test('mergeFieldRowEditCount: lane entries, else 1 for a lane-less refresh row', () => {
+  assert.equal(core.mergeFieldRowEditCount({ localEntryIds: ['a'], incomingEntryIds: ['b', 'c'] }), 3);
+  assert.equal(core.mergeFieldRowEditCount({ resultEntryId: 'x' }), 1);
+  assert.equal(core.mergeFieldRowEditCount({ value: 'v' }), 1);
+  assert.equal(core.mergeFieldRowEditCount({}), 0);
+});
+
+test('resolveFieldValueView: a linked {title, href} value shows its title', () => {
+  assert.equal(core.resolveFieldValueView({ type: 'issue' }, { title: 'Fix it', href: 'https://x' }).text, 'Fix it');
+  assert.equal(core.resolveFieldValueView(undefined, { title: 'T', href: 'h' }).text, 'T');
+});

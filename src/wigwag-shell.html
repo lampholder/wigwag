@@ -4761,6 +4761,11 @@ function computeMergeRollbackEntries(mergeRecord, issuesById, fieldDefs) {
 // meaningful to show directly. Resolves it to the option's real label +
 // color, same as every other pill in the product.
 function resolveFieldValueView(def, val) {
+  // A linked field's history value is {title, href} (format v2) -- show
+  // its title, the same unwrap deriveIssueValues does. Multi-issue
+  // fields hold an array of them.
+  if (val && typeof val === 'object' && !Array.isArray(val)) val = ('title' in val) ? val.title : '';
+  else if (Array.isArray(val) && (!def || def.type !== 'multiselect')) val = val.map(el => (el && typeof el === 'object') ? (el.title || el.href || '') : el).filter(Boolean).join(', ');
   if (!def) return { text: (val === undefined || val === null || val === '') ? '—' : String(val), isPill: false };
   if (def.type === 'select') {
     const opt = (def.options || []).find(o => o.id === val);
@@ -4832,18 +4837,34 @@ function buildMergePreviewViewModel(computed, ingestProvenance, fieldDefs) {
 // later redaction is reflected automatically instead of ever duplicating
 // content into the merge log itself. An entry id no longer found in
 // history (e.g. redacted since) is simply omitted, not synthesized.
-function buildMergeFieldTimeline(issue, fieldRow) {
+function buildMergeFieldTimeline(issue, fieldRow, opts) {
   const byId = new Map(issueFieldHistory(issue, fieldRow.field).map(h => [h.id, h]));
   const toEvent = side => id => {
     const h = byId.get(id);
     if (!h) return null;
     return { side, id: h.id, actor: h.actor, value: h.value, sortKey: h.sortKey };
   };
-  return []
+  const laneEvents = []
     .concat((fieldRow.localEntryIds || []).map(toEvent('local')))
     .concat((fieldRow.incomingEntryIds || []).map(toEvent('incoming')))
-    .filter(Boolean)
-    .sort((a, b) => (a.sortKey > b.sortKey ? 1 : -1));
+    .filter(Boolean);
+  if ((fieldRow.localEntryIds || []).length || (fieldRow.incomingEntryIds || []).length) {
+    return laneEvents.sort((a, b) => (a.sortKey > b.sortKey ? 1 : -1));
+  }
+  // Tracker f51b6fcf: a refresh (or a bound field recalculated after a
+  // merge) has no edits from either copy -- just the entry it wrote
+  // (resultEntryId) or, still staged in the gate, the value it would
+  // write. Shown as ONE inbound event: the real written entry when it
+  // exists, else the staged value at opts.fallbackSortKey (the gate's
+  // "now", or a record's own ingest time after a back-out). Its "before"
+  // is the field's pre-merge local value, not the inbound lane's own.
+  const o = opts || {};
+  const before = fieldRow.preMergeLocalEntryId ? byId.get(fieldRow.preMergeLocalEntryId) : null;
+  const basePrev = before ? before.value : null;
+  const written = fieldRow.resultEntryId ? byId.get(fieldRow.resultEntryId) : null;
+  if (written) return [{ side: 'incoming', id: written.id, actor: written.actor, value: written.value, sortKey: written.sortKey, basePrev, withoutLanes: true }];
+  if (fieldRow.value !== undefined) return [{ side: 'incoming', id: null, actor: null, value: fieldRow.value, sortKey: o.fallbackSortKey || Date.now(), basePrev, withoutLanes: true }];
+  return [];
 }
 
 // Level 3 is per-ISSUE, not per-field (README §3: "Show the timeline —
@@ -4854,20 +4875,29 @@ function buildMergeFieldTimeline(issue, fieldRow) {
 // prevValue: "what that lane's own author was looking at on their own
 // copy" -- tracked independently per (side, field) pair, NOT the other
 // side's value, matching the handoff's own example (Tom moving Priority
-// Medium->Urgent without ever seeing Tony's own move to High).
-function buildMergeIssueTimeline(issue, fields) {
+// Medium->Urgent without ever seeing Tony's own move to High). An event
+// with no lanes (a refresh, see buildMergeFieldTimeline) brings its own
+// basePrev instead.
+function buildMergeIssueTimeline(issue, fields, opts) {
   const raw = [];
   for (const f of (fields || [])) {
-    for (const e of buildMergeFieldTimeline(issue, f)) raw.push({ ...e, field: f.field });
+    for (const e of buildMergeFieldTimeline(issue, f, opts)) raw.push({ ...e, field: f.field });
   }
   raw.sort((a, b) => (a.sortKey > b.sortKey ? 1 : -1));
   const prevByLaneField = {};
   return raw.map(e => {
     const key = e.side + '|' + e.field;
-    const prevValue = Object.prototype.hasOwnProperty.call(prevByLaneField, key) ? prevByLaneField[key] : null;
+    const prevValue = e.withoutLanes ? e.basePrev : (Object.prototype.hasOwnProperty.call(prevByLaneField, key) ? prevByLaneField[key] : null);
     prevByLaneField[key] = e.value;
     return { ...e, prevValue };
   });
+}
+// How many edits one merge field row stands for: its lane entries, or 1
+// for a lane-less refresh/recalculation row (tracker f51b6fcf).
+function mergeFieldRowEditCount(f) {
+  const n = (f.localEntryIds || []).length + (f.incomingEntryIds || []).length;
+  if (n) return n;
+  return (f.resultEntryId || f.value !== undefined) ? 1 : 0;
 }
 
 // The real inline diff for ONE prose field row -- README §3, Level 2's
@@ -6281,7 +6311,7 @@ const WigwagCoreExports = {
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries,
   MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries,
-  buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, resolveFieldValueView,
+  buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, mergeFieldRowEditCount, resolveFieldValueView,
   WIGWAG_MATRIX_ENTRY_TYPE, WIGWAG_MATRIX_EVENT_VERSION, matrixEventContentFromEntry, entryFromMatrixEvent, hydrateProjectFromMatrixTimeline,
   WIGWAG_MATRIX_PROJECT_STATE_TYPE, matrixStateEventContentFromProjectCreation, projectIdFromMatrixStateEvent, matrixStateEventContentFromProjectDeletion, deletedProjectIdFromMatrixStateEvent, deletedProjectIdsFromMatrixEvents, sendMatrixProjectStateEvent, getMatrixRoomState,
   WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, matrixStateEventContentFromLayoutProposal, layoutProposalFromMatrixStateEvent, layoutProposalProjectId, sendMatrixLayoutProposal, isModeratorForStateEvent,

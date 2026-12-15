@@ -17,7 +17,7 @@ const {
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
-  patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, resolveFieldValueView,
+  patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, mergeFieldRowEditCount, resolveFieldValueView,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope, EXPORT_TRUST_KEY, lookupSenderTrust, classifySenderTrust, rememberSenderTrust, classifyExportProvenance
 } = window.WigwagCore;
 
@@ -4512,10 +4512,22 @@ class Component extends DCLogic {
   // field's own opaque option id never leaks into the timeline the way
   // it does in raw history -- this is the same resolution the settled-
   // value column already gets.
-  buildMergeTimelineView(issue, fields, isOpen, onToggle) {
+  // opts.isRefresh: the merge came from a refresh, so a lane-less event
+  // is named after its source (GitHub, Jira...); otherwise a lane-less
+  // event is a bound field recalculated by the merge. opts.fallbackSortKey:
+  // when a lane-less row's entry isn't written (yet, or any more).
+  buildMergeTimelineView(issue, fields, isOpen, onToggle, opts) {
     const s = this.state;
-    const rawEdits = (fields || []).reduce((n, f) => n + (f.value !== undefined ? 1 : ((f.localEntryIds || []).length + (f.incomingEntryIds || []).length)), 0);
-    const events = (isOpen && issue) ? buildMergeIssueTimeline(issue, fields || []).map(e => {
+    const o = opts || {};
+    const rawEdits = (fields || []).reduce((n, f) => n + mergeFieldRowEditCount(f), 0);
+    const sources = new Set();
+    const events = (isOpen && issue) ? buildMergeIssueTimeline(issue, fields || [], { fallbackSortKey: o.fallbackSortKey }).map(e => {
+      let actor = e.actor;
+      if (e.withoutLanes) {
+        const source = o.isRefresh ? this.refreshSourceNameFor(issue, e.field) : null;
+        if (source) sources.add(source);
+        actor = o.isRefresh ? (source || 'Refresh') : 'Recalculated';
+      }
       const def = s.fieldDefs[e.field] || {};
       const isProse = def.type === 'text';
       const valView = isProse ? { text: truncate(e.value === undefined || e.value === null ? '' : String(e.value), 70), isPill: false } : resolveFieldValueView(def, e.value);
@@ -4534,7 +4546,7 @@ class Component extends DCLogic {
         sideAttr: e.side === 'local' ? 'local' : 'inbound',
         timeAgo: hasRealSortKey ? relativeAge(e.sortKey) : (e.time || ''),
         fullTime: hasRealSortKey ? formatDateLabel(new Date(e.sortKey)) : (e.time || ''),
-        actor: e.actor,
+        actor,
         fieldLabel: def.label || e.field,
         valueText: valView.text, valueIsPill: valView.isPill, valueBg: valView.bg, valueFg: valView.fg,
         hasPrev, prevText: hasPrev ? prevView.text : '', prevIsPill: hasPrev ? prevView.isPill : false, prevBg: hasPrev ? prevView.bg : null, prevFg: hasPrev ? prevView.fg : null
@@ -4545,9 +4557,23 @@ class Component extends DCLogic {
       chev: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
       toggleLabel: isOpen ? 'Hide the timeline' : ('Show the timeline — ' + rawEdits + (rawEdits === 1 ? ' edit' : ' edits') + ' across both copies'),
       onToggle,
-      diverged: events.length ? ('both copies matched until ' + events[0].timeAgo) : '',
+      diverged: !events.length ? ''
+        : o.isRefresh ? ('refreshed from ' + (sources.size ? [...sources].join(', ') : 'linked sources'))
+        : ('both copies matched until ' + events[0].timeAgo),
       events
     };
+  }
+  // Which connected source a refreshed field's value came from: its own
+  // link, or -- for a bound field -- the link of the field it's bound to.
+  refreshSourceNameFor(issue, colId) {
+    const def = this.effectiveDef(colId) || {};
+    const ref = (issue.fieldRefs && issue.fieldRefs[colId]) || (def.linkedSourceId && issue.fieldRefs && issue.fieldRefs[def.linkedSourceId]);
+    if (!ref) return null;
+    if (ref.system === 'wigwag') return 'wigwag';
+    const n = normalizeRef(ref);
+    const id = n ? this.liveFetchedViaForRef(n) : null;
+    const conn = id ? this.connectedSourcesForDispatch().find(c => c.id === id) : null;
+    return conn ? conn.name : null;
   }
   // Tracker 728eeac8 -- CSV re-import's OWN review step, rendered and
   // confirmed/cancelled BEFORE pendingMerge/buildMergeGateViewModel ever
@@ -4685,7 +4711,8 @@ class Component extends DCLogic {
           // Needs the RAW summary field rows (localEntryIds/incomingEntryIds),
           // not vm.issues' own already-transformed render fields, which drop
           // those ids once turned into settledText/diffLines.
-          timeline: this.buildMergeTimelineView(mergedIssue, rawSummary ? rawSummary.fields : [], timelineOpen, () => this.setState(st => ({ gateOpenTimelineIssueId: st.gateOpenTimelineIssueId === iss.issueId ? null : iss.issueId })))
+          timeline: this.buildMergeTimelineView(mergedIssue, rawSummary ? rawSummary.fields : [], timelineOpen, () => this.setState(st => ({ gateOpenTimelineIssueId: st.gateOpenTimelineIssueId === iss.issueId ? null : iss.issueId })),
+            { isRefresh: !!(s.pendingMerge.inboundInfo && s.pendingMerge.inboundInfo.kind === 'refresh'), fallbackSortKey: Date.now() })
         };
       }),
       primaryBg: hasRealChanges ? 'var(--accent-fill)' : 'var(--n28)',
@@ -4731,7 +4758,7 @@ class Component extends DCLogic {
             const settled = (!isProse && issue) ? mergeSettledValueView(issue, f.field, def) : null;
             return this.buildMergeFieldRowView({
               field: f.field, label: def.label || f.field, markers: f.markers || 0,
-              editCount: (f.localEntryIds || []).length + (f.incomingEntryIds || []).length,
+              editCount: mergeFieldRowEditCount(f),
               origin: isProse ? '' : (f.outcome === 'newest-edit-wins' ? 'newest edit wins' : 'one copy only'),
               isProse,
               settledText: settled ? settled.text : '', settledIsPill: settled ? settled.isPill : false,
@@ -4742,7 +4769,8 @@ class Component extends DCLogic {
           const timelineKey = record.id + ':' + issueSummary.id;
           return {
             issueId: issueSummary.id, shortId: String(issueSummary.id).slice(0, 8), title, fields,
-            timeline: this.buildMergeTimelineView(issue, issueSummary.fields, timelineOpen, () => this.setState(st => ({ mergeReviewTimelineIssueId: st.mergeReviewTimelineIssueId === timelineKey ? null : timelineKey })))
+            timeline: this.buildMergeTimelineView(issue, issueSummary.fields, timelineOpen, () => this.setState(st => ({ mergeReviewTimelineIssueId: st.mergeReviewTimelineIssueId === timelineKey ? null : timelineKey })),
+              { isRefresh, fallbackSortKey: record.ingested_at ? Date.parse(record.ingested_at) : null })
           };
         }),
         revertableCount, skippedCount,

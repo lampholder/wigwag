@@ -1235,6 +1235,79 @@ function splitHighlightSegments(text, query) {
   return segments;
 }
 
+// Inline markdown for single-line display text (the Issue column and
+// other issue-type fields), as styled runs rather than HTML: these cells
+// render through {{ }} text bindings with the filter-match highlight
+// layered on top, so the formatting has to be data, not innerHTML. Same
+// syntax as renderMarkdownInline -- `code`, **bold**/__bold__,
+// *italic*/_italic_, ~~strike~~ -- with the markers dropped from the
+// visible text. Code spans don't nest; everything else does.
+const INLINE_MD_PATTERNS = [
+  { re: /`([^`\n]+)`/, flag: 'code' },
+  { re: /\*\*(?=\S)([^*]*?\S)\*\*/, flag: 'bold' },
+  { re: /(^|[^\w])__(?=\S)([^_]*?\S)__(?!\w)/, flag: 'bold', lead: true },
+  { re: /~~(?=\S)([^~]*?\S)~~/, flag: 'strike' },
+  { re: /\*(?=[^\s*])([^*]*?[^\s*])\*/, flag: 'italic' },
+  { re: /(^|[^\w])_(?=[^\s_])([^_]*?[^\s_])_(?!\w)/, flag: 'italic', lead: true }
+];
+function inlineMarkdownRuns(text, fmt) {
+  const base = fmt || {};
+  const runs = [];
+  const pushText = (t, f) => { if (!t) return; const last = runs[runs.length - 1];
+    if (last && !!last.bold === !!f.bold && !!last.italic === !!f.italic && !!last.code === !!f.code && !!last.strike === !!f.strike) last.text += t;
+    else runs.push({ text: t, bold: !!f.bold, italic: !!f.italic, code: !!f.code, strike: !!f.strike }); };
+  let rest = String(text == null ? '' : text);
+  while (rest) {
+    let best = null;
+    for (const p of INLINE_MD_PATTERNS) {
+      const m = p.re.exec(rest);
+      if (!m) continue;
+      const lead = p.lead ? m[1].length : 0;
+      const start = m.index + lead;
+      if (!best || start < best.start) best = { start, end: m.index + m[0].length, inner: p.lead ? m[2] : m[1], flag: p.flag };
+    }
+    if (!best) { pushText(rest, base); break; }
+    pushText(rest.slice(0, best.start), base);
+    const f = { ...base, [best.flag]: true };
+    if (best.flag === 'code') pushText(best.inner, f);
+    else inlineMarkdownRuns(best.inner, f).forEach(r => pushText(r.text, r));
+    rest = rest.slice(best.end);
+  }
+  return runs;
+}
+function inlineMarkdownRunStyle(r) {
+  if (r.code) return 'font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:0.9em; font-weight:inherit; background:var(--surface-selected); padding:1px 4px; border-radius:4px;' + (r.bold ? ' font-weight:bolder;' : '') + (r.italic ? ' font-style:italic;' : '') + (r.strike ? ' text-decoration:line-through;' : '');
+  return (r.bold ? 'font-weight:bolder;' : '') + (r.italic ? ' font-style:italic;' : '') + (r.strike ? ' text-decoration:line-through;' : '');
+}
+// splitHighlightSegments over the formatted text: filter matches are found
+// in the VISIBLE text (markers removed) and cut across run boundaries, so
+// each segment carries both its match flag and its markdown style.
+function formattedHighlightSegments(text, query) {
+  const runs = inlineMarkdownRuns(text);
+  if (!runs.length) return [{ text: text || '', isMatch: false, notMatch: true, mdStyle: '' }];
+  const visible = runs.map(r => r.text).join('');
+  const q = (query || '').trim().toLowerCase();
+  const cuts = [];
+  if (q) { const lower = visible.toLowerCase(); let i = 0, idx;
+    while ((idx = lower.indexOf(q, i)) !== -1) { cuts.push([idx, idx + q.length]); i = idx + q.length; } }
+  const out = [];
+  let pos = 0;
+  for (const r of runs) {
+    const style = inlineMarkdownRunStyle(r);
+    const end = pos + r.text.length;
+    let p = pos;
+    while (p < end) {
+      const hit = cuts.find(c => c[1] > p && c[0] < end && c[0] <= p);
+      const nextHit = cuts.find(c => c[0] > p && c[0] < end);
+      const stop = hit ? Math.min(hit[1], end) : (nextHit ? nextHit[0] : end);
+      out.push({ text: visible.slice(p, stop), isMatch: !!hit, notMatch: !hit, mdStyle: style });
+      p = stop;
+    }
+    pos = end;
+  }
+  return out;
+}
+
 function relativeAge(ms) {
   if (!ms) return '';
   const mins = Math.round((Date.now() - ms) / 60000);
@@ -6196,7 +6269,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

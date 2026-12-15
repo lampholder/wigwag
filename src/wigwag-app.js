@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, searchMatchQuality, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -11984,7 +11984,7 @@ class Component extends DCLogic {
   buildCsvText() {
     const s = this.state;
     const fieldDefs = s.fieldDefs;
-    const colIds = ['__wigwag_id__', 'title', ...realColumnOrder(s.columnOrder)];
+    const colIds = ['__wigwag_id__', ...this.exportColumnIds()];
     const header = colIds.map(id => this.csvEscape(id === '__wigwag_id__' ? CSV_ID_COLUMN_HEADER : (fieldDefs[id] ? fieldDefs[id].label : id))).join(',');
     const rows = s.issues.filter(iss => !iss.deleted).map(iss => colIds.map(id => {
       if (id === '__wigwag_id__') return this.csvEscape(iss.id);
@@ -12060,9 +12060,18 @@ class Component extends DCLogic {
     const cell = this.buildTextCell(issue, colId, value, '', true, false);
     return this.copyPartsForTextCell(cell, issue.fieldRefs && issue.fieldRefs[colId]);
   }
+  // The table's own left-to-right column order, as field ids, for every
+  // export (copy as Markdown/HTML, CSV, XLSX). The Issue column used to be
+  // forced first whatever its position on screen -- live-reported: move a
+  // column left of Issue and the copied table put Issue back in front.
+  // Comments stays out, as before.
+  exportColumnIds() {
+    const order = [...new Set((this.state.columnOrder || []).filter(id => id !== COMMENTS_COL_ID).map(id => id === TITLE_COL_ID ? 'title' : id))];
+    return order.includes('title') ? order : ['title', ...order];
+  }
   selectionCopyGrid() {
     const s = this.state;
-    const colIds = ['title', ...realColumnOrder(s.columnOrder).filter(id => s.fieldDefs[id])];
+    const colIds = this.exportColumnIds().filter(id => id === 'title' || s.fieldDefs[id]);
     const issues = this.effectiveSelectedIds().map(id => this.findIssue(id)).filter(Boolean);
     const header = colIds.map(id => id === 'title' ? ((s.fieldDefs.title && s.fieldDefs.title.label) || 'Title') : s.fieldDefs[id].label);
     const rows = issues.map(iss => colIds.map(id => this.copyCellParts(iss, id)));
@@ -12146,7 +12155,7 @@ class Component extends DCLogic {
   };
   buildXlsxBytes() {
     const s = this.state;
-    const colIds = ['title', ...realColumnOrder(s.columnOrder)];
+    const colIds = this.exportColumnIds();
     const meta = s.projects.find(p => p.id === s.projectId);
     // buildXlsxWorkbook reads issue.values[colId] directly and has no
     // concept of commentStreams -- pre-resolve those fields' cells to
@@ -13267,7 +13276,7 @@ class Component extends DCLogic {
     const q = filterQuery || '';
     const boundedPillStyle = 'font-size:12px; color: var(--c13); text-decoration:none; cursor:pointer;';
     const segments = segs.map(seg => {
-      if (!seg.isLink) return { isLink: false, highlightSegments: splitHighlightSegments(seg.text, q) };
+      if (!seg.isLink) return { isLink: false, highlightSegments: formattedHighlightSegments(seg.text, q) };
       const wg = this.wigwagUrlMatch(seg.text);
       const resolved = wg ? this.resolveWigwagRef(wg) : null;
       const fullLabel = resolved ? resolved.label : seg.text;
@@ -13358,7 +13367,14 @@ class Component extends DCLogic {
     return { isGithubRef: resolvedKind === 'github', isGitlabRef: resolvedKind === 'gitlab', isJiraRef: resolvedKind === 'jira', isSalesforceRef: resolvedKind === 'salesforce',
       isWigwagRef: false, isConnectorRef, connectorGlyph: isConnectorRef ? connDef.glyph : '', connectorColor: isConnectorRef ? connDef.color : '' };
   }
+  // Plain display text (the Issue column and other issue-type fields)
+  // shows inline markdown -- **bold**, _italic_, `code`, ~~strike~~ --
+  // as styled runs the template iterates (see formattedHighlightSegments).
   buildTextCell(issue, colId, currentText, placeholderColor, readOnly, suppressTitlePeek, width) {
+    const cell = this.buildTextCellBase(issue, colId, currentText, placeholderColor, readOnly, suppressTitlePeek, width);
+    return cell && cell.isPlain ? { ...cell, displaySegments: formattedHighlightSegments(cell.displayText || '', '') } : cell;
+  }
+  buildTextCellBase(issue, colId, currentText, placeholderColor, readOnly, suppressTitlePeek, width) {
     const s = this.state;
     const isTitle = colId === 'title' && !suppressTitlePeek;
     const isSelected = s.selectedCell && s.selectedCell.issueId === issue.id && s.selectedCell.colId === colId;
@@ -14571,7 +14587,7 @@ class Component extends DCLogic {
       const rowReadOnly = issue.id === s.slideOverIssueId;
       const title = { ...this.withEmbeddedWigwagLinks(this.buildTextCell(issue, 'title', issue.values.title, 'var(--text-placeholder)', rowReadOnly), issue.values.title || '', s.filterQuery, !!s.columnWrap.title),
         textWrapStyle: this.wrapStyleFor('title'),
-        highlightSegments: splitHighlightSegments(issue.values.title || '', s.filterQuery) };
+        highlightSegments: formattedHighlightSegments(issue.values.title || '', s.filterQuery) };
       // Live-reported (Tom): the in-place multiline edit textarea sat
       // INSIDE field-cell's own padding (an in-flow flex child since
       // 37d3585), so it rendered visibly smaller than the cell it edits.

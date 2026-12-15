@@ -122,6 +122,21 @@ test.describe('Copy as… (bulk action bar)', () => {
     expect(row4[header.indexOf('Related')]).toBe('[acme/tracker#5](https://github.com/acme/tracker/issues/5)');
   });
 
+  // Live-reported (Tom): a column moved left of Issue came out after it
+  // in the copied table -- Issue was always forced first.
+  test('both formats follow the table order, including a column moved before Issue', async ({ page }) => {
+    const titleBox = await page.locator('[data-testid=title-col-header]').boundingBox();
+    await h.colHeader(page, 'rag').dragTo(page.locator('[data-testid=title-col-header]'), { targetPosition: { x: 2, y: titleBox.height / 2 } });
+    await page.waitForTimeout(150);
+    await page.locator('[data-testid=row-select-checkbox]').nth(0).click();
+    const header = cellsOf((await copyTable(page))[0]);
+    expect(header[0]).toBe('RAG');
+    expect(header[1]).toBe('Issue');
+    const html = await copyAs(page, 'html');
+    const ths = [...html.matchAll(/<th>([^<]*)<\/th>/g)].map(m => m[1]);
+    expect(ths.slice(0, 2)).toEqual(['RAG', 'Issue']);
+  });
+
   test('a hidden field is left out', async ({ page }) => {
     await h.openColumnMenu(page, 'mitigation');
     await page.getByText('Hide field', { exact: true }).click();

@@ -1983,7 +1983,8 @@ function deriveIssueValues(issue, fieldDefs) {
       // string-only consumer downstream (e.g. refInfo's text.trim(),
       // confirmed live: "text.trim is not a function" pasting into an
       // issue-type field whose PREVIOUS entry was exactly this shape).
-      values[colId] = (v && typeof v === 'object' && !Array.isArray(v)) ? (('title' in v) ? v.title : '') : v;
+      const plain = (v && typeof v === 'object' && !Array.isArray(v)) ? (('title' in v) ? v.title : '') : v;
+      values[colId] = (def.type === 'select' || def.type === 'multiselect') ? coerceFieldValue(def, plain) : plain;
       continue;
     }
     values[colId] = def.type === 'multiselect' ? [] : (def.type === 'text' || def.type === 'issue' ? '' : null);
@@ -2358,7 +2359,82 @@ function deriveFieldDefs(projectHistory) {
   if (fieldDefs.title && fieldDefs.title.type !== 'issue') {
     fieldDefs.title = { ...fieldDefs.title, type: 'issue' };
   }
+  registerOptionLabelHistory(fieldDefs, projectHistory);
   return fieldDefs;
+}
+// Stale select values (tracker d678c744). A select/multiselect value is
+// an option id; it's STALE when that id is in none of the field's
+// current options (an option removed here, or lost to a merge of the
+// field's definition). Its "last known name" is the label the id had in
+// the newest field definition that still contained it -- read from
+// projectHistory, the field's own append-only log.
+function lastKnownOptionLabels(projectHistory) {
+  const out = {}; // colId -> optionId -> { label, sortKey }
+  for (const h of (projectHistory || [])) {
+    if (!h || !h.field || !h.value || !Array.isArray(h.value.options)) continue;
+    const byId = out[h.field] || (out[h.field] = {});
+    for (const o of h.value.options) {
+      if (!o || o.id == null) continue;
+      const prev = byId[o.id];
+      if (!prev || (h.sortKey || 0) >= prev.sortKey) byId[o.id] = { label: o.label || '', sortKey: h.sortKey || 0 };
+    }
+  }
+  const flat = {};
+  for (const colId in out) { flat[colId] = {}; for (const id in out[colId]) flat[colId][id] = out[colId][id].label; }
+  return flat;
+}
+// The name history travels with the field definition WITHOUT being part
+// of it (fieldDefs are persisted/exported verbatim, so a new property
+// there would leak into the file format): keyed by the def's own options
+// array, which every copy of the def -- effectiveFieldDefs' overlay, the
+// Issue-type normalization above, any {...def} spread -- shares by
+// reference. A def that never came through deriveFieldDefs simply has no
+// history: no coercion, and a stale value shows its prettified id.
+const OPTION_LABEL_HISTORY = new WeakMap();
+function registerOptionLabelHistory(fieldDefs, projectHistory) {
+  const labels = lastKnownOptionLabels(projectHistory);
+  for (const colId in fieldDefs) {
+    const def = fieldDefs[colId];
+    if (def && (def.type === 'select' || def.type === 'multiselect') && Array.isArray(def.options)) OPTION_LABEL_HISTORY.set(def.options, labels[colId] || {});
+  }
+}
+function optionLabelHistoryFor(def) {
+  return (def && Array.isArray(def.options) && OPTION_LABEL_HISTORY.get(def.options)) || {};
+}
+function normalizeOptionLabel(label) { return String(label == null ? '' : label).trim().toLowerCase(); }
+function isStaleOptionId(def, id) {
+  if (id === null || id === undefined || id === '') return false;
+  return !(def && Array.isArray(def.options) && def.options.some(o => o.id === id));
+}
+// The name to show for a stale id: its last known label, else the raw id
+// prettified ("won_t_fix" -> "won t fix") -- rare, and honest.
+function staleOptionLabel(def, id) {
+  const known = optionLabelHistoryFor(def)[id];
+  if (known) return known;
+  return String(id).replace(/[_-]+/g, ' ').trim() || String(id);
+}
+// Coercion: a stale id whose last known name matches EXACTLY ONE current
+// option (trimmed, case-insensitive) is that option -- the same id would
+// have been chosen had both copies seen one definition. Pure derivation;
+// nothing is written. Returns the id unchanged when it isn't stale or
+// can't be resolved unambiguously.
+function coerceOptionId(def, id) {
+  if (!isStaleOptionId(def, id)) return id;
+  const known = optionLabelHistoryFor(def)[id];
+  if (!known) return id;
+  const want = normalizeOptionLabel(known);
+  const matches = (def.options || []).filter(o => normalizeOptionLabel(o.label) === want);
+  return matches.length === 1 ? matches[0].id : id;
+}
+function coerceFieldValue(def, v) {
+  if (!def) return v;
+  if (def.type === 'select') return coerceOptionId(def, v);
+  if (def.type === 'multiselect' && Array.isArray(v)) {
+    const out = [];
+    for (const id of v) { const c = coerceOptionId(def, id); if (!out.includes(c)) out.push(c); }
+    return out;
+  }
+  return v;
 }
 // Overlays a device's own local field bindings (see LOCAL_FIELD_BINDINGS_KEY
 // above) onto the portable fieldDefs deriveFieldDefs produced -- the one
@@ -4000,6 +4076,9 @@ function parseJsonl(text, fallbackFieldDefs) {
   // own derivation only ever reads `.history`), so no explicit strip is
   // needed; it simply never reaches anything that would act on it.
   const effectiveFields = fields || fallbackFieldDefs;
+  // Stale-value coercion needs each option id's name history; the file's
+  // own projectHistory carries it (tracker d678c744).
+  if (effectiveFields && incomingProjectHistory) registerOptionLabelHistory(effectiveFields, incomingProjectHistory);
   const hydratedIssues = issues.map(iss => hydrateIssue(iss, effectiveFields));
   const projectHistory = fields ? backfillProjectHistory(fields, incomingProjectHistory || [], projectNotes) : (incomingProjectHistory || []);
   return { fields, projectHistory, issues: hydratedIssues, projectId, projectName, projectNotes, projectComments, formatVersion: incomingFormatVersion };
@@ -6299,7 +6378,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

@@ -4102,3 +4102,55 @@ test('resolveFieldValueView: a linked {title, href} value shows its title', () =
   assert.equal(core.resolveFieldValueView({ type: 'issue' }, { title: 'Fix it', href: 'https://x' }).text, 'Fix it');
   assert.equal(core.resolveFieldValueView(undefined, { title: 'T', href: 'h' }).text, 'T');
 });
+
+// Tracker d678c744: stale select values and coercion.
+function statusDefEntry(id, sortKey, options) {
+  return { id, field: 'status', sortKey, value: { label: 'Status', type: 'select', options } };
+}
+function issueWithStatus(value) {
+  return { id: 'i1', fields: { status: { history: [{ id: 'e1', value, sortKey: 5 }] } } };
+}
+
+test('stale: a value whose option was removed stays as-is, flagged stale, with its last known name', () => {
+  const ph = [
+    statusDefEntry('p1', 1, [{ id: 'todo', label: 'To Do' }, { id: 'done', label: 'Done' }]),
+    statusDefEntry('p2', 2, [{ id: 'todo', label: 'To Do' }])
+  ];
+  const defs = core.deriveFieldDefs(ph);
+  const values = core.deriveIssueValues(issueWithStatus('done'), defs);
+  assert.equal(values.status, 'done'); // never rewritten
+  assert.equal(core.isStaleOptionId(defs.status, 'done'), true);
+  assert.equal(core.isStaleOptionId(defs.status, 'todo'), false);
+  assert.equal(core.isStaleOptionId(defs.status, null), false);
+  assert.equal(core.staleOptionLabel(defs.status, 'done'), 'Done');
+  assert.equal(core.staleOptionLabel(defs.status, 'won_t_fix'), 'won t fix'); // never seen: prettified id
+});
+
+test('coercion: a stale id whose last known name matches exactly one current option derives as that option', () => {
+  // Bob's copy had "In Progress" as in_progress; ours renamed "Doing" (id doing) to "In Progress" and won the merge.
+  const ph = [
+    statusDefEntry('bob', 1, [{ id: 'in_progress', label: 'In Progress' }]),
+    statusDefEntry('ours', 2, [{ id: 'doing', label: 'in progress ' }])
+  ];
+  const defs = core.deriveFieldDefs(ph);
+  assert.equal(core.deriveIssueValues(issueWithStatus('in_progress'), defs).status, 'doing');
+  // ...and survives effectiveFieldDefs' local-binding overlay.
+  const eff = core.effectiveFieldDefs(defs, { status: { linkedSourceId: 'title' } });
+  assert.equal(core.deriveIssueValues(issueWithStatus('in_progress'), eff).status, 'doing');
+});
+
+test('coercion: ambiguous or unknown names stay stale; multiselect collapses duplicates', () => {
+  const ph = [
+    statusDefEntry('a', 1, [{ id: 'x1', label: 'Done' }]),
+    statusDefEntry('b', 2, [{ id: 'd1', label: 'Done' }, { id: 'd2', label: 'DONE' }])
+  ];
+  const defs = core.deriveFieldDefs(ph);
+  assert.equal(core.deriveIssueValues(issueWithStatus('x1'), defs).status, 'x1'); // two matches: no guess
+  const mph = [
+    { id: 'm1', field: 'tags', sortKey: 1, value: { label: 'Tags', type: 'multiselect', options: [{ id: 'old_ui', label: 'UI' }] } },
+    { id: 'm2', field: 'tags', sortKey: 2, value: { label: 'Tags', type: 'multiselect', options: [{ id: 'ui', label: 'UI' }, { id: 'api', label: 'API' }] } }
+  ];
+  const mdefs = core.deriveFieldDefs(mph);
+  const iss = { id: 'i', fields: { tags: { history: [{ id: 'e', value: ['old_ui', 'ui', 'gone'], sortKey: 3 }] } } };
+  assert.deepEqual(core.deriveIssueValues(iss, mdefs).tags, ['ui', 'gone']);
+});

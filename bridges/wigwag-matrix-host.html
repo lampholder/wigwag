@@ -439,6 +439,12 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       async sendLayoutProposal(projectId, content) {
         return core.sendMatrixLayoutProposal({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, projectId, content });
       },
+      // Tracker 3bd788a4: posting the selection as a table. A signed-in
+      // account needs no extra permission beyond the room's own.
+      async postRoomMessage(content) {
+        const txnId = 'wigwag-post-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+        return core.sendMatrixRoomMessage({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, content, txnId });
+      },
       // A signed wigwag entry needs a non-empty identityEmail before
       // wigwag.html will commit it at all (requireIdentityEmail gates
       // every write behind an "enter your email" modal otherwise --
@@ -573,6 +579,11 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // poll anyway, rather than keep both running "just in case".
     let pushedTimelineEventCallback = null;
     const pending = new Map(); // requestId -> {resolve, reject}
+    // Tracker 3bd788a4: capabilities the client has approved, as told by
+    // its notify_capabilities messages (after the initial negotiation and
+    // after any later MSC2974 request), plus waiters for the next one.
+    const approvedCapabilities = new Set();
+    let capabilityWaiters = [];
     // A THIRD, separate capability gates read_events entirely, on top of
     // the per-event-type receive/send ones above -- confirmed live:
     // requesting only receive/send.event still got "Unable to access room
@@ -693,6 +704,12 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         let response = {};
         if (msg.action === 'capabilities') response = { capabilities: WIDGET_CAPABILITIES };
         else if (msg.action === 'supported_api_versions') response = { supported_versions: SUPPORTED_API_VERSIONS };
+        else if (msg.action === 'notify_capabilities') {
+          const approved = (msg.data && msg.data.approved) || [];
+          approved.forEach(c => approvedCapabilities.add(c));
+          const waiters = capabilityWaiters; capabilityWaiters = [];
+          waiters.forEach(w => w(approved));
+        }
         else if (msg.action === 'update_state' && pushedStateUpdateCallback) {
           // Temporary diagnostic (live bug, tracker #169/4f07e72b follow-up):
           // confirming the REAL shape Element sends here before trusting any
@@ -1045,6 +1062,29 @@ if (new URLSearchParams(location.search).get('widgetId')) {
           return { status: 'ok', sender: (last && last.sender) || null };
         } catch (e) {
           return { status: 'error', message: e.message };
+        }
+      },
+      // Tracker 3bd788a4: posting the selection as a table. Sending a room
+      // message is a capability the client asks the user about; it's
+      // requested on first use (MSC2974), not at load, and re-requested on
+      // a later click if it was refused, rather than cached as refused.
+      async postRoomMessage(content) {
+        const cap = 'org.matrix.msc2762.send.event:m.room.message#m.text';
+        if (!approvedCapabilities.has(cap)) {
+          const answered = new Promise(resolve => {
+            const timer = setTimeout(() => resolve(null), 120000);
+            capabilityWaiters.push(approved => { clearTimeout(timer); resolve(approved); });
+          });
+          try { await postToHost('org.matrix.msc2974.request_capabilities', { capabilities: [cap] }); }
+          catch (e) { return { status: 'forbidden', message: e.message }; }
+          const approved = await answered;
+          if (!approved || !approved.includes(cap)) return { status: 'forbidden' };
+        }
+        try {
+          await postToHost('send_event', { type: 'm.room.message', content });
+          return { status: 'ok' };
+        } catch (e) {
+          return { status: /capab|permission|not allowed|forbidden/i.test(e.message || '') ? 'forbidden' : 'error', message: e.message };
         }
       },
       // Same 'forbidden' coercion as createProject above -- Element
@@ -2243,7 +2283,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       if (e.data.type === 'wigwag:hello') {
         if (e.source) e.source.postMessage({
           type: 'wigwag:hello-ack',
-          capabilities: { mode: 'room', multiIdentity: false, sharedProjectContext: true },
+          capabilities: { mode: 'room', multiIdentity: false, sharedProjectContext: true, postToRoom: typeof transport.postRoomMessage === 'function' },
           snapshot: localStorage.dumpAll(),
           matrixUserId: resolvedMatrixUserId,
           fallbackDisplayName: resolvedDisplayName,
@@ -2304,6 +2344,15 @@ if (new URLSearchParams(location.search).get('widgetId')) {
               : ('Could not send the layout proposal (' + result.status + (result.message ? ': ' + result.message : '') + ').')
           });
         });
+        return;
+      }
+      // Tracker 3bd788a4: the selection, posted as a table. The reply goes
+      // back to the asking frame with the same requestId.
+      if (e.data.type === 'wigwag:post-to-room') {
+        const reply = result => { if (e.source) e.source.postMessage({ type: 'wigwag:post-to-room-result', requestId: e.data.requestId, status: result.status, message: result.message || '' }, '*'); };
+        Promise.resolve()
+          .then(() => transport.postRoomMessage(e.data.content || {}))
+          .then(reply, err => reply({ status: 'error', message: err && err.message }));
         return;
       }
       if (e.data.type === 'wigwag:project-added') { onFrameProjectAdded(e.data.projectId, e.data.name); return; }

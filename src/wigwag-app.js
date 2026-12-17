@@ -12250,6 +12250,40 @@ class Component extends DCLogic {
     out.push('  </tbody>', '</table>');
     return out.join('\n');
   }
+  // Tracker 3bd788a4: the selection, posted to the room's timeline as one
+  // m.room.message -- the same CommonMark HTML table "Copy" produces, with
+  // the Markdown table as the plain-text fallback every Matrix message
+  // needs. The host (wigwag-matrix-host.html) asks the client for
+  // permission on first use. Disabled while a post is in flight.
+  postSelectionToRoom() {
+    if (this.state.postToRoomStatus === 'sending' || !(ROOM_MODE_CAPABILITIES && ROOM_MODE_CAPABILITIES.postToRoom)) return;
+    if (!this.effectiveSelectedIds().length) return;
+    const content = { msgtype: 'm.text', format: 'org.matrix.custom.html', body: this.buildSelectionMarkdownTable(), formatted_body: this.buildSelectionHtmlTable() };
+    const requestId = 'post-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    this.setState({ postToRoomStatus: 'sending' });
+    let settled = false;
+    const finish = status => {
+      if (settled) return;
+      settled = true;
+      window.removeEventListener('message', onMessage);
+      clearTimeout(timer);
+      if (status === 'ok') {
+        this.setState({ postToRoomStatus: null, markdownCopiedKey: 'bulk-post' });
+        clearTimeout(this._markdownCopyTimer);
+        this._markdownCopyTimer = setTimeout(() => this.setState(st => st.markdownCopiedKey === 'bulk-post' ? { markdownCopiedKey: null } : {}), 1400);
+      } else {
+        this.setState({ postToRoomStatus: status === 'forbidden' ? 'forbidden' : 'error' });
+      }
+    };
+    const onMessage = e => {
+      if (e.data && e.data.type === 'wigwag:post-to-room-result' && e.data.requestId === requestId) finish(e.data.status);
+    };
+    // Generous: a first post waits on the user answering the client's
+    // permission prompt.
+    const timer = setTimeout(() => finish('error'), 150000);
+    window.addEventListener('message', onMessage);
+    window.parent.postMessage({ type: 'wigwag:post-to-room', requestId, content }, '*');
+  }
   copySelectionAs = format => {
     const text = format === 'html' ? this.buildSelectionHtmlTable() : this.buildSelectionMarkdownTable();
     this.writeToClipboard(text).catch(() => {});
@@ -14134,6 +14168,18 @@ class Component extends DCLogic {
       onRefresh: canRefresh ? (() => this.bulkRefreshSelected()) : undefined,
       copied: s.markdownCopiedKey === 'bulk-table',
       copyAriaLabel: s.markdownCopiedKey === 'bulk-table' ? 'Copied' : 'Copy as…',
+      // Tracker 3bd788a4: post the selection to the room as a table. Only
+      // when a Room Mode host says it can post.
+      showPostToRoom: !!(ROOM_MODE_CAPABILITIES && ROOM_MODE_CAPABILITIES.postToRoom),
+      postPosted: s.markdownCopiedKey === 'bulk-post',
+      postNotPosted: s.markdownCopiedKey !== 'bulk-post',
+      postTitle: s.postToRoomStatus === 'forbidden' ? 'Wigwag can\u2019t post in this room. Allow it in the room\u2019s widget settings.'
+        : s.postToRoomStatus === 'error' ? 'Couldn\u2019t post to the room. Click to try again.'
+        : s.postToRoomStatus === 'sending' ? 'Posting\u2026'
+        : s.markdownCopiedKey === 'bulk-post' ? 'Posted to the room' : 'Post to room as a table',
+      postOpacity: (s.postToRoomStatus === 'forbidden' || s.postToRoomStatus === 'sending') ? '0.4' : '1',
+      postIconColor: s.markdownCopiedKey === 'bulk-post' ? 'var(--c34)' : 'inherit',
+      onPostToRoom: () => this.postSelectionToRoom(),
       copyIconColor: s.markdownCopiedKey === 'bulk-table' ? 'var(--c34)' : 'inherit',
       showCopyMenu: !!s.bulkCopyMenuOpen,
       onToggleCopyMenu: e => {

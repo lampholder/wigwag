@@ -6174,6 +6174,11 @@ async function putMatrixEvent({ fetchImpl, homeserverUrl, accessToken, roomId, e
     return { status: 'error', message: e.message };
   }
 }
+// Tracker 3bd788a4: an ordinary room message (the selection posted as a
+// table) -- the direct transport's twin of the widget's send_event.
+async function sendMatrixRoomMessage({ fetchImpl, homeserverUrl, accessToken, roomId, content, txnId }) {
+  return putMatrixEvent({ fetchImpl, homeserverUrl, accessToken, roomId, eventType: 'm.room.message', content, txnId });
+}
 async function sendMatrixEntry({ fetchImpl, homeserverUrl, accessToken, roomId, content, txnId }) {
   return putMatrixEvent({ fetchImpl, homeserverUrl, accessToken, roomId, eventType: WIGWAG_MATRIX_ENTRY_TYPE, content, txnId });
 }
@@ -6381,7 +6386,7 @@ const WigwagCoreExports = {
   WIGWAG_MATRIX_PROJECT_STATE_TYPE, matrixStateEventContentFromProjectCreation, projectIdFromMatrixStateEvent, matrixStateEventContentFromProjectDeletion, deletedProjectIdFromMatrixStateEvent, deletedProjectIdsFromMatrixEvents, sendMatrixProjectStateEvent, getMatrixRoomState,
   WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, matrixStateEventContentFromLayoutProposal, layoutProposalFromMatrixStateEvent, layoutProposalProjectId, sendMatrixLayoutProposal, isModeratorForStateEvent,
   WIGWAG_MATRIX_SNAPSHOT_TYPE, encryptSnapshotPayload, decryptSnapshotPayload, matrixEventContentFromSnapshotManifest, snapshotManifestFromMatrixEvent, findLatestSnapshotManifests, resolveSnapshotPayload, decodeAllMatrixEntryItems, sendMatrixSnapshotManifest,
-  resolveMatrixRoomAlias, fetchMatrixRoomEntries, sendMatrixEntry, probeMatrixRoomAccess, searchMatchQuality, buildProjectTree, flattenProjectTree,
+  resolveMatrixRoomAlias, fetchMatrixRoomEntries, sendMatrixRoomMessage, sendMatrixEntry, probeMatrixRoomAccess, searchMatchQuality, buildProjectTree, flattenProjectTree,
   fetchWithMatrixRetry429, uploadMatrixMedia, downloadMatrixMedia, parseMxcUri
 };
 

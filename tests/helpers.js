@@ -1325,8 +1325,8 @@ function mockMatrixClientApi(page, { homeserverUrl, roomId, initialEntries = [],
 // Returns nothing to poll for state -- read `window.__state` on the
 // returned page directly (`page.evaluate(() => window.__state)`), and reach
 // the tracker UI itself via page.frameLocator('#widget').frameLocator('#frame').
-async function gotoFakeWidgetHost(page, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator } = {}) {
-  await page.addInitScript((cfg) => { window.__fakeHostConfig = cfg; }, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator });
+async function gotoFakeWidgetHost(page, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator, denyRoomMessage, failRoomMessage } = {}) {
+  await page.addInitScript((cfg) => { window.__fakeHostConfig = cfg; }, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator, denyRoomMessage, failRoomMessage });
   await page.goto('/tests/fixtures/fake-widget-host.html');
   // The real tracker lives two iframe levels down (#widget, the MSC2762
   // host simulator, then #frame, wigwag.html itself) -- see

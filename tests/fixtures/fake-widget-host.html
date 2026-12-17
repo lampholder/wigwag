@@ -80,6 +80,7 @@
   url.searchParams.set('matrix_display_name', cfg.displayName);
   iframe.src = url.toString();
 
+  const approvedLater = new Set(); // capabilities granted via MSC2974 requests
   function reply(msg, response) {
     iframe.contentWindow.postMessage(Object.assign({}, msg, { response }), '*');
   }
@@ -190,6 +191,22 @@
       // `.length` the constructor can read), which this mock's own
       // previous Uint8Array reply could never have caught.
       reply(msg, { file: new Blob([bytes]) });
+    } else if (msg.action === 'org.matrix.msc2974.request_capabilities') {
+      // MSC2974, as Element does it: ack, then (after the user answers the
+      // permission prompt) a separate toWidget notify_capabilities.
+      // cfg.denyRoomMessage simulates the user refusing.
+      const requested = data.capabilities || [];
+      window.__state.capabilityRequests = (window.__state.capabilityRequests || []).concat([requested]);
+      reply(msg, {});
+      const approved = cfg.denyRoomMessage ? [] : requested;
+      approved.forEach(c => approvedLater.add(c));
+      setTimeout(() => iframe.contentWindow.postMessage({ api: 'toWidget', widgetId: cfg.widgetId, requestId: 'notify-' + Date.now(), action: 'notify_capabilities', data: { requested, approved } }, '*'), 30);
+    } else if (msg.action === 'send_event' && data.type === 'm.room.message') {
+      window.__state.roomMessageAttempts = (window.__state.roomMessageAttempts || 0) + 1;
+      if (!approvedLater.has('org.matrix.msc2762.send.event:m.room.message#m.text')) { reply(msg, { error: { message: 'Cannot send event: missing capability' } }); return; }
+      if (cfg.failRoomMessage) { reply(msg, { error: { message: 'network down' } }); return; }
+      window.__state.roomMessages = (window.__state.roomMessages || []).concat([data.content]);
+      reply(msg, { event_id: '$' + Math.random().toString(36).slice(2) });
     } else if (msg.action === 'send_event') {
       window.__state.sentEntries.push(data.content);
       reply(msg, { event_id: '$' + Math.random().toString(36).slice(2) });

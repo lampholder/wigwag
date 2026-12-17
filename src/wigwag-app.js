@@ -13117,7 +13117,23 @@ class Component extends DCLogic {
     const tmp = opts[idx]; opts[idx] = opts[to]; opts[to] = tmp;
     this.appendProjectHistory({ text: '"' + (def.label || colId) + '": reordered options', field: colId, value: { ...def, options: opts } });
   }
+  // Tracker d678c744 (design K, as decided): removing an option never
+  // rewrites values. If issues on this copy use it, a confirmation says
+  // so; they keep it, shown as stale, until someone changes them.
   removeOption(colId, idx) {
+    const def = this.state.fieldDefs[colId];
+    const removed = def && def.options[idx];
+    if (!removed) return;
+    const inUse = (this.state.issues || []).filter(iss => {
+      if (iss.deleted) return false;
+      const v = iss.values && iss.values[colId];
+      return Array.isArray(v) ? v.includes(removed.id) : v === removed.id;
+    }).length;
+    if (!inUse) { this.removeOptionNow(colId, idx); return; }
+    const uses = inUse === 1 ? '1 issue uses it.' : inUse + ' issues use it.';
+    this.confirmAction('Remove "' + removed.label + '" from ' + (def.label || colId) + '? ' + uses + ' They\u2019ll keep it, shown as stale, until someone changes them.', () => this.removeOptionNow(colId, idx), 'Remove');
+  }
+  removeOptionNow(colId, idx) {
     const def = this.state.fieldDefs[colId];
     const removed = def.options[idx];
     const opts = def.options.filter((_, i) => i !== idx);

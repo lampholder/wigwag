@@ -234,3 +234,49 @@ test.describe('Stale select values: merge review', () => {
     await expect(page.locator('[data-testid=merge-stale-warning]')).toHaveCount(0);
   });
 });
+
+test.describe('Stale select values: removing an option that is in use', () => {
+  test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
+
+  test('asks first, then removes the option and leaves the values as stale', async ({ page }) => {
+    const pid = await h.activeMilestoneId(page);
+    const doc = await h.idbGetProjectDoc(page, pid);
+    h.pushFieldEntry(doc.issues[0], 'priority', 'p2');
+    await h.idbSetProjectDoc(page, pid, doc);
+    await page.reload({ waitUntil: 'networkidle' });
+    const before = await h.readActiveMilestoneDoc(page);
+    const usersOfP2 = before.issues.filter(i => h.latestFieldValue(i, 'priority') === 'p2').length;
+
+    const editor = await h.openFieldEditor(page, 'priority');
+    const p2Row = editor.locator('[data-testid=option-row]').filter({ has: page.locator('input[value="P2"]') });
+    await p2Row.locator('[data-testid=option-remove]').click();
+    const dialog = page.locator('[data-testid=confirm-dialog-modal]');
+    await expect(dialog).toContainText('Remove "P2" from Priority? ' + (usersOfP2 === 1 ? '1 issue uses it.' : usersOfP2 + ' issues use it.') + ' They’ll keep it, shown as stale, until someone changes them.');
+    await page.locator('[data-testid=btn-confirm-dialog-confirm]').click();
+    await expect(editor.locator('input[value="P2"]')).toHaveCount(0);
+
+    const after = await h.readActiveMilestoneDoc(page);
+    expect(after.issues.filter(i => h.latestFieldValue(i, 'priority') === 'p2').length).toBe(usersOfP2); // nothing rewritten
+    await page.keyboard.press('Escape');
+    await page.mouse.click(5, 5);
+    await expect(h.fieldCell(page, 1, 'priority').locator('[data-testid=stale-pill]')).toHaveText('P2');
+  });
+
+  test('an option nobody uses is removed with no dialog', async ({ page }) => {
+    // Add an unused, current "P3" option.
+    const pid = await h.activeMilestoneId(page);
+    const doc = await h.idbGetProjectDoc(page, pid);
+    const maxKey = doc.projectHistory.reduce((m, e) => Math.max(m, e.sortKey || 0), 0);
+    const cur = doc.fieldDefs.priority;
+    const next = { ...cur, options: [...cur.options, { id: 'p3', label: 'P3', color: 'gray', emoji: '' }] };
+    doc.projectHistory.push({ id: 'test-add-p3', field: 'priority', sortKey: maxKey + 1, actor: 'tom', text: 'added P3', value: next });
+    doc.fieldDefs.priority = next;
+    await h.idbSetProjectDoc(page, pid, doc);
+    await page.reload({ waitUntil: 'networkidle' });
+    const editor = await h.openFieldEditor(page, 'priority');
+    await expect(editor.locator('[data-testid=option-row]')).toHaveCount(4);
+    await editor.locator('[data-testid=option-row]').filter({ has: page.locator('input[value="P3"]') }).locator('[data-testid=option-remove]').click();
+    await expect(page.locator('[data-testid=confirm-dialog-modal]')).toHaveCount(0);
+    await expect(editor.locator('[data-testid=option-row]')).toHaveCount(3);
+  });
+});

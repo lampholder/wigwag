@@ -1970,7 +1970,7 @@
             <span sc-camel-on-click="{{ opt.onMoveDown }}" style="cursor:pointer; opacity: {{ opt.downOpacity }}; font-size:12px; color: var(--text-muted);">↓</span>
             <span sc-camel-on-click="{{ opt.onToggleColorPicker }}" style="width:18px; height:18px; border-radius:5px; background: {{ opt.dotColor }}; cursor:pointer; border:1px solid var(--border-strong); flex-shrink:0;"></span>
             <input data-testid="option-label-input" value="{{ opt.label }}" sc-camel-on-change="{{ opt.onLabelChange }}" sc-camel-on-blur="{{ opt.onLabelBlur }}" sc-camel-on-key-down="{{ opt.onLabelKeyDown }}" style="flex:1; width:0; box-sizing:border-box; padding:6px 8px; border:1px solid var(--border); border-radius:5px; font-size:13px; font-family:inherit; background:transparent;">
-            <span sc-camel-on-click="{{ opt.onRemove }}" style="cursor:pointer; color: var(--c17); font-size:13px; padding:2px 4px;">✕</span>
+            <span data-testid="option-remove" sc-camel-on-click="{{ opt.onRemove }}" style="cursor:pointer; color: var(--c17); font-size:13px; padding:2px 4px;">✕</span>
           </div>
           <sc-if value="{{ opt.colorPickerOpen }}">
             <div style="display:flex; gap:6px; margin: 2px 0 10px 46px;">

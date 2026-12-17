@@ -4173,3 +4173,16 @@ test('STALE_FILTER_VALUE matches stale select/multiselect values only; sortValue
   const keys = [core.sortValue(iss('a'), 'status', d), core.sortValue(iss('gone'), 'status', d), core.sortValue(iss(null), 'status', d)];
   assert.deepEqual([...keys].sort(), keys);
 });
+
+test('buildXlsxWorkbook writes a stale select value as its last known name', async () => {
+  const defs = core.deriveFieldDefs([
+    statusDefEntry('p1', 1, [{ id: 'a', label: 'Alpha' }, { id: 'gone', label: 'Gone' }]),
+    statusDefEntry('p2', 2, [{ id: 'a', label: 'Alpha' }])
+  ]);
+  const bytes = await core.buildXlsxWorkbook({ sheetName: 'P', colIds: ['title', 'status'], fieldDefs: { title: { label: 'Issue', type: 'text' }, ...defs },
+    issues: [{ id: 'i', values: { title: 'T', status: 'gone' }, fieldRefs: {} }] });
+  const entries = await core.parseZipEntries(bytes);
+  const sheet = JSON.stringify(entries, (k, v) => (v instanceof Uint8Array ? new TextDecoder().decode(v) : v));
+  assert.ok(sheet.includes('>Gone<'), 'last known name written');
+  assert.ok(!sheet.includes('>gone<'), 'raw id not written');
+});

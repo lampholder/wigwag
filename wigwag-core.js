@@ -329,14 +329,15 @@ async function buildXlsxWorkbook({ sheetName, colIds, fieldDefs, issues }) {
       const raw = issue.values ? issue.values[id] : undefined;
       if (def && def.type === 'select') {
         const opt = (def.options || []).find(o => o.id === raw);
-        const label = opt ? opt.label : (raw == null ? '' : String(raw));
+        // A stale value (tracker d678c744) exports its last known name.
+        const label = opt ? opt.label : ((raw == null || raw === '') ? '' : staleOptionLabel(def, raw));
         if (!label) return '';
         const xf = (opt && styles.colorXfIdx[opt.color]) || styles.XF_DEFAULT;
         return '<c r="' + cellRef + '" t="inlineStr" s="' + xf + '"><is><t xml:space="preserve">' + xlsxEscape(label) + '</t></is></c>';
       }
       if (def && def.type === 'multiselect') {
         const ids = Array.isArray(raw) ? raw : (raw ? [raw] : []);
-        const label = ids.map(oid => { const o = (def.options || []).find(x => x.id === oid); return o ? o.label : oid; }).join('; ');
+        const label = ids.map(oid => { const o = (def.options || []).find(x => x.id === oid); return o ? o.label : staleOptionLabel(def, oid); }).join('; ');
         if (!label) return '';
         return '<c r="' + cellRef + '" t="inlineStr" s="' + styles.XF_DEFAULT + '"><is><t xml:space="preserve">' + xlsxEscape(label) + '</t></is></c>';
       }

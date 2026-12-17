@@ -293,3 +293,27 @@ test.describe('Stale select values: field settings', () => {
     await expect(h.fieldCell(page, 1, 'priority').locator('[data-testid=stale-pill]')).toHaveText('Someday');
   });
 });
+
+test.describe('Stale select values: exports', () => {
+  test('Copy (Markdown and HTML) and CSV write the last known name, never the raw id', async ({ page }) => {
+    await h.gotoTracker(page);
+    await seedPriority(page, [{ id: 'p9', label: 'Someday', color: 'gray' }], 'p9');
+    await page.locator('[data-testid=row]').nth(0).locator('[data-testid=row-select-checkbox]').click();
+    await page.locator('[data-testid=bulk-copy-btn]').click();
+    await page.locator('[data-testid=bulk-copy-markdown]').click();
+    const md = await page.evaluate(() => navigator.clipboard.readText());
+    expect(md).toContain('Someday');
+    expect(md).not.toContain('p9');
+    await page.locator('[data-testid=bulk-copy-btn]').click();
+    await page.locator('[data-testid=bulk-copy-html]').click();
+    const html = await page.evaluate(() => navigator.clipboard.readText());
+    expect(html).toMatch(/<td>Someday<\/td>/); // plain text: not an option, so no option colour
+    await page.keyboard.press('Escape');
+    await page.locator('[data-testid=btn-notes]').click();
+    await h.selectProjectPanelSection(page, 'sync');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-testid=btn-export-csv]').click()]);
+    const csv = require('fs').readFileSync(await dl.path(), 'utf8');
+    expect(csv).toContain('Someday');
+    expect(csv).not.toMatch(/,p9(,|\r|$)/);
+  });
+});

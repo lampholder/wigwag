@@ -12066,11 +12066,12 @@ class Component extends DCLogic {
     if (def && def.type === 'timestamp') return value == null ? '' : new Date(value).toISOString();
     if (def && def.type === 'select') {
       const opt = (def.options || []).find(o => o.id === value);
-      return opt ? opt.label : (value == null ? '' : String(value));
+      // A stale value (tracker d678c744) exports its last known name.
+      return opt ? opt.label : ((value == null || value === '') ? '' : staleOptionLabel(def, value));
     }
     if (def && def.type === 'multiselect') {
       const ids = Array.isArray(value) ? value : (value ? [value] : []);
-      return ids.map(id => { const opt = (def.options || []).find(o => o.id === id); return opt ? opt.label : id; }).join('; ');
+      return ids.map(id => { const opt = (def.options || []).find(o => o.id === id); return opt ? opt.label : staleOptionLabel(def, id); }).join('; ');
     }
     return value == null ? '' : String(value);
   }
@@ -12133,16 +12134,22 @@ class Component extends DCLogic {
     if (!def) return [];
     const value = issue.values[colId];
     const optPill = o => ({ label: (o.emoji ? o.emoji + ' ' : '') + o.label, color: o.color || 'gray' });
+    // A stale value (tracker d678c744) copies as its last known name, as
+    // plain text -- it isn't an option, so it gets no option colour.
     if (def.type === 'select') {
       const opt = (def.options || []).find(o => o.id === value);
-      return opt ? [{ pills: [optPill(opt)] }] : [];
+      if (opt) return [{ pills: [optPill(opt)] }];
+      return (value == null || value === '') ? [] : [staleOptionLabel(def, value)];
     }
     if (def.type === 'multiselect') {
       const ids = Array.isArray(value) ? value : (value ? [value] : []);
       const order = (def.options || []).map(o => o.id);
-      const pills = ids.slice().sort((a, b) => order.indexOf(a) - order.indexOf(b))
-        .map(id => { const o = (def.options || []).find(x => x.id === id); return o ? optPill(o) : { label: id, color: 'gray' }; });
-      return pills.length ? [{ pills }] : [];
+      const pills = ids.filter(id => (def.options || []).some(o => o.id === id)).sort((a, b) => order.indexOf(a) - order.indexOf(b))
+        .map(id => optPill((def.options || []).find(x => x.id === id)));
+      const stale = ids.filter(id => isStaleOptionId(def, id)).map(id => staleOptionLabel(def, id));
+      const parts = pills.length ? [{ pills }] : [];
+      if (stale.length) parts.push((pills.length ? ', ' : '') + stale.join(', '));
+      return parts;
     }
     if (def.type === 'date') return value ? [formatDateDisplay(value, def)] : [];
     // Absolute, not the grid's relative "3d ago" -- a pasted table outlives

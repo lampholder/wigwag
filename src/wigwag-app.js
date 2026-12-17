@@ -15149,6 +15149,26 @@ class Component extends DCLogic {
           isBindable: def.type === 'select' || def.type === 'multiselect' || def.type === 'text' || def.type === 'issue' || def.type === 'date',
           onOpenRules: () => this.openRuleBuilder(colId),
           hasOptions: def.type === 'select' || def.type === 'multiselect',
+          // Design L (tracker d678c744): how many issues hold a stale value
+          // here, with a shortcut to the column's "Stale values" filter.
+          ...(() => {
+            const n = (def.type === 'select' || def.type === 'multiselect') ? (s.issues || []).filter(iss => {
+              if (iss.deleted) return false;
+              const v = iss.values && iss.values[colId];
+              return (Array.isArray(v) ? v : [v]).some(x => isStaleOptionId(def, x));
+            }).length : 0;
+            return {
+              hasStaleCount: n > 0,
+              staleCountLabel: n === 1 ? '1 issue has a stale value' : n + ' issues have stale values',
+              onShowStale: () => {
+                this.closeFieldEditor();
+                this.setState(st => {
+                  const columnFilters = { ...st.columnFilters, [colId]: [STALE_FILTER_VALUE] };
+                  return { columnFilters, columnFilterExcludedIds: computeColumnFilterExcludedIds(columnFilters, st.issues, st.fieldDefs) };
+                });
+              }
+            };
+          })(),
           bindHint: def.type === 'multiselect' ? 'Return an array of option ids or labels.' : def.type === 'text' ? 'Return a string.' : def.type === 'issue' ? 'Copies another field\'s real link, not just its text.' : def.type === 'date' ? 'Return a date — an ISO string, epoch number, or anything else "Mar 5 2026" is parsed automatically.' : '',
           isDateType: def.type === 'date',
           dateFormat: def.dateFormat || 'absolute',

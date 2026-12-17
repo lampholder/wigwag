@@ -1985,6 +1985,9 @@
         <input placeholder="New option…" value="{{ fieldEditor.newOptLabel }}" sc-camel-on-change="{{ fieldEditor.onNewOptLabelChange }}" style="flex:1; box-sizing:border-box; padding:7px 9px; border:1px solid var(--border); border-radius:6px; font-size:13px; font-family:inherit; background:transparent;">
         <span sc-camel-on-click="{{ fieldEditor.onAddOpt }}" style="cursor:pointer; font-size:16px; color: var(--accent-ink); padding:4px 8px;">+</span>
       </div>
+      <sc-if value="{{ fieldEditor.hasStaleCount }}" hint-placeholder-val="{{ false }}">
+        <div data-testid="field-editor-stale-count" style="display:flex; align-items:center; gap:7px; margin-top:10px; padding:7px 10px; border:1px dashed var(--border); border-radius:7px; font-size:12.5px; color: var(--text-secondary);"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="stroke: var(--text-tertiary); flex-shrink:0;"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9"></path><path d="M2.3 2.6v2.7H5"></path><path d="M8 5.2V8l2 1.3"></path></svg><span style="flex:1;">{{ fieldEditor.staleCountLabel }}</span><span data-testid="field-editor-show-stale" sc-camel-on-click="{{ fieldEditor.onShowStale }}" style="cursor:pointer; color: var(--accent-ink); font-weight:600;">Show them</span></div>
+      </sc-if>
       
       </sc-if>
       <sc-if value="{{ fieldEditor.hasDefaultValue }}" hint-placeholder-val="{{ false }}">

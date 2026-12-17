@@ -280,3 +280,16 @@ test.describe('Stale select values: removing an option that is in use', () => {
     await expect(editor.locator('[data-testid=option-row]')).toHaveCount(3);
   });
 });
+
+test.describe('Stale select values: field settings', () => {
+  test('field settings count stale values, and "Show them" applies the Stale values filter', async ({ page }) => {
+    await h.gotoTracker(page);
+    await seedPriority(page, [{ id: 'p9', label: 'Someday', color: 'gray' }], 'p9');
+    const editor = await h.openFieldEditor(page, 'priority');
+    await expect(editor.locator('[data-testid=field-editor-stale-count]')).toContainText('1 issue has a stale value');
+    await editor.locator('[data-testid=field-editor-show-stale]').click();
+    await expect(page.locator('[data-testid=field-editor]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=row]')).toHaveCount(1);
+    await expect(h.fieldCell(page, 1, 'priority').locator('[data-testid=stale-pill]')).toHaveText('Someday');
+  });
+});

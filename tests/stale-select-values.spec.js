@@ -157,3 +157,80 @@ test.describe('Stale select values: picker, filter, sort', () => {
     expect(keys.slice(firstStale + 1).every(k => k === 'EMPTY')).toBe(true);
   });
 });
+
+// An incoming export (signed by a throwaway key) whose only change is a
+// newer Priority definition without "P2".
+async function buildIncomingWithoutP2(page) {
+  const baseDoc = await h.readActiveMilestoneDoc(page);
+  const pid = await h.activeMilestoneId(page);
+  return page.evaluate(async ({ baseDoc, pid }) => {
+    const cloned = JSON.parse(JSON.stringify(baseDoc));
+    const maxKey = (cloned.projectHistory || []).reduce((m, e) => Math.max(m, e.sortKey || 0), 0);
+    const cur = cloned.fieldDefs.priority;
+    const next = { ...cur, options: cur.options.filter(o => o.id !== 'p2') };
+    cloned.projectHistory.push({ id: 'bob-removes-p2', field: 'priority', sortKey: maxKey + 1, actor: 'bob', text: 'removed option "P2"', value: next });
+    cloned.fieldDefs.priority = next;
+    const kp = await crypto.subtle.generateKey(window.WigwagCore.SIGN_ALG, true, ['sign', 'verify']);
+    const priv = await crypto.subtle.exportKey('jwk', kp.privateKey);
+    const pub = await crypto.subtle.exportKey('jwk', kp.publicKey);
+    const recordsBody = window.WigwagCore.buildSourceText('full', {
+      projectId: pid, projectName: undefined, fieldDefs: cloned.fieldDefs,
+      projectHistory: cloned.projectHistory, projectNotes: '', projectComments: [], issues: cloned.issues
+    });
+    const envelope = await window.WigwagCore.buildExportEnvelope({
+      exportedBy: 'bob@example.com', exportedAt: new Date().toISOString(), project: 'Test', tracker: 'Issues', recordsBody, publicKeyJwk: pub, privateKeyJwk: priv
+    });
+    return JSON.stringify(envelope) + '\n' + recordsBody;
+  }, { baseDoc, pid });
+}
+
+test.describe('Stale select values: merge review', () => {
+  test('warns about the stale values a merge would create, lists them on demand, and logs nothing to Merge History', async ({ page }) => {
+    await h.gotoTracker(page);
+    const incoming = await buildIncomingWithoutP2(page);
+    // Our own edit, after Bob's copy diverged: row 1 is now P2.
+    const pid = await h.activeMilestoneId(page);
+    const doc = await h.idbGetProjectDoc(page, pid);
+    h.pushFieldEntry(doc.issues[0], 'priority', 'p2');
+    await h.idbSetProjectDoc(page, pid, doc);
+    await page.reload({ waitUntil: 'networkidle' });
+
+    await page.locator('[data-testid=btn-import-merge]').click();
+    await page.locator('[data-testid=paste-merge-textarea]').fill(incoming);
+    await page.locator('[data-testid=btn-submit-paste-merge]').click();
+    const warning = page.locator('[data-testid=merge-stale-warning][data-field=priority]');
+    await expect(warning).toBeVisible();
+    await expect(warning.locator('[data-testid=merge-stale-warning-title]')).toHaveText(/^This merge leaves \d+ issues? with a stale Priority\.$/);
+    await expect(warning.locator('[data-testid=merge-stale-warning-cause]')).toHaveText('"P2" is no longer an option in Priority on the incoming copy, and these issues still hold it.');
+    await expect(warning.locator('[data-testid=merge-stale-warning-issue]')).toHaveCount(0); // collapsed by default
+    await warning.locator('[data-testid=merge-stale-warning-toggle]').click();
+    const row = warning.locator('[data-testid=merge-stale-warning-issue]', { hasText: doc.issues[0].id.slice(0, 8) });
+    await expect(row.locator('[data-testid=stale-pill]')).toHaveText('P2');
+
+    await page.locator('[data-testid=btn-merge-primary]').click();
+    await expect(page.locator('[data-testid=merge-card]')).toHaveCount(0);
+    await expect(h.fieldCell(page, 1, 'priority').locator('[data-testid=stale-pill]')).toHaveText('P2');
+
+    // Merge History: nothing stale-related was logged; there's no warning box.
+    const log = await page.evaluate(() => JSON.stringify(Object.keys(localStorage).filter(k => k.includes('merge_log')).map(k => localStorage.getItem(k))));
+    expect(log).not.toMatch(/stale/i);
+    await page.locator('[data-testid=btn-notes]').click();
+    await page.locator('[data-testid=project-panel-nav-item][data-section-id=merge-history]').click();
+    await expect(page.locator('[data-testid=merge-stale-warning]')).toHaveCount(0);
+  });
+
+  test('a merge that changes no options shows no stale warning', async ({ page }) => {
+    await h.gotoTracker(page);
+    const baseDoc = await h.readActiveMilestoneDoc(page);
+    const pid = await h.activeMilestoneId(page);
+    const text = await page.evaluate(({ baseDoc, pid }) => window.WigwagCore.buildSourceText('full', {
+      projectId: pid, fieldDefs: baseDoc.fieldDefs, projectHistory: baseDoc.projectHistory, projectNotes: '', projectComments: [],
+      issues: baseDoc.issues.map((iss, i) => i === 0 ? { ...iss, fields: { ...iss.fields, rag: { history: [...((iss.fields.rag && iss.fields.rag.history) || []), { id: 'x-rag', value: 'red', sortKey: 9e12, actor: 'bob' }] } } } : iss)
+    }), { baseDoc, pid });
+    await page.locator('[data-testid=btn-import-merge]').click();
+    await page.locator('[data-testid=paste-merge-textarea]').fill(text);
+    await page.locator('[data-testid=btn-submit-paste-merge]').click();
+    await expect(page.locator('[data-testid=merge-card]')).toBeVisible();
+    await expect(page.locator('[data-testid=merge-stale-warning]')).toHaveCount(0);
+  });
+});

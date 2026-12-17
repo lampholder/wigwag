@@ -15,7 +15,7 @@ const {
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
   CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText, compileConnectorMacro,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
-  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
+  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, mergeFieldRowEditCount, resolveFieldValueView,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope, EXPORT_TRUST_KEY, lookupSenderTrust, classifySenderTrust, rememberSenderTrust, classifyExportProvenance
@@ -4390,7 +4390,12 @@ class Component extends DCLogic {
     const localCommentKeys = new Set((this.state.projectComments || []).map(c => entryKey(c)));
     const localRedactedCommentKeys = new Set((this.state.projectComments || []).filter(c => c.redacted).map(c => entryKey(c)));
     const commentsChanged = ((parsed.projectComments) || []).some(c => !localCommentKeys.has(entryKey(c)) || (c.redacted && !localRedactedCommentKeys.has(entryKey(c))));
-    this.setState({ pendingMerge: { parsed, inboundInfo: inboundInfo || null, computed: { ...computed, notesMergeEntries, notesChanged, commentsChanged } } });
+    // A change to a field's definition (an option added, renamed or
+    // removed) is a real change too -- without this, an update whose only
+    // news was a schema edit showed "nothing to merge" (tracker d678c744).
+    const localProjectKeys = new Set(localProjectHistory.map(h => entryKey(h)));
+    const fieldsChanged = !!parsed.fields && incomingProjectHistory.some(h => h.field && h.field !== PROJECT_NOTES_FIELD_ID && !localProjectKeys.has(entryKey(h)));
+    this.setState({ pendingMerge: { parsed, inboundInfo: inboundInfo || null, computed: { ...computed, notesMergeEntries, notesChanged, commentsChanged, fieldsChanged } } });
   }
   // A refresh-sourced pendingMerge (inboundInfo.kind === 'refresh') has a
   // matching entry in state.refreshJobs this project's own id -- once
@@ -4419,13 +4424,13 @@ class Component extends DCLogic {
     // same as onConfirmDeleteProject's own name-match check.
     if (!mergeHasRealChanges(this.state.issues, pending.computed)) return;
     const clearedJobProjectId = this.clearRefreshJobFor(pending);
-    this.setState({ pendingMerge: null, gateOpenTimelineIssueId: null });
+    this.setState({ pendingMerge: null, gateOpenTimelineIssueId: null, gateStaleOpen: null });
     if (clearedJobProjectId) this.broadcastRefreshJob(clearedJobProjectId);
     this.applyComputedMerge(pending.parsed, pending.computed, pending.inboundInfo);
   }
   cancelPendingMerge() {
     const clearedJobProjectId = this.clearRefreshJobFor(this.state.pendingMerge);
-    this.setState({ pendingMerge: null, gateOpenTimelineIssueId: null });
+    this.setState({ pendingMerge: null, gateOpenTimelineIssueId: null, gateStaleOpen: null });
     if (clearedJobProjectId) this.broadcastRefreshJob(clearedJobProjectId);
   }
   // "Back out this update" (tracker #196): reverts a past merge-log
@@ -4500,7 +4505,9 @@ class Component extends DCLogic {
       isProse: !!f.isProse,
       settledText: f.settledText || '', settledIsPill: !!f.settledIsPill,
       settledPillBg: f.settledPillBg, settledPillFg: f.settledPillFg,
-      showPlainSettled: !f.isProse && !f.settledIsPill,
+      settledIsStale: !!f.settledIsStale,
+      settledStaleTitle: f.settledIsStale ? ('"' + f.settledText + '" is no longer an option in ' + (f.label || f.field)) : '', settledStaleAria: (f.settledText || '') + ', no longer an option',
+      showPlainSettled: !f.isProse && !f.settledIsPill && !f.settledIsStale,
       hasDiffLines: diffLines.length > 0, diffLines
     };
   }
@@ -4528,7 +4535,7 @@ class Component extends DCLogic {
         if (source) sources.add(source);
         actor = o.isRefresh ? (source || 'Refresh') : 'Recalculated';
       }
-      const def = s.fieldDefs[e.field] || {};
+      const def = (o.fieldDefs || s.fieldDefs)[e.field] || {};
       const isProse = def.type === 'text';
       const valView = isProse ? { text: truncate(e.value === undefined || e.value === null ? '' : String(e.value), 70), isPill: false } : resolveFieldValueView(def, e.value);
       const hasPrev = e.prevValue !== null && e.prevValue !== undefined;
@@ -4549,7 +4556,11 @@ class Component extends DCLogic {
         actor,
         fieldLabel: def.label || e.field,
         valueText: valView.text, valueIsPill: valView.isPill, valueBg: valView.bg, valueFg: valView.fg,
-        hasPrev, prevText: hasPrev ? prevView.text : '', prevIsPill: hasPrev ? prevView.isPill : false, prevBg: hasPrev ? prevView.bg : null, prevFg: hasPrev ? prevView.fg : null
+        valueIsStale: !!valView.isStale, valuePlain: !valView.isPill && !valView.isStale,
+        valueStaleTitle: valView.isStale ? ('"' + valView.text + '" is no longer an option in ' + (def.label || e.field)) : '', valueStaleAria: valView.text + ', no longer an option',
+        hasPrev, prevText: hasPrev ? prevView.text : '', prevIsPill: hasPrev ? prevView.isPill : false, prevBg: hasPrev ? prevView.bg : null, prevFg: hasPrev ? prevView.fg : null,
+        prevIsStale: !!(hasPrev && prevView.isStale), prevPlain: hasPrev ? (!prevView.isPill && !prevView.isStale) : false,
+        prevStaleTitle: (hasPrev && prevView.isStale) ? ('"' + prevView.text + '" is no longer an option in ' + (def.label || e.field)) : '', prevStaleAria: hasPrev ? prevView.text + ', no longer an option' : ''
       };
     }) : [];
     return {
@@ -4661,9 +4672,45 @@ class Component extends DCLogic {
   // timeline (buildMergeFieldTimeline). computeMergeRollbackEntries is
   // only run for the expanded record -- cheap, but no reason to run it
   // for rows nobody's looking at.
+  // Tracker d678c744: the field definitions this pending merge would
+  // leave, and the stale values it would create -- worked out once per
+  // pending merge (render runs often), shown only, never logged.
+  pendingMergeStaleInfo(s) {
+    const pm = s.pendingMerge;
+    if (this._staleInfoFor === pm && this._staleInfoDefs === s.fieldDefs) return this._staleInfo;
+    const parsed = pm.parsed || {};
+    const fieldsMerge = computeFieldDefsMerge(s.projectHistory, parsed.fields, parsed.projectHistory);
+    const mergedDefs = fieldsMerge ? fieldsMerge.mergedFieldDefs : s.fieldDefs;
+    let warnings = [];
+    try { warnings = computeMergeStaleWarnings(s.issues, s.fieldDefs, (pm.computed && pm.computed.mergedIssues) || [], mergedDefs); } catch (e) { console.warn('[tracker] stale-value warning failed', e); }
+    this._staleInfoFor = pm; this._staleInfoDefs = s.fieldDefs;
+    this._staleInfo = { mergedDefs, warnings };
+    return this._staleInfo;
+  }
+  staleWarningView(w, isOpen, onToggle) {
+    const quoted = w.names.map(n => '"' + n + '"');
+    const list = quoted.length <= 1 ? (quoted[0] || '') : quoted.slice(0, -1).join(', ') + ' and ' + quoted[quoted.length - 1];
+    const cause = !w.causeIsRemoval ? ('Some options these issues hold aren\u2019t in ' + w.fieldLabel + ' after this merge.')
+      : (w.names.length === 1 ? (list + ' is no longer an option in ' + w.fieldLabel + ' on the incoming copy, and these issues still hold it.')
+        : (list + ' are no longer options in ' + w.fieldLabel + ' on the incoming copy, and these issues still hold them.'));
+    const shown = w.issues.slice(0, 10);
+    const issueWord = w.count === 1 ? '1 issue' : w.count + ' issues';
+    return {
+      colId: w.colId,
+      title: 'This merge leaves ' + issueWord + ' with a stale ' + w.fieldLabel + '.',
+      cause,
+      toggleLabel: (isOpen ? 'Hide the ' : 'Show the ') + issueWord,
+      chev: isOpen ? '\u25BE' : '\u25B8',
+      open: isOpen, onToggle,
+      issues: isOpen ? shown.map(r => ({ id: r.id, shortId: String(r.id).slice(0, 8), title: r.title || '(untitled)', staleLabel: r.staleLabel,
+        staleTitle: r.staleLabel + ' is no longer an option in ' + w.fieldLabel, staleAria: r.staleLabel + ', no longer an option', staleOpacity: '1' })) : [],
+      hasMore: isOpen && w.count > 10, moreLabel: 'and ' + (w.count - 10) + ' more'
+    };
+  }
   buildMergeGateViewModel(s) {
     if (!s.pendingMerge) return null;
-    const vm = buildMergePreviewViewModel(s.pendingMerge.computed, s.pendingMerge.inboundInfo, s.fieldDefs);
+    const staleInfo = this.pendingMergeStaleInfo(s);
+    const vm = buildMergePreviewViewModel(s.pendingMerge.computed, s.pendingMerge.inboundInfo, staleInfo.mergedDefs);
     const glyph = this.sigGlyphFor(vm.sigState);
     const headlines = {
       signed: 'Signed by ' + (vm.exportedBy || 'unknown sender'),
@@ -4701,6 +4748,9 @@ class Component extends DCLogic {
       // real "is there anything to land at all" check has to go through
       // that helper rather than vm.issues.length alone.
       hasNoChanges: !hasRealChanges,
+      staleWarnings: staleInfo.warnings.map(w => this.staleWarningView(w, !!(s.gateStaleOpen && s.gateStaleOpen[w.colId]),
+        () => this.setState(st => ({ gateStaleOpen: { ...(st.gateStaleOpen || {}), [w.colId]: !(st.gateStaleOpen && st.gateStaleOpen[w.colId]) } })))),
+      hasStaleWarnings: staleInfo.warnings.length > 0,
       issues: vm.issues.map(iss => {
         const mergedIssue = (s.pendingMerge.computed.mergedIssues || []).find(mi => mi.id === iss.issueId);
         const rawSummary = (s.pendingMerge.computed.mergeIssueSummaries || []).find(sm => sm.id === iss.issueId);
@@ -4712,7 +4762,7 @@ class Component extends DCLogic {
           // not vm.issues' own already-transformed render fields, which drop
           // those ids once turned into settledText/diffLines.
           timeline: this.buildMergeTimelineView(mergedIssue, rawSummary ? rawSummary.fields : [], timelineOpen, () => this.setState(st => ({ gateOpenTimelineIssueId: st.gateOpenTimelineIssueId === iss.issueId ? null : iss.issueId })),
-            { isRefresh: !!(s.pendingMerge.inboundInfo && s.pendingMerge.inboundInfo.kind === 'refresh'), fallbackSortKey: Date.now() })
+            { isRefresh: !!(s.pendingMerge.inboundInfo && s.pendingMerge.inboundInfo.kind === 'refresh'), fallbackSortKey: Date.now(), fieldDefs: staleInfo.mergedDefs })
         };
       }),
       primaryBg: hasRealChanges ? 'var(--accent-fill)' : 'var(--n28)',
@@ -4761,7 +4811,7 @@ class Component extends DCLogic {
               editCount: mergeFieldRowEditCount(f),
               origin: isProse ? '' : (f.outcome === 'newest-edit-wins' ? 'newest edit wins' : 'one copy only'),
               isProse,
-              settledText: settled ? settled.text : '', settledIsPill: settled ? settled.isPill : false,
+              settledText: settled ? settled.text : '', settledIsPill: settled ? settled.isPill : false, settledIsStale: !!(settled && settled.isStale),
               settledPillBg: settled ? settled.bg : null, settledPillFg: settled ? settled.fg : null,
               diffLines: diff ? diff.lines : []
             });

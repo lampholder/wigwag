@@ -108,3 +108,52 @@ test.describe('Stale select values: mobile', () => {
     await expect(field.locator('[data-testid=stale-helper]')).toHaveText('No longer an option in Priority. Tap to replace it.');
   });
 });
+
+test.describe('Stale select values: picker, filter, sort', () => {
+  test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
+
+  test('the picker shows the stale current value as a header, not as a choice', async ({ page }) => {
+    await seedPriority(page, [{ id: 'p9', label: 'Someday', color: 'gray' }], 'p9');
+    await h.clickFieldToEdit(page, 1, 'priority');
+    const header = page.locator('[data-testid=picker-current-stale]');
+    await expect(header).toContainText('Current value');
+    await expect(header).toContainText('Someday');
+    await expect(header).toContainText('no longer an option');
+    // Only "— No value —" and the three current options are choosable.
+    await expect(page.locator('[data-testid=select-option]')).toHaveCount(4);
+    await expect(page.locator('[data-testid=select-option]', { hasText: 'Someday' })).toHaveCount(0);
+  });
+
+  test('the column filter offers "Stale values" with a count and the names, and filters on it', async ({ page }) => {
+    await seedPriority(page, [{ id: 'p9', label: 'Someday', color: 'gray' }], 'p9');
+    await h.openColumnMenu(page, 'priority');
+    const entry = page.locator('[data-testid=col-filter-stale]');
+    await expect(entry).toBeVisible();
+    await expect(entry.locator('[data-testid=col-filter-stale-count]')).toHaveText('1');
+    await expect(entry.locator('[data-testid=col-filter-stale-names]')).toHaveText('Someday');
+    await entry.click();
+    await page.mouse.click(5, 5);
+    await expect(page.locator('[data-testid=row]')).toHaveCount(1);
+    await expect(h.fieldCell(page, 1, 'priority').locator('[data-testid=stale-pill]')).toHaveText('Someday');
+  });
+
+  test('no "Stale values" entry when nothing is stale', async ({ page }) => {
+    await h.openColumnMenu(page, 'priority');
+    await expect(page.locator('[data-testid=col-filter-option]').first()).toBeVisible();
+    await expect(page.locator('[data-testid=col-filter-stale]')).toHaveCount(0);
+  });
+
+  test('sorting puts stale values after the current options and before empty ones', async ({ page }) => {
+    const id = await seedPriority(page, [{ id: 'p9', label: 'Someday', color: 'gray' }], 'p9');
+    await h.openColumnMenu(page, 'priority');
+    await page.locator('[data-testid=col-menu]').last().getByText('Sort ascending').click();
+    const keys = await page.evaluate(() => [...document.querySelectorAll('[data-testid=row]')].map(r => {
+      const cell = r.querySelector('[data-testid=field-cell][data-col="priority"]');
+      return cell.querySelector('[data-testid=stale-pill]') ? 'STALE' : (cell.textContent.includes('—') ? 'EMPTY' : 'OPT');
+    }));
+    const firstStale = keys.indexOf('STALE');
+    expect(firstStale).toBeGreaterThan(-1);
+    expect(keys.slice(0, firstStale).every(k => k === 'OPT')).toBe(true);
+    expect(keys.slice(firstStale + 1).every(k => k === 'EMPTY')).toBe(true);
+  });
+});

@@ -4154,3 +4154,18 @@ test('coercion: ambiguous or unknown names stay stale; multiselect collapses dup
   const iss = { id: 'i', fields: { tags: { history: [{ id: 'e', value: ['old_ui', 'ui', 'gone'], sortKey: 3 }] } } };
   assert.deepEqual(core.deriveIssueValues(iss, mdefs).tags, ['ui', 'gone']);
 });
+
+test('STALE_FILTER_VALUE matches stale select/multiselect values only; sortValue puts stale after options', () => {
+  const defs = core.deriveFieldDefs([
+    statusDefEntry('p1', 1, [{ id: 'a', label: 'Alpha' }, { id: 'gone', label: 'Gone' }]),
+    statusDefEntry('p2', 2, [{ id: 'a', label: 'Alpha' }])
+  ]);
+  const d = defs.status;
+  assert.equal(core.issueValueMatchesFilter('gone', d, [core.STALE_FILTER_VALUE]), true);
+  assert.equal(core.issueValueMatchesFilter('a', d, [core.STALE_FILTER_VALUE]), false);
+  assert.equal(core.issueValueMatchesFilter(null, d, [core.STALE_FILTER_VALUE]), false);
+  assert.equal(core.issueValueMatchesFilter('gone', d, [core.UNSET_FILTER_VALUE]), false); // stale is not "no value"
+  const iss = v => ({ values: { status: v } });
+  const keys = [core.sortValue(iss('a'), 'status', d), core.sortValue(iss('gone'), 'status', d), core.sortValue(iss(null), 'status', d)];
+  assert.deepEqual([...keys].sort(), keys);
+});

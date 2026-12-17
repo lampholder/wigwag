@@ -2131,7 +2131,11 @@ test('resolveFieldValueView: resolves a raw select option id to its real label -
   assert.ok(view.bg);
   const unmatched = core.resolveFieldValueView(def, 'opt_gone');
   assert.equal(unmatched.isPill, false);
-  assert.equal(unmatched.text, 'opt_gone'); // no matching option -- shows the raw id rather than guessing, but never crashes
+  // No matching option: a stale value (tracker d678c744). With no known
+  // name it shows the id prettified, flagged so merge views draw the
+  // stale pill; never crashes.
+  assert.equal(unmatched.text, 'opt gone');
+  assert.equal(unmatched.isStale, true);
   const noDef = core.resolveFieldValueView(null, 'plain');
   assert.equal(noDef.text, 'plain');
 });

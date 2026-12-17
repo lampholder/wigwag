@@ -13816,6 +13816,20 @@ class Component extends DCLogic {
     return cell;
   }
 
+  // Stale select values (tracker d678c744, design handoff A/B/E): the
+  // dashed "ghost" pill's name, tooltip and accessible name for one stale
+  // option id. bindState picks the bound-field wording (E).
+  stalePillView(issue, colId, def, id, bindState, readOnly) {
+    const name = staleOptionLabel(def, id);
+    const field = (def && def.label) || colId;
+    const source = (bindState === 'bound' || bindState === 'overridden') ? (this.refreshSourceNameFor(issue, colId) || 'the') : null;
+    const line1 = '"' + name + '" is no longer an option in ' + field;
+    const line2 = bindState === 'overridden' ? 'This value overrides the ' + source + ' rule. Pick an option, or refresh to get the rule\u2019s value back.'
+      : bindState === 'bound' ? 'Refresh to get the ' + source + ' rule\u2019s value back, or pick an option to override it.'
+      : 'Pick an option to replace it.';
+    return { isStale: true, staleLabel: name, staleTitle: line1 + '\n' + line2, staleAria: name + ', no longer an option',
+      staleHelper: 'No longer an option in ' + field + '. Pick one to replace it.', staleOpacity: readOnly ? '0.7' : '1' };
+  }
   buildSelectCell(issue, colId, def, readOnly, width, inTable) {
     const s = this.state;
     const affordance = computeAffordanceFade(width);
@@ -13837,7 +13851,8 @@ class Component extends DCLogic {
     // same as the table, via the corner badge above).
     const cell = { isSelect: true, isBoundLive, isOverridden, showArrow: !isBoundCol && !inTable, showCornerBadge: isBoundCol,
       badgeFill: isOverridden ? 'var(--accent-fill)' : 'transparent', badgeColor: isOverridden ? 'var(--accent-fill)' : 'var(--text-tertiary)',
-      affordanceOpacity, affordanceWidth, affordanceGap, hasOption: !!opt, noOption: !opt,
+      affordanceOpacity, affordanceWidth, affordanceGap, hasOption: !!opt, noOption: !opt && !isStaleOptionId(def, curId),
+      ...((!opt && isStaleOptionId(def, curId)) ? this.stalePillView(issue, colId, def, curId, bindState, readOnly) : { isStale: false, staleLabel: '', staleTitle: '', staleAria: '', staleHelper: '', staleOpacity: '1' }),
       optionLabel: opt ? opt.label : '', optionEmoji: opt ? opt.emoji : '', optionBg: opt ? col(opt.color).bg : '', optionFg: opt ? col(opt.color).fg : '',
       onClick: readOnly ? undefined : e => this.cellClickGate(issue.id, colId, () => this.togglePopover(issue.id, colId, e)),
       onArrowClick: readOnly ? undefined : e => { e.stopPropagation(); this.togglePopover(issue.id, colId, e); },
@@ -13876,7 +13891,11 @@ class Component extends DCLogic {
     const isBoundLive = bindState === 'bound', isOverridden = bindState === 'overridden';
     const optionOrder = (def.options || []).map(o => o.id);
     const idRank = id => { const i = optionOrder.indexOf(id); return i === -1 ? Infinity : i; };
-    const sortedIds = [...ids].sort((a, b) => idRank(a) - idRank(b));
+    // Current options sort by option order; a stale chip keeps its stored
+    // position (design D) -- the current ones fill the other slots.
+    const currentSorted = ids.filter(id => !isStaleOptionId(def, id)).sort((a, b) => idRank(a) - idRank(b));
+    let nextCurrent = 0;
+    const sortedIds = ids.map(id => isStaleOptionId(def, id) ? id : currentSorted[nextCurrent++]);
     const isSelected = s.selectedCell && s.selectedCell.issueId === issue.id && s.selectedCell.colId === colId;
     const popoverOpen = !readOnly && s.activeCell && s.activeCell.issueId === issue.id && s.activeCell.colId === colId;
     const isBoundCol = isBoundLive || isOverridden;
@@ -13885,7 +13904,11 @@ class Component extends DCLogic {
     const cell = { isMulti: true, isBoundLive, isOverridden, showArrow: !isBoundCol && !inTable, showCornerBadge: isBoundCol,
       badgeFill: isOverridden ? 'var(--accent-fill)' : 'transparent', badgeColor: isOverridden ? 'var(--accent-fill)' : 'var(--text-tertiary)',
       affordanceOpacity, affordanceWidth, affordanceGap, hasChips: ids.length > 0, noChips: ids.length === 0,
-      chips: sortedIds.map(id => { const o = (def.options || []).find(x => x.id === id); return { id, label: o ? o.label : id, bg: o ? col(o.color).bg : col('gray').bg, fg: o ? col(o.color).fg : col('gray').fg }; }),
+      chips: sortedIds.map(id => {
+        const o = (def.options || []).find(x => x.id === id);
+        if (!o) return { id, isCurrent: false, ...this.stalePillView(issue, colId, def, id, bindState, readOnly), label: staleOptionLabel(def, id), bg: '', fg: '' };
+        return { id, isCurrent: true, isStale: false, label: o.label, bg: col(o.color).bg, fg: col(o.color).fg };
+      }),
       onClick: readOnly ? undefined : e => this.cellClickGate(issue.id, colId, () => this.togglePopover(issue.id, colId, e)),
       onArrowClick: readOnly ? undefined : e => { e.stopPropagation(); this.togglePopover(issue.id, colId, e); },
       popoverOpen,
@@ -15401,11 +15424,13 @@ class Component extends DCLogic {
         const v = issue.values[colId];
         if (def.type === 'select' && v) {
           const opt = (def.options || []).find(o => o.id === v);
-          if (opt) pillFields.push({ id: colId + ':' + opt.id, label: opt.label, bg: col(opt.color).bg, fg: col(opt.color).fg, group: colId });
+          if (opt) pillFields.push({ id: colId + ':' + opt.id, label: opt.label, bg: col(opt.color).bg, fg: col(opt.color).fg, group: colId, isStale: false, isCurrent: true });
+          else pillFields.push({ id: colId + ':' + v, group: colId, isCurrent: false, bg: '', fg: '', ...this.stalePillView(issue, colId, def, v, 'plain', false), label: staleOptionLabel(def, v) });
         } else if (def.type === 'multiselect' && Array.isArray(v) && v.length) {
           for (const optId of v) {
             const opt = (def.options || []).find(o => o.id === optId);
-            if (opt) pillFields.push({ id: colId + ':' + optId, label: opt.label, bg: col(opt.color).bg, fg: col(opt.color).fg, group: colId });
+            if (opt) pillFields.push({ id: colId + ':' + optId, label: opt.label, bg: col(opt.color).bg, fg: col(opt.color).fg, group: colId, isStale: false, isCurrent: true });
+            else pillFields.push({ id: colId + ':' + optId, group: colId, isCurrent: false, bg: '', fg: '', ...this.stalePillView(issue, colId, def, optId, 'plain', false), label: staleOptionLabel(def, optId) });
           }
         } else if (def.type === 'text' && v && String(v).trim()) {
           textFields.push({ id: colId, label: def.label, value: String(v) });
@@ -15503,11 +15528,13 @@ class Component extends DCLogic {
             const ref = def.type === 'issue' && !Array.isArray(v) ? (issue.fieldRefs && issue.fieldRefs[colId]) : null;
             const isWg = ref && ref.system === 'wigwag';
             let displayValue = '', isPill = false, pillBg = '', pillFg = '';
+            let stale = null;
             if (def.type === 'select' && v) {
               const opt = (def.options || []).find(o => o.id === v);
               if (opt) { displayValue = opt.label; isPill = true; pillBg = col(opt.color).bg; pillFg = col(opt.color).fg; }
+              else { stale = this.stalePillView(issue, colId, def, v, isBound ? 'bound' : 'plain', false); displayValue = stale.staleLabel; }
             } else if (def.type === 'multiselect' && Array.isArray(v) && v.length) {
-              displayValue = v.map(id => { const opt = (def.options || []).find(o => o.id === id); return opt ? opt.label : id; }).join(', ');
+              displayValue = v.map(id => { const opt = (def.options || []).find(o => o.id === id); return opt ? opt.label : staleOptionLabel(def, id); }).join(', ');
             } else if (def.type === 'date' && v) {
               displayValue = formatDateDisplay(v, def);
               const grade = def.colorGrade ? this.dateGradePill(v, colId) : null;
@@ -15521,7 +15548,9 @@ class Component extends DCLogic {
             else if (isPickerType) onTap = () => this.setState({ activeCell: { issueId: issue.id, colId }, optionFilterQuery: '' });
             else if (isDateType && !isEditingDate) onTap = () => this.startEdit(issue.id, colId, v || '');
             return {
-              colId, label: def.label, displayValue, isPill, isPlainText: !isPill && !isEditingDate, pillBg, pillFg,
+              colId, label: def.label, displayValue, isPill, isPlainText: !isPill && !isEditingDate && !stale, pillBg, pillFg,
+              isStale: !!stale, staleTitle: stale ? stale.staleTitle : '', staleAria: stale ? stale.staleAria : '',
+              staleHelper: stale ? 'No longer an option in ' + (def.label || colId) + '. Tap to replace it.' : '',
               isBound, boundSummary: isBound ? mobileBoundSummary(def) : '',
               showChevron: !isBound && (isPickerType || isDateType || isWg) && !isEditingDate,
               isEditingDate, dateDraft: isEditingDate ? s.editDraft : '',

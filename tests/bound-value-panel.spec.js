@@ -652,18 +652,19 @@ test.describe('Bound value panel: ANDing multiple criteria within one row', () =
   });
 
   test('a pre-existing single-criterion rule (legacy flat shape, no .criteria array) still opens and edits correctly', async ({ page }) => {
-    const doc = await h.readActiveMilestoneDoc(page);
-    doc.fieldDefs.priority.linkedSourceId = 'title';
-    doc.fieldDefs.priority.ruleRows = [{ subject: 'source.github?.labels', op: 'includes', operand: 'bug', then: 'p0' }];
-    doc.fieldDefs.priority.ruleFallback = null;
-    doc.fieldDefs.priority.rule = 'source.github?.labels?.some(x => String(x).toLowerCase() === "bug")\n  ? "p0"\n  : null';
-    doc.projectHistory = doc.projectHistory || [];
-    doc.projectHistory.push({
-      id: 'legacy-rule-seed', time: new Date().toISOString(), actor: 'Seed', email: '',
-      text: 'seeded legacy rule shape', field: 'priority', value: doc.fieldDefs.priority,
-      origin: 'authored', sortKey: Date.now(), sig: null, pubKey: null
-    });
-    await h.writeActiveMilestoneDoc(page, doc);
+    // Bindings only ever live in this device's local store (see
+    // FIELD_BINDING_KEYS in wigwag-core.js), so the legacy row shape is
+    // seeded there.
+    await page.evaluate(({ key, projectId }) => {
+      const all = JSON.parse(localStorage.getItem(key) || '{}');
+      all[projectId] = { ...(all[projectId] || {}), priority: {
+        linkedSourceId: 'title',
+        ruleRows: [{ subject: 'source.github?.labels', op: 'includes', operand: 'bug', then: 'p0' }],
+        ruleFallback: null,
+        rule: 'source.github?.labels?.some(x => String(x).toLowerCase() === "bug")\n  ? "p0"\n  : null'
+      } };
+      localStorage.setItem(key, JSON.stringify(all));
+    }, { key: h.LOCAL_FIELD_BINDINGS_KEY, projectId: 'demo-milestone' });
     await page.reload({ waitUntil: 'networkidle' });
     await h.waitForBootSplashGone(page);
     await page.waitForTimeout(400);
@@ -1209,8 +1210,7 @@ test.describe('Bound-field visibility: local reachability gates the glyph, not m
 
   test('a Jira-bound field with no local proxy secret renders fully plain -- no glyph, freely editable, regardless of what the rule itself would compute', async ({ page }) => {
     const doc = await h.readActiveMilestoneDoc(page);
-    doc.fieldDefs.priority.linkedSourceId = 'related';
-    doc.fieldDefs.priority.rule = 'source.jira ? source.jira.status : null';
+    await h.seedLocalBinding(page, await h.activeMilestoneId(page), 'priority', { linkedSourceId: 'related', rule: 'source.jira ? source.jira.status : null' });
     doc.fieldDefs.priority.type = 'text';
     doc.fieldDefs.related = doc.fieldDefs.related || { label: 'Related', type: 'text' };
     const issue = doc.issues[0];
@@ -1234,8 +1234,7 @@ test.describe('Bound-field visibility: local reachability gates the glyph, not m
 
   test('a GitHub-bound field with a matching local record shows the bound glyph; overriding it shows the override glyph, and the override survives a reload', async ({ page }) => {
     const doc = await h.readActiveMilestoneDoc(page);
-    doc.fieldDefs.priority.linkedSourceId = 'related';
-    doc.fieldDefs.priority.rule = "source.github ? (source.github.labels.includes('bug') ? 'Bug' : 'Other') : null";
+    await h.seedLocalBinding(page, await h.activeMilestoneId(page), 'priority', { linkedSourceId: 'related', rule: "source.github ? (source.github.labels.includes('bug') ? 'Bug' : 'Other') : null" });
     doc.fieldDefs.priority.type = 'text';
     doc.fieldDefs.related = doc.fieldDefs.related || { label: 'Related', type: 'text' };
     const issue = doc.issues[0];
@@ -1287,8 +1286,7 @@ test.describe('Bound-field visibility: local reachability gates the glyph, not m
   // otherwise fully-configured row instead of missing config.
   test('a GitHub-bound field reading a deactivated (but otherwise fully-configured) connector never binds at all -- same plain, freely-editable rendering as the no-config case', async ({ page }) => {
     const doc = await h.readActiveMilestoneDoc(page);
-    doc.fieldDefs.priority.linkedSourceId = 'related';
-    doc.fieldDefs.priority.rule = "source.github ? (source.github.labels.includes('bug') ? 'Bug' : 'Other') : null";
+    await h.seedLocalBinding(page, await h.activeMilestoneId(page), 'priority', { linkedSourceId: 'related', rule: "source.github ? (source.github.labels.includes('bug') ? 'Bug' : 'Other') : null" });
     doc.fieldDefs.priority.type = 'text';
     doc.fieldDefs.related = doc.fieldDefs.related || { label: 'Related', type: 'text' };
     const issue = doc.issues[0];

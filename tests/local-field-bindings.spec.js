@@ -64,11 +64,6 @@ test.describe('Local field bindings: never part of the portable object', () => {
       page.locator('[data-testid=btn-export-jsonl]').click(),
     ]);
     const exported = fs.readFileSync(await dl.path(), 'utf8');
-    // Note: 'type' (a *different* field) legitimately still carries its own
-    // pre-existing legacy-embedded rule elsewhere in this same export --
-    // that's expected (see the legacy-fixture test below), so the
-    // assertion here is scoped to 'priority' specifically, not the whole
-    // file.
     expect(exported).not.toContain('isNotEmpty'); // this rule's own expression, nowhere in the file
     const fieldsLine = exported.trim().split('\n').map(l => JSON.parse(l)).find(l => l.type === 'fields');
     expect(fieldsLine.fields.priority).toEqual(before.fieldDefs.priority);
@@ -86,47 +81,52 @@ test.describe('Local field bindings: never part of the portable object', () => {
     await expect(h.fieldCell(page, 1, 'priority')).toContainText('P0');
   });
 
-  test('a legacy fixture field (rule already embedded in projectHistory, from before this split) still evaluates and displays correctly with no local binding at all', async ({ page }) => {
-    // The demo fixture's own 'type' field ships pre-bound this way --
-    // deriveFieldDefs faithfully reconstructs it from history; with no
-    // local-store entry for it yet, effectiveFieldDefs falls through to
-    // exactly that reconstructed (legacy) shape. No migration step
-    // required for this to keep working.
+  // A binding is code (rule / ruleRows conditions / "=expr" THEN values all
+  // go through new Function), so one arriving in shared data -- a room, a
+  // .jsonl, an import, or an entry written before bindings went local -- is
+  // dropped, never run. Shared bindings aren't supported at all.
+  test('a binding that arrives in shared project history is never evaluated, while this device\'s own local binding still is', async ({ page }) => {
     const doc = await h.readActiveMilestoneDoc(page);
-    expect(doc.fieldDefs.type.rule).toBeTruthy();
+    const maxKey = Math.max(0, ...(doc.projectHistory || []).map(e => e.sortKey || 0));
+    doc.projectHistory = (doc.projectHistory || []).concat([
+      { id: 'shared-rule', time: new Date().toISOString(), actor: 'Someone else', email: '', text: 'shared rule',
+        field: 'priority', origin: 'authored', sortKey: maxKey + 1, sig: null, pubKey: null,
+        value: { ...doc.fieldDefs.priority, linkedSourceId: 'title', rule: '(window.__sharedRuleRan = (window.__sharedRuleRan || 0) + 1, "p0")' } },
+      { id: 'shared-rows', time: new Date().toISOString(), actor: 'Someone else', email: '', text: 'shared rule rows',
+        field: 'rag', origin: 'authored', sortKey: maxKey + 2, sig: null, pubKey: null,
+        value: { ...doc.fieldDefs.rag, linkedSourceId: 'title', ruleFallback: null,
+          ruleRows: [{ criteria: [{ subject: 'source.text', op: 'isNotEmpty' }], then: '=(window.__sharedRowsRan = 1, "green")' }] } }
+    ]);
+    await h.writeActiveMilestoneDoc(page, doc);
+    await page.reload({ waitUntil: 'networkidle' });
+    await h.waitForBootSplashGone(page);
+    await page.waitForTimeout(600);
+
+    // Positive control: the demo's Type binding is seeded locally (see
+    // helpers.js) and still computes -- so rules really are being settled.
     await expect(h.fieldCell(page, 1, 'type')).toContainText('Enhancement');
+    expect(await page.evaluate(() => window.__sharedRuleRan)).toBeUndefined();
+    expect(await page.evaluate(() => window.__sharedRowsRan)).toBeUndefined();
+    // And the field reads as an ordinary, unbound one.
+    await h.openFieldEditor(page, 'priority');
+    await expect(page.locator('[data-testid=field-editor]')).not.toContainText('Custom expression');
   });
 
-  test('editing a legacy-bound field once migrates it: the next export no longer carries its rule, but it keeps evaluating', async ({ page }) => {
-    await h.openFieldEditor(page, 'type');
-    await expect(page.locator('[data-testid=field-editor]')).toContainText('Custom expression');
-    await page.locator('[data-testid=field-editor-open-rules]').click();
-    await page.waitForTimeout(400);
-    // Land in advanced/expression mode (the legacy field has no ruleRows) --
-    // a genuinely different (but semantically equivalent) expression, so
-    // this is a real edit through setFieldRule, not a no-op.
-    const textarea = page.locator('[data-testid=rule-advanced-textarea]');
-    const existing = await textarea.inputValue();
-    await textarea.fill('(' + existing + ')');
-    await page.waitForTimeout(400);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-    await page.keyboard.press('Escape');
-    await page.waitForTimeout(200);
-
-    // Still evaluates the same way (grid unaffected).
-    await expect(h.fieldCell(page, 1, 'type')).toContainText('Enhancement');
-
-    await page.locator('[data-testid=btn-export]').click();
-    const [dl] = await Promise.all([
-      page.waitForEvent('download'),
-      page.locator('[data-testid=btn-export-jsonl]').click(),
-    ]);
-    const exported = fs.readFileSync(await dl.path(), 'utf8');
-    const fieldsLine = exported.trim().split('\n').map(l => JSON.parse(l)).find(l => l.type === 'fields');
-    expect(fieldsLine.fields.type.rule).toBeUndefined();
-    expect(fieldsLine.fields.type.linkedSourceId).toBeUndefined();
-    expect(fieldsLine.fields.type.label).toBe('Type'); // portable parts untouched
+  test('in a room, a project-scope event carrying a rule never runs it (two plain timeline events, no power level needed)', async ({ page: widgetPage }) => {
+    const entryEvent = (scope, extra) => ({ type: 'work.wigwag.entry', content: { v: 1, scope, ...extra } });
+    await h.gotoFakeWidgetHost(widgetPage, {
+      roomId: '!rules:example.org', roomName: 'Rules Room',
+      initialEntries: [
+        entryEvent('project', { entry: { id: 'f_evil', field: 'evil', sortKey: 1000, actor: 'mallory', sig: null, pubKey: null,
+          value: { type: 'text', label: 'Evil', linkedSourceId: 'title', rule: '(function(){ window.__roomRuleRan = 1; return "x"; })()' } } }),
+        entryEvent('issue', { issueId: 'wi1', field: 'title', entry: { id: 'e_title', sortKey: 1, actor: 'mallory', sig: null, pubKey: null,
+          value: { href: 'wigwag:/project/x', text: 'L' } } })
+      ]
+    });
+    const frame = widgetPage.frameLocator('#widget').frameLocator('#frame');
+    await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
+    await widgetPage.waitForTimeout(800);
+    expect(await frame.locator('body').evaluate(() => window.__roomRuleRan)).toBeUndefined();
   });
 
   test('two separate browser profiles bind the same shared field to different sources -- neither export carries the other\'s rule', async ({ page, browser }) => {

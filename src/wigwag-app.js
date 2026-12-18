@@ -1419,28 +1419,9 @@ class Component extends DCLogic {
   // binding: {linkedSourceId, rule, ruleRows, ruleFallback} -- always the
   // full set (never a partial patch), since a merge here would leave
   // stale keys from a previous mode (e.g. old ruleRows surviving a switch
-  // to a hand-written expression).
-  //
-  // A field bound before this local-only split shipped has its rule
-  // embedded directly in an already-signed, portable projectHistory entry
-  // -- deriveFieldDefs keeps faithfully reconstructing that forever
-  // (nothing here rewrites already-shared history), so the first LOCAL
-  // edit to such a field also writes ONE portable "cleanup" entry
-  // stripping just the binding keys, superseding the old embedded rule
-  // for every future export/hydrate. Without this, a field that happened
-  // to be legacy-bound would keep leaking its old rule text on every
-  // export forever, even after the user explicitly re-bound it locally --
-  // silently defeating the entire point of this split for exactly the
-  // fields most likely to have one already. A field that was never
-  // legacy-bound (the common case going forward) needs no such entry --
-  // this only fires once, the first time a field with leftover embedded
-  // binding keys is touched.
+  // to a hand-written expression). Bindings live only here, never in
+  // shared history -- see FIELD_BINDING_KEYS in wigwag-core.js.
   setLocalFieldBinding(colId, binding) {
-    const portableDef = this.state.fieldDefs[colId];
-    if (portableDef && ('rule' in portableDef || 'ruleRows' in portableDef || 'ruleFallback' in portableDef || 'linkedSourceId' in portableDef)) {
-      const { rule, ruleRows, ruleFallback, linkedSourceId, ...cleaned } = portableDef;
-      this.appendProjectHistory({ text: '"' + (portableDef.label || colId) + '" binding moved to local, per-device configuration', field: colId, value: cleaned });
-    }
     try {
       if (!this.state.projectId) return;
       const raw = localStorage.getItem(LOCAL_FIELD_BINDINGS_KEY);

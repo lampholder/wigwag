@@ -3070,17 +3070,41 @@ test('effectiveFieldDefs: no bindings, or bindings for a field that no longer ex
   assert.equal(core.effectiveFieldDefs(portable, { deletedField: { rule: 'x' } }), portable);
 });
 
-test('effectiveFieldDefs: an explicit "cleared" binding (all keys null) still wins over a legacy-embedded rule already in the portable def', () => {
-  // Simulates a field whose rule was embedded directly in history before
-  // the local-bindings split (deriveFieldDefs faithfully reconstructs it
-  // from that old entry) -- once the user explicitly clears the binding
-  // locally, the clear must suppress the legacy value, not fall through
-  // to it just because the local record's own fields are all null.
-  const portable = { type: { label: 'Type', type: 'select', rule: 'source.jira.status', linkedSourceId: 'title' } };
-  const bindings = { type: { linkedSourceId: null, rule: null, ruleRows: null, ruleFallback: null } };
-  const merged = core.effectiveFieldDefs(portable, bindings);
-  assert.equal(merged.type.rule, null);
-  assert.equal(merged.type.linkedSourceId, null);
+test('deriveFieldDefs: binding keys in shared history are dropped -- a binding is code and only ever comes from this device', () => {
+  const history = [
+    { id: 'f1', field: 'evil', sortKey: 1, value: { type: 'text', label: 'Evil', linkedSourceId: 'title', rule: '(globalThis.__sharedRuleRan = 1)' } },
+    { id: 'f2', field: 'rows', sortKey: 2, value: { type: 'select', label: 'Rows', options: [], linkedSourceId: 'title', ruleFallback: null, ruleRows: [{ then: '=(globalThis.__sharedRowsRan = 1)' }] } }
+  ];
+  const defs = core.deriveFieldDefs(history);
+  for (const k of core.FIELD_BINDING_KEYS) {
+    assert.equal(k in defs.evil, false, 'evil.' + k);
+    assert.equal(k in defs.rows, false, 'rows.' + k);
+  }
+  assert.equal(defs.evil.label, 'Evil'); // portable parts kept
+  assert.equal(history[0].value.rule, '(globalThis.__sharedRuleRan = 1)'); // history itself untouched
+});
+
+test('effectiveFieldDefs: binding keys on a portable def that skipped deriveFieldDefs are stripped too, and only a local binding is applied', () => {
+  const portable = { type: { label: 'Type', type: 'select', rule: '(globalThis.__sharedRuleRan = 1)', linkedSourceId: 'title' }, plain: { label: 'Plain', type: 'text' } };
+  const stripped = core.effectiveFieldDefs(portable, {});
+  assert.equal('rule' in stripped.type, false);
+  assert.equal('linkedSourceId' in stripped.type, false);
+  assert.equal(stripped.plain, portable.plain);
+  assert.equal(portable.type.rule, '(globalThis.__sharedRuleRan = 1)'); // input untouched
+  const local = core.effectiveFieldDefs(portable, { type: { linkedSourceId: 'title', rule: '"bug"', ruleRows: null, ruleFallback: null } });
+  assert.equal(local.type.rule, '"bug"');
+});
+
+test('a rule arriving in shared history never runs, end to end through computeBoundValue', () => {
+  delete globalThis.__sharedRuleRan;
+  const history = [{ id: 'f1', field: 'evil', sortKey: 1000, value: { type: 'text', label: 'Evil', linkedSourceId: 'title', rule: '(globalThis.__sharedRuleRan = 1, "x")' } }];
+  const defs = core.effectiveFieldDefs(core.deriveFieldDefs(history), {});
+  const issue = { id: 'i1', values: { title: 'L' }, fieldRefs: { title: { system: 'wigwag', href: 'wigwag:/project/x' } } };
+  const r = core.computeBoundValue(issue, 'evil', defs.evil, {});
+  assert.equal(r.isLinked, false);
+  assert.equal(globalThis.__sharedRuleRan, undefined);
+  core.settleLinkedRules({ ...issue }, defs, {});
+  assert.equal(globalThis.__sharedRuleRan, undefined);
 });
 
 test('hydrateProject: exposes projectName derived from history, null when no rename has ever happened', () => {

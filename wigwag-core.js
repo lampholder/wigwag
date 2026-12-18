@@ -411,7 +411,7 @@ function defaultFieldDefs() {
   return {
     title: { label: 'Issue', type: 'issue' },
     linked: { label: 'Related', type: 'issue' },
-    type: { label: 'Type', type: 'select', linkedSourceId: 'title', rule: 'source.github && source.github.labels.includes("bug") ? "bug" : "enhancement"', options: [
+    type: { label: 'Type', type: 'select', options: [
       { id: 'bug', label: 'Bug', color: 'red', emoji: '' },
       { id: 'enhancement', label: 'Enhancement', color: 'blue', emoji: '' },
       { id: 'chore', label: 'Chore', color: 'gray', emoji: '' }
@@ -579,6 +579,9 @@ const LAYOUT_PROPOSAL_DEVICE_ID_KEY = 'git_native_tracker_device_id_v1';
 // { [projectId]: { [colId]: { linkedSourceId, rule, ruleRows,
 // ruleFallback } } }. See effectiveFieldDefs() below for how this
 // overlays onto the portable fieldDefs at evaluation/render time only.
+// It is also the ONLY place a binding may come from: a binding is code,
+// so any binding keys found in shared data are dropped, never run (see
+// FIELD_BINDING_KEYS).
 const LOCAL_FIELD_BINDINGS_KEY = 'git_native_tracker_local_bindings_v1';
 // Bound-field visibility redesign: which history entry id THIS DEVICE's
 // own rule evaluation most recently wrote for a given field -- never
@@ -2282,7 +2285,9 @@ function deriveFieldDefs(projectHistory) {
     const value = latestByField[colId].value;
     if (value === null) continue; // tombstoned -- most recent event was a removal
     const earliestType = earliestTypeByField[colId] && earliestTypeByField[colId].value.type;
-    fieldDefs[colId] = (earliestType && earliestType !== value.type) ? { ...value, type: earliestType } : value;
+    // Binding keys never come from shared history -- see FIELD_BINDING_KEYS.
+    const portable = stripFieldBindingKeys(value);
+    fieldDefs[colId] = (earliestType && earliestType !== portable.type) ? { ...portable, type: earliestType } : portable;
   }
   // The built-in "Issue" field is conceptually always issue-typed -- it's
   // what GitHub/Jira/Salesforce linking and the "Related"-style
@@ -2374,19 +2379,41 @@ function coerceFieldValue(def, v) {
   }
   return v;
 }
+// A bound field's binding keys. A binding is code: `rule`, every
+// `ruleRows` condition, and any "=expr" THEN value are compiled with
+// new Function and run with full access to this window (storage,
+// signing key, tokens). So a binding may only ever come from THIS
+// device's own LOCAL_FIELD_BINDINGS_KEY, which only this user's own
+// edits write. One that arrives in shared data -- projectHistory from a
+// room, a .jsonl, an import or merge, or an old pre-split entry -- is
+// dropped, never evaluated: shared bindings aren't supported at all.
+const FIELD_BINDING_KEYS = ['linkedSourceId', 'rule', 'ruleRows', 'ruleFallback'];
+function hasFieldBindingKeys(def) {
+  return !!def && typeof def === 'object' && FIELD_BINDING_KEYS.some(k => k in def);
+}
+function stripFieldBindingKeys(def) {
+  if (!hasFieldBindingKeys(def)) return def;
+  const out = { ...def };
+  for (const k of FIELD_BINDING_KEYS) delete out[k];
+  return out;
+}
 // Overlays a device's own local field bindings (see LOCAL_FIELD_BINDINGS_KEY
-// above) onto the portable fieldDefs deriveFieldDefs produced -- the one
-// merge point every evaluation/render call site should read through
-// instead of a raw fieldDefs, so `state.fieldDefs` itself can stay
-// strictly portable (what persist()/buildSourceText() write/export).
-// Local wins by PRESENCE of a record for that field, never by recency --
-// an inbound file's own legacy-embedded rule (pre-dating this split)
-// must never resurface over a field this device has already migrated
-// locally, no matter how new its own sortKey is. A field deleted since
-// its binding was recorded is simply skipped, not resurrected.
+// above) onto the portable fieldDefs -- the one merge point every
+// evaluation/render call site reads through instead of a raw fieldDefs.
+// Any binding keys still on the portable side are stripped first
+// (deriveFieldDefs already drops them; this is the backstop for defs
+// that reached state some other way), so the ONLY binding that can ever
+// be evaluated is a local one. A field deleted since its binding was
+// recorded is simply skipped, not resurrected. Returns the input itself
+// when there is nothing to strip or overlay.
 function effectiveFieldDefs(fieldDefs, localFieldBindings) {
   const bindings = localFieldBindings || {};
   let out = fieldDefs;
+  for (const colId in fieldDefs) {
+    if (!hasFieldBindingKeys(fieldDefs[colId])) continue;
+    if (out === fieldDefs) out = { ...fieldDefs };
+    out[colId] = stripFieldBindingKeys(fieldDefs[colId]);
+  }
   for (const colId in bindings) {
     if (!out[colId]) continue;
     if (out === fieldDefs) out = { ...fieldDefs };
@@ -6370,7 +6397,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

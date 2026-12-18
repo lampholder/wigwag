@@ -170,8 +170,9 @@ async function commitProjectHistoryEntry(ctx, doc, { text, field, value, origin 
 // Passes {} for ctx -- the CLI has no connector/proxy-secret concept at
 // all (each invocation reconnects fresh, nothing persists across runs),
 // so jira/salesforce/connector refs are never treated as locally live
-// here; only github/wigwag-sourced rules (always reachable) and
-// copy-field rows actually recompute. No origin tag on the resulting
+// here. And since bindings are local-only and the CLI has no local
+// binding store, nothing here is ever actually bound: this is a no-op
+// kept so the write sequence matches the app's. No origin tag on the resulting
 // entry any more either -- bound-field provenance is purely local-only
 // state the UI tracks for itself now (see wigwag-core.js's
 // LOCAL_DERIVED_ENTRY_IDS_KEY), never part of the exported/signed data,
@@ -179,7 +180,10 @@ async function commitProjectHistoryEntry(ctx, doc, { text, field, value, origin 
 async function applyRulesAndLogDerived(ctx, doc, issueId) {
   const iss = doc.issues.find(i => i.id === issueId);
   const before = iss.values;
-  const applied = core.applyLinkedRules(iss, doc.fieldDefs, {});
+  // effectiveFieldDefs with no local bindings: the CLI has no local
+  // binding store, and a binding in shared data is never evaluated (it
+  // would be someone else's code running here -- see FIELD_BINDING_KEYS).
+  const applied = core.applyLinkedRules(iss, core.effectiveFieldDefs(doc.fieldDefs, {}), {});
   if (applied !== iss) Object.assign(iss, applied);
   const entries = core.computeDerivedChangeEntries(iss, before, doc.fieldDefs);
   for (const e of entries) await commitHistoryEntry(ctx, doc, issueId, { field: e.colId, value: e.value, fieldRef: e.fieldRef || null });

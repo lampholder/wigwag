@@ -16,6 +16,23 @@ const DEMO_MILESTONE_NAME = 'Delivery tracker';
 const demoLines = fs.readFileSync(path.join(__dirname, 'fixtures', 'demo-milestone.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
 const demoFieldsLine = demoLines.find(l => l.type === 'fields');
 const demoIssues = demoLines.filter(l => l.type === 'issue');
+// The demo's "Type" field is bound to its Issue link. Bindings only ever
+// live in this device's own local store, never in shared data (a shared
+// rule would be someone else's code running here -- see
+// FIELD_BINDING_KEYS in wigwag-core.js), so it's seeded there, keyed by
+// project id, the same way the app's own binding editor writes it.
+const LOCAL_FIELD_BINDINGS_KEY = 'git_native_tracker_local_bindings_v1';
+const DEMO_TYPE_BINDING = { linkedSourceId: 'title', rule: 'source.github.labels.includes("bug") ? "bug" : "enhancement"', ruleRows: undefined, ruleFallback: null };
+function demoLocalBindings(projectId) { return { [projectId]: { type: DEMO_TYPE_BINDING } }; }
+// Binds a field on THIS device (the only place a binding can live), for a
+// test that needs one beyond the demo's own. Call before a reload.
+async function seedLocalBinding(page, projectId, colId, binding) {
+  await page.evaluate(({ key, projectId, colId, binding }) => {
+    const all = JSON.parse(localStorage.getItem(key) || '{}');
+    all[projectId] = { ...(all[projectId] || {}), [colId]: { ruleRows: null, ruleFallback: null, ...binding } };
+    localStorage.setItem(key, JSON.stringify(all));
+  }, { key: LOCAL_FIELD_BINDINGS_KEY, projectId, colId, binding });
+}
 const demoDoc = {
   fieldDefs: demoFieldsLine.fields, columnOrder: demoFieldsLine.columnOrder, hiddenFieldIds: [],
   // Format v2 (docs/FORMAT_V2.md): an issue's real data lives in
@@ -40,11 +57,12 @@ const demoDoc = {
 // own bootstrapFirstProjectIfNeeded() guards itself, so a reload doesn't
 // clobber whatever's actually there back to the pristine seed.
 async function seedDemoMilestone(page) {
-  await page.addInitScript(({ id, name, doc }) => {
+  await page.addInitScript(({ id, name, doc, bindingsKey, bindings }) => {
     if (localStorage.getItem('git_native_tracker_milestones_v1')) return;
     localStorage.setItem('git_native_tracker_milestones_v1', JSON.stringify({ activeMilestoneId: id, milestones: [{ id, name }] }));
     localStorage.setItem('git_native_tracker_v1:' + id, JSON.stringify(doc));
-  }, { id: DEMO_MILESTONE_ID, name: DEMO_MILESTONE_NAME, doc: demoDoc });
+    localStorage.setItem(bindingsKey, JSON.stringify(bindings));
+  }, { id: DEMO_MILESTONE_ID, name: DEMO_MILESTONE_NAME, doc: demoDoc, bindingsKey: LOCAL_FIELD_BINDINGS_KEY, bindings: demoLocalBindings(DEMO_MILESTONE_ID) });
 }
 
 // Two real-time windows (GitHub-leader staleness, auto-push debounce)
@@ -185,7 +203,7 @@ const SHARED_PERSONAL_IDENTITY_ID = 'personal-identity';
 // non-null before a test ever got to see the "Shared with you" state.
 async function gotoTrackerWithSharedProject(page) {
   await useFastTimers(page);
-  await page.addInitScript(({ personalId, sharedId, sharedName, doc, email }) => {
+  await page.addInitScript(({ personalId, sharedId, sharedName, doc, email, bindingsKey, bindings }) => {
     if (localStorage.getItem('git_native_tracker_identities_v1')) return;
     localStorage.setItem('git_native_tracker_identities_v1', JSON.stringify({
       activeIdentityId: personalId,
@@ -197,7 +215,8 @@ async function gotoTrackerWithSharedProject(page) {
       milestones: [{ id: sharedId, name: sharedName, identityId: null }]
     }));
     localStorage.setItem('git_native_tracker_v1:' + sharedId, JSON.stringify(doc));
-  }, { personalId: SHARED_PERSONAL_IDENTITY_ID, sharedId: SHARED_PROJECT_ID, sharedName: SHARED_PROJECT_NAME, doc: demoDoc, email: DEMO_IDENTITY_EMAIL });
+    localStorage.setItem(bindingsKey, JSON.stringify(bindings));
+  }, { personalId: SHARED_PERSONAL_IDENTITY_ID, sharedId: SHARED_PROJECT_ID, sharedName: SHARED_PROJECT_NAME, doc: demoDoc, email: DEMO_IDENTITY_EMAIL, bindingsKey: LOCAL_FIELD_BINDINGS_KEY, bindings: demoLocalBindings(SHARED_PROJECT_ID) });
   await page.goto(TRACKER_PATH, { waitUntil: 'networkidle' });
   await waitForBootSplashGone(page);
   await page.waitForTimeout(300);
@@ -1664,4 +1683,7 @@ module.exports = {
   SHARED_PROJECT_NAME,
   SHARED_PERSONAL_IDENTITY_ID,
   demoDoc,
+  demoLocalBindings,
+  seedLocalBinding,
+  LOCAL_FIELD_BINDINGS_KEY,
 };

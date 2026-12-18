@@ -901,23 +901,27 @@ ruleFallback } } }` — per-device, per-project, per-field, deliberately
 outside every export/sync path (the same "never read by `persist()`/
 `buildSourceText()`" family as `COLUMN_WIDTHS_KEY`). `effectiveFieldDefs
 (fieldDefs, localFieldBindings)` overlays this local map onto the
-portable `fieldDefs` at evaluation/render time only — local wins by
-*presence* of a record for that field, never by recency, so an inbound
-file's legacy-embedded rule can never resurface over a field already
-migrated locally regardless of its `sortKey`.
+portable `fieldDefs` at evaluation/render time only.
+
+**Shared bindings are not supported, and are never evaluated.** A binding
+is code: `rule`, every `ruleRows` condition and any `=`-prefixed THEN
+value are compiled with `new Function` and run with full access to the
+app (its storage, the signing key, tokens). So a binding may only come
+from this device's own local store, which only the local user's own edits
+write. If binding keys (`FIELD_BINDING_KEYS`) turn up in shared data —
+a project-scope entry from a room, a `.jsonl`, an import or merge, or an
+entry written before bindings went local — they are dropped, not run:
+`deriveFieldDefs` strips them from every def it builds, and
+`effectiveFieldDefs` strips any still on a portable def before applying
+the local overlay. History itself is never rewritten; the keys simply
+have no effect. A field that was bound that way reads as an ordinary,
+unbound field until someone binds it locally on their own device.
 
 Editing a binding writes **only** to this local store — no
 `projectHistory` entry, since none of label/type/options changed. The
 resulting **computed value** is still logged as an ordinary history entry
 exactly as described above (no tag distinguishing it from a manual edit);
-only the rule itself stops being portable. One exception: if the field being edited
-still carries a *legacy* embedded rule (bound before this split existed,
-reconstructed by `deriveFieldDefs` from old history), the first local
-edit to it also writes one portable "cleanup" entry containing only the
-non-binding keys — this supersedes the old embedded rule in
-`deriveFieldDefs`'s latest-entry-wins reconstruction, so it stops leaking
-into future exports. A field that was never legacy-bound needs no such
-entry, and this only ever fires once per field.
+only the rule itself is not portable.
 
 ## Identity and signing
 

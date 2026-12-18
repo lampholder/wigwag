@@ -1,15 +1,9 @@
 #!/usr/bin/env node
 // CLI for interacting with the live wigwag tracker (the project this repo
-// itself is developed against, github.com/lampholder/wigwag) as the
-// persistent "Claude" identity -- see `wigwag_tracker` at the repo root
-// for the identity/credentials this reads, and CLAUDE.md for when to use
-// this (backlog/TODO tracking for wigwag itself lives in that tracker,
-// not in scratch markdown files).
-//
-// This file is just argv parsing and output formatting -- the actual
-// browser-driving/interaction logic (a real headless wigwag.html instance
-// via Playwright, real signed history entries, real Connect Remote flow)
-// lives in wigwag-client.js. See that file for the full rationale.
+// itself is developed against) as the persistent "Claude" identity -- see
+// `wigwag_tracker` at the repo root for the identity/credentials this
+// reads, and CLAUDE.md for when to use this (backlog/TODO tracking for
+// wigwag itself lives in that tracker, not in scratch markdown files).
 //
 // Usage:
 //   node wigwag-agent.js list
@@ -23,106 +17,72 @@
 //
 // `next` is the polling primitive for tracker issue #71 (cf3ea04c):
 // driving a Claude Code loop directly off wigwag issues, scoped to
-// whichever ones a human has explicitly promoted to Status = "Next" --
-// never anything else, regardless of how stale/actionable-looking another
-// issue is. Deliberately narrow: this tracker is live and shared, and
-// autonomous action should only ever touch what was explicitly handed
-// over. See #71's own comments for the fuller loop design (In Progress
-// while working, Done or Blocked-with-a-comment when finished).
+// whichever ones a human has explicitly promoted to Status = "Next".
 //
-// Each invocation connects fresh (see wigwag-client.js's connect()) --
-// there's no persistent profile, so every call re-syncs from GitHub
-// first. That's deliberate: it means every read/write always reflects
-// the current state of the real file, never a stale local copy. Costs
-// ~10-20s per call (browser launch + the real ~4s push debounce) -- fine
-// for backlog-grooming cadence, not meant for high-frequency use.
-const { connect } = require('./wigwag-client');
+// How it works: a thin wrapper around wigwag-cli.js, which reads and
+// writes through wigwag-core.js directly in Node -- real signed history
+// entries, the same merge and push logic the app uses. The GitHub token
+// stays in this Node process; it is never handed to a browser page. (This
+// used to drive a headless wigwag.html, but the web build no longer does
+// GitHub sync or holds credentials at all -- that's desktop-only.)
+//
+// Each call works in a fresh, empty temporary checkout: pull (required --
+// a failed pull aborts before anything is written), run the command, and
+// for writes push straight back. No local copy survives between calls, so
+// nothing stale can ever be pushed. The repo location comes from the
+// `wigwag:` link in wigwag_tracker.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const core = require('./wigwag-core.js');
+const { repoLocationFromTrackerLink, CONFIG_FILENAME } = require('./wigwag-file-store.js');
+const cli = require('./wigwag-cli.js');
 
-function formatIssueLine(iss) {
-  return `[${iss.id.slice(0, 8)}] (${iss.status || ''})  ${iss.values.title || '(untitled)'}`;
-}
+const IDENTITY_PATH = path.join(__dirname, 'wigwag_tracker');
+const COMMANDS = ['list', 'next', 'show', 'add-issue', 'comment', 'set-field'];
 
-async function cmdList(client) {
-  const { projectId, issues } = await client.list();
-  console.log(`Project ${projectId} -- ${issues.length} issues\n`);
-  for (const iss of issues) console.log(formatIssueLine(iss));
-}
-
-async function cmdNext(client) {
-  const { projectId, issues } = await client.list();
-  const next = issues.filter(iss => iss.status === 'Next');
-  console.log(`Project ${projectId} -- ${next.length} issue(s) with Status "Next"\n`);
-  for (const iss of next) console.log(formatIssueLine(iss));
-}
-
-// Format v2: an entry no longer carries its own narrative `.text` (see
-// docs/FORMAT_V2.md) -- display text is reconstructed here from the
-// field's own label + value, the same "field set to value" formula the
-// real app's Activity feed now uses. Comments keep their own `.text`.
-async function cmdShow(client, idPrefix) {
-  if (!idPrefix) throw new Error('Usage: show <id-prefix>');
-  const issue = await client.getIssue(idPrefix);
-  console.log(`[${issue.id}]\n`);
-  for (const colId in issue.fieldDefs) {
-    const def = issue.fieldDefs[colId];
-    const raw = issue.values[colId];
-    const value = def.type === 'select' ? ((def.options || []).find(o => o.id === raw) || {}).label || raw : raw;
-    console.log(`  ${(def.label || colId).padEnd(16)} ${value === undefined || value === null || value === '' ? '—' : value}`);
-  }
-  const activity = [];
-  for (const colId in issue.fields) {
-    const def = issue.fieldDefs[colId];
-    for (const h of (issue.fields[colId].history || [])) {
-      if (def && def.type === 'commentStream') {
-        activity.push({ sortKey: h.sortKey, text: h.redacted ? '(redacted)' : `${h.actor}: ${h.text}` });
-      } else {
-        const text = h.redacted ? '(redacted)'
-          : !def ? `${colId} changed`
-          : (def.type === 'select' ? `${def.label} set to ` + (((def.options || []).find(o => o.id === h.value) || {}).label || h.value)
-            : `${def.label} set to ${h.value}`);
-        activity.push({ sortKey: h.sortKey, text });
-      }
+// Incident, 2026-10-31 (tracker issue d5e8dbe6): a local build whose
+// FORMAT_VERSION doesn't match the remote file has no backward-compat
+// read path (by design, see docs/FORMAT_V2.md), so it reads every issue
+// as empty and would push that blanked state back. Checked with a plain,
+// unauthenticated raw-content fetch, independent of the code being
+// guarded. Fails CLOSED: only a confirmed match, or a confirmed 404 (no
+// file yet, nothing to blank), lets a call proceed -- "couldn't tell" is
+// refused just like "confirmed wrong", since treating an inconclusive
+// read as fine is exactly how that incident happened a second time.
+async function fetchRemoteFormatVersion({ repoOwner, repoName, repoPath }) {
+  const url = `https://raw.githubusercontent.com/${repoOwner}/${repoName}/HEAD/${repoPath}`;
+  // Node's built-in fetch doesn't honor HTTP(S)_PROXY on its own; curl
+  // does, so it's the fallback for a proxied sandbox. 64MB maxBuffer:
+  // tracker.jsonl outgrew execFileSync's 1MB default once already
+  // (2026-11-08), which silently refused every connection.
+  const { text, status } = await (async () => {
+    try {
+      const res = await fetch(url);
+      return { text: res.ok ? await res.text() : null, status: res.status };
+    } catch (e) {
+      try {
+        const { execFileSync } = require('child_process');
+        const out = execFileSync('curl', ['-s', '-w', '\n%{http_code}', url], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+        const idx = out.lastIndexOf('\n');
+        return { text: out.slice(0, idx), status: parseInt(out.slice(idx + 1), 10) };
+      } catch (e2) { return { text: null, status: null }; }
     }
+  })();
+  if (status !== 200 || text == null) return status === 404 ? 'missing' : null;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    let obj;
+    try { obj = JSON.parse(line); } catch (e) { continue; }
+    if (obj.type === 'fields') return obj.formatVersion || 1;
+    if (obj.type === 'wigwag.export') continue;
   }
-  activity.sort((a, b) => (a.sortKey || 0) - (b.sortKey || 0));
-  if (activity.length) {
-    console.log('\nActivity:');
-    for (const a of activity) console.log(`  ${new Date(a.sortKey).toISOString()}  ${a.text}`);
-  }
-}
-
-async function cmdAddIssue(client, title) {
-  if (!title) throw new Error('Usage: add-issue "<title>"');
-  const { id, syncStatus } = await client.addIssue(title);
-  console.log(`Added issue [${id.slice(0, 8)}]:`, title);
-  if (syncStatus) console.log('Sync status:', syncStatus);
-}
-
-async function cmdComment(client, idPrefix, text) {
-  if (!idPrefix || !text) throw new Error('Usage: comment <id-prefix> "<text>"');
-  const { id, syncStatus } = await client.comment(idPrefix, text);
-  console.log(`Commented on [${id.slice(0, 8)}]`);
-  if (syncStatus) console.log('Sync status:', syncStatus);
-}
-
-async function cmdSetField(client, idPrefix, fieldLabel, value) {
-  if (!idPrefix || !fieldLabel || value === undefined) throw new Error('Usage: set-field <id-prefix> "<field label>" <value>');
-  const { id, syncStatus } = await client.setField(idPrefix, fieldLabel, value);
-  console.log(`Set "${fieldLabel}" on [${id.slice(0, 8)}] to "${value}"`);
-  if (syncStatus) console.log('Sync status:', syncStatus);
+  return null;
 }
 
 async function main() {
   const [cmd, ...args] = process.argv.slice(2);
-  const commands = {
-    list: (client) => cmdList(client),
-    next: (client) => cmdNext(client),
-    show: (client) => cmdShow(client, args[0]),
-    'add-issue': (client) => cmdAddIssue(client, args.join(' ')),
-    comment: (client) => cmdComment(client, args[0], args.slice(1).join(' ')),
-    'set-field': (client) => cmdSetField(client, args[0], args[1], args.slice(2).join(' ')),
-  };
-  if (!commands[cmd]) {
+  if (!COMMANDS.includes(cmd)) {
     console.log('Usage: node wigwag-agent.js <list|next|show|add-issue|comment|set-field> [args]');
     console.log('  list');
     console.log('  next');
@@ -133,11 +93,28 @@ async function main() {
     process.exitCode = cmd ? 1 : 0;
     return;
   }
-  const client = await connect();
+  const loc = repoLocationFromTrackerLink(IDENTITY_PATH);
+  if (!loc) throw new Error('Could not find a wigwag: link (with a github.com from= param) in ' + IDENTITY_PATH);
+
+  const remoteVersion = await fetchRemoteFormatVersion(loc);
+  if (remoteVersion !== 'missing' && remoteVersion !== core.FORMAT_VERSION) {
+    throw new Error(remoteVersion == null
+      ? `Refusing to continue: couldn't confirm the remote tracker's format version (${loc.repoOwner}/${loc.repoName}/${loc.repoPath}).`
+      : `Refusing to continue: the remote tracker is format v${remoteVersion} but this checkout's wigwag-core.js is v${core.FORMAT_VERSION}.`);
+  }
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wigwag-agent-'));
   try {
-    await commands[cmd](client);
+    fs.writeFileSync(path.join(dir, CONFIG_FILENAME), JSON.stringify({
+      githubRepo: loc.repoOwner + '/' + loc.repoName, githubRepoPath: loc.repoPath, githubRepoBranch: ''
+    }));
+    const base = ['--dir', dir, '--identity', IDENTITY_PATH];
+    // The CLI's own pre-pull is best-effort (warns and carries on); here a
+    // failed pull must stop everything, since the checkout is empty.
+    await cli.main(base.concat(['pull']));
+    await cli.main(base.concat([cmd], args));
   } finally {
-    await client.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 

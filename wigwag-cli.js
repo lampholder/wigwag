@@ -1,12 +1,9 @@
 #!/usr/bin/env node
 // A file-based wigwag CLI, built directly on wigwag-core.js +
 // wigwag-file-store.js -- no browser, sub-second for every command
-// except pull/push/sync (real network calls to GitHub). This is
-// additive, not a replacement for wigwag-agent.js/wigwag-client.js: this
-// repo's OWN live tracker keeps using those (per CLAUDE.md) since this
-// tool operates on a local directory's tracker.jsonl, not that live
-// GitHub-synced project directly. See
-// /home/dev/.claude/plans/vast-cuddling-pnueli.md (Phase 4b).
+// except pull/push/sync (real network calls to GitHub). wigwag-agent.js
+// (this repo's own live-tracker tool, see CLAUDE.md) is a thin wrapper
+// around this, run against a fresh temporary checkout each call.
 //
 // Usage:
 //   node wigwag-cli.js [--dir <path>] [--identity <path>] <command> [args]
@@ -25,7 +22,7 @@
 //
 // --dir defaults to the current working directory. --identity defaults
 // to ./wigwag_tracker relative to this repo (see wigwag-file-store.js's
-// CredentialStore / wigwag-client.js's loadIdentity for the file format
+// CredentialStore / loadIdentity for the file format
 // -- the same one this repo's own dev workflow already uses). Every
 // write command signs with that identity's real keypair, so commits
 // authored this way are indistinguishable from ones made through the
@@ -327,9 +324,7 @@ function resolveToken(ctx, tokenFlag) {
 }
 
 // Fails loudly before ever attempting a write, rather than letting a bad
-// token surface as a confusing PUT failure deep inside pushGithubFile --
-// mirrors wigwag-client.js's ensureConnected, which does the same check
-// before the browser flow's first write.
+// token surface as a confusing PUT failure deep inside pushGithubFile.
 async function ensureWriteAccess(repo, token) {
   const [owner, name] = repo.split('/');
   const result = await core.probeGithubRepoAccess(owner, name, token, fetch);
@@ -355,6 +350,12 @@ function mergeRemoteIntoDoc(doc, parsed) {
   doc.issues = mergedIssues;
   const fieldsMerge = core.computeFieldDefsMerge(doc.projectHistory, parsed.fields, parsed.projectHistory);
   if (fieldsMerge) { doc.fieldDefs = fieldsMerge.mergedFieldDefs; doc.projectHistory = fieldsMerge.mergedProjectHistory; }
+  // Notes are derived from project history; the fields line only carries
+  // a copy. Without this a fresh checkout pushed that copy back empty.
+  const notes = core.deriveProjectNotes(doc.projectHistory);
+  if (notes != null) doc.projectNotes = notes;
+  else if (parsed.projectNotes && !doc.projectNotes) doc.projectNotes = parsed.projectNotes;
+  if (parsed.projectComments && parsed.projectComments.length && !(doc.projectComments && doc.projectComments.length)) doc.projectComments = parsed.projectComments;
   if (parsed.projectId) doc.projectId = doc.projectId || parsed.projectId;
   if (parsed.projectName) doc.projectName = doc.projectName || parsed.projectName;
 }
@@ -368,7 +369,16 @@ async function cmdPush(ctx, doc, tokenFlag) {
   if (pre.status !== 'ok' && pre.status !== 'not-found') throw new Error('Push failed (could not determine remote state): ' + (pre.message || pre.status));
   for (let attempt = 0; attempt <= 3; attempt++) {
     const sha = pre.status === 'ok' ? pre.sha : undefined;
-    const text = core.buildSourceText('full', doc);
+    // The same signed export envelope wigwag.html's own push writes
+    // (tracker #133, 0b22b69e) -- without it a pull has no exported_by
+    // to show and Merge History falls back to a generic label.
+    const recordsBody = core.buildSourceText('full', doc);
+    const envelope = await core.buildExportEnvelope({
+      exportedBy: ctx.identity.email || '', exportedAt: new Date().toISOString(),
+      project: doc.projectName || undefined, tracker: 'Issues', recordsBody,
+      publicKeyJwk: ctx.identity.signingPublicKeyJwk, privateKeyJwk: ctx.identity.signingPrivateKeyJwk
+    });
+    const text = JSON.stringify(envelope) + '\n' + recordsBody;
     const result = await core.pushGithubFile({
       ...pullOpts, text, sha,
       commitMessage: core.buildGithubCommitMessage(doc.issues.length),
@@ -392,8 +402,7 @@ async function cmdSync(ctx, doc, tokenFlag) {
   await cmdPush(ctx, doc, tokenFlag);
 }
 
-async function main() {
-  const rawArgs = process.argv.slice(2);
+async function main(rawArgs = process.argv.slice(2)) {
   let dir = process.cwd(), identityPath = path.join(__dirname, 'wigwag_tracker'), token;
   const args = [];
   for (let i = 0; i < rawArgs.length; i++) {

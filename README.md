@@ -48,15 +48,14 @@ wigwag.
 
 ## CLI tools
 
-Two independent CLIs, both live and intentional — neither supersedes the
-other:
+Two CLIs:
 
 - **`wigwag-cli.js`** — file-based, no browser, sub-second for most
-  commands. Operates on any local directory's `tracker.jsonl`.
-- **`wigwag-agent.js`** (thin CLI wrapper) + **`wigwag-client.js`** (the
-  real interaction logic) — drives a real headless `wigwag.html` instance
-  via Playwright. Used specifically for this project's own live backlog
-  tracker (see `CLAUDE.md`).
+  commands. Operates on any local directory's `tracker.jsonl`, with
+  pull/push to GitHub.
+- **`wigwag-agent.js`** — a thin wrapper around `wigwag-cli.js` for this
+  project's own live backlog tracker (see `CLAUDE.md`): a fresh temporary
+  checkout per call, pulled, edited and pushed in Node.
 
 **`wigwag-cfd.js`** is a separate, standalone cumulative flow diagram
 generator for a `.jsonl` export's full history — deliberately kept out of

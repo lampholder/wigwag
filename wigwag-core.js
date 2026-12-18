@@ -6427,7 +6427,7 @@ const WigwagCoreExports = {
 // widget" plan) is a separate, non-portable, always-online file with no
 // such constraint, so it can include this file directly rather than
 // needing a THIRD hand-copied mirror. Existing require() consumers
-// (wigwag-cli.js, wigwag-client.js, wigwag-agent.js, wigwag-core.test.js)
+// (wigwag-cli.js, wigwag-agent.js, wigwag-file-store.js, wigwag-core.test.js)
 // are unaffected -- module.exports is still set exactly as before.
 if (typeof module !== 'undefined' && module.exports) module.exports = WigwagCoreExports;
 if (typeof window !== 'undefined') window.WigwagCore = WigwagCoreExports;

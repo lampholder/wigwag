@@ -56,6 +56,24 @@ test('regression: pulling a remote with an unrelated field set into a fresh empt
   assert.equal(doc.issues[0].values.title, 'Remote issue');
 });
 
+test('mergeRemoteIntoDoc: a fresh checkout picks up the project notes, so a push doesn\'t write them back empty', () => {
+  const store = new FileProjectStore(tmpDir());
+  const doc = store.load();
+  const remoteFieldDefs = { title: { label: 'Issue', type: 'issue' } };
+  const remoteText = core.buildSourceText('full', {
+    projectId: 'remote-project', projectName: 'Remote', fieldDefs: remoteFieldDefs,
+    projectHistory: [
+      { id: 'ph1', field: 'title', value: remoteFieldDefs.title, sortKey: 1, origin: 'authored' },
+      { id: 'ph2', field: core.PROJECT_NOTES_FIELD_ID, value: 'A lovely project.', sortKey: 2, origin: 'authored' }
+    ],
+    projectNotes: 'A lovely project.', projectComments: [], issues: []
+  });
+  mergeRemoteIntoDoc(doc, core.parseJsonl(remoteText, doc.fieldDefs));
+  assert.equal(doc.projectNotes, 'A lovely project.');
+  const fieldsLine = JSON.parse(core.buildSourceText('full', doc).split('\n')[0]);
+  assert.equal(fieldsLine.projectNotes, 'A lovely project.');
+});
+
 test('mergeRemoteIntoDoc: does not stamp a synthetic "Merged in from import" note on new incoming issues', () => {
   const doc = { issues: [], fieldDefs: {}, projectHistory: [] };
   const parsed = core.parseJsonl(core.buildSourceText('full', {
@@ -321,6 +339,8 @@ test('main: "set-field" auto-publishes to the remote when one is configured, not
     const blobCall = state.calls.find(c => c.url.endsWith('/git/blobs'));
     assert.ok(blobCall, 'expected a new blob to actually be created -- set-field must push, not just save locally');
     assert.ok(blobCall.body.content.includes('In Progress'), 'the pushed content should reflect the new field value');
+    // The same signed export envelope the app's own push writes.
+    assert.ok(blobCall.body.content.startsWith('{"type":"wigwag.export"'), 'the pushed file should start with the export envelope');
     assert.ok(state.calls.some(c => c.method === 'PATCH' && c.url.includes('/git/refs/heads/')), 'expected the branch ref to actually be fast-forwarded');
   });
 

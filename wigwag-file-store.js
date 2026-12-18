@@ -1,6 +1,5 @@
 // File-based storage for a wigwag CLI, built directly on wigwag-core.js.
-// Mirrors this repo's own wigwag-client.js/wigwag-agent.js split: this is
-// a plain library (no argv parsing, no console output) -- wigwag-cli.js
+// A plain library (no argv parsing, no console output) -- wigwag-cli.js
 // is the thin wrapper around it. See
 // /home/dev/.claude/plans/vast-cuddling-pnueli.md (Phase 4b) for the
 // design this implements.
@@ -17,15 +16,38 @@
 // signingPrivateKeyJwk) from a file -- the same shape wigwag.html's
 // IDENTITIES_KEY stores per-identity, and the same shape already
 // documented in this repo's own wigwag_tracker file (reuses
-// wigwag-client.js's loadIdentity, which already knows how to pull that
-// JSON block out of a prose-plus-JSON file like wigwag_tracker -- no
-// second parser for the same format). No "active identity" concept: a
+// loadIdentity above). No "active identity" concept: a
 // CLI invocation always acts as exactly one identity, resolved once at
 // startup and passed through explicitly.
 const fs = require('fs');
 const path = require('path');
 const core = require('./wigwag-core.js');
-const { loadIdentity } = require('./wigwag-client.js');
+
+// Identity files (e.g. this repo's wigwag_tracker) are prose with one
+// embedded JSON identity object, plus a first-line `wigwag:` link naming
+// the GitHub repo the project lives in.
+function loadIdentity(identityPath) {
+  const text = fs.readFileSync(identityPath, 'utf8');
+  const m = text.match(/\n(\{\s*"id":[\s\S]*?\n\})\n/);
+  if (!m) throw new Error('Could not find the identity JSON block in ' + identityPath);
+  return JSON.parse(m[1]);
+}
+
+// The repo location comes from the identity file's own `wigwag:` link
+// (its from=github.com/<owner>/<repo> param) rather than a second,
+// driftable copy -- when the live tracker moved repos once, a hardcoded
+// copy kept silently pointing at the old one.
+function repoLocationFromTrackerLink(identityPath) {
+  const text = fs.readFileSync(identityPath, 'utf8');
+  const linkMatch = text.match(/wigwag:\/\S+/);
+  if (!linkMatch) return null;
+  let url;
+  try { url = new URL(linkMatch[0]); } catch (e) { return null; }
+  const from = url.searchParams.get('from');
+  const m = from && from.match(/^github\.com\/([^/]+)\/([^/]+)$/);
+  if (!m) return null;
+  return { repoOwner: m[1], repoName: m[2], repoPath: url.searchParams.get('path') || 'tracker.jsonl' };
+}
 
 const TRACKER_FILENAME = 'tracker.jsonl';
 const CONFIG_FILENAME = '.wigwag-config.json';
@@ -143,4 +165,4 @@ const CredentialStore = {
   }
 };
 
-module.exports = { FileProjectStore, CredentialStore, TRACKER_FILENAME, CONFIG_FILENAME, LOCK_FILENAME };
+module.exports = { FileProjectStore, CredentialStore, TRACKER_FILENAME, CONFIG_FILENAME, LOCK_FILENAME, loadIdentity, repoLocationFromTrackerLink };

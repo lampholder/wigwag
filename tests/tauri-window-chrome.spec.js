@@ -146,6 +146,7 @@ test.describe('Tauri windowed-mode status bar', () => {
   // behind the (i) icon. The (i) button only exists at all once there
   // genuinely isn't room to show everything (see the next test).
   test('Tauri windowed, normal width: every item shows in one row (github sync, view source, format, version), no (i) button, never "Up to date"', async ({ page }) => {
+    await h.stubDesktopRuntime(page); // the real desktop app always has __TAURI__.core too
     await stubTauriWindow(page, { version: '0.1.50', updater: true });
     const gh = h.mockGithubContentsApi(page, REPO);
     gh.getResponses = [{ status: 404 }];
@@ -179,6 +180,7 @@ test.describe('Tauri windowed-mode status bar', () => {
   // info set (now including github sync, since nothing else is shown
   // directly) in a popover.
   test('Tauri windowed, content too wide to fit: only the (i) button shows; its popover has everything, still never "Up to date"', async ({ page }) => {
+    await h.stubDesktopRuntime(page); // the real desktop app always has __TAURI__.core too
     await stubTauriWindow(page, { version: '0.1.50' });
     const longRepo = 'a-very-long-organization-name/an-equally-long-repository-name-here';
     const gh = h.mockGithubContentsApi(page, longRepo);

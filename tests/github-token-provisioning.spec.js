@@ -12,6 +12,11 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
+// GitHub sync and notifications are desktop-only (githubSyncAvailable /
+// notificationsAvailable in src/wigwag-app.js), so these run as the desktop
+// build. The web build's lack of both is covered by browser-no-credentials.spec.js.
+test.beforeEach(async ({ page }) => { await h.stubDesktopRuntime(page); });
+
 // Jira/Salesforce rows are disabled (no keychain) outside the real Tauri
 // app -- see connected-sources-settings.spec.js's own stubTauri. Needed
 // here only for the Jira/Salesforce half of the first test; GitHub's own
@@ -152,15 +157,6 @@ test.describe('GitHub token provisioning: identity-level token confirmation', ()
 
     await page.locator('[data-testid=settings-github-token]').fill('');
     await page.waitForTimeout(200);
-    await expect(page.locator('[data-testid=settings-github-token-confirmed]')).toHaveCount(0);
-  });
-
-  test('outside Tauri, no confirmation is attempted at all (no keychain/unrestricted fetch there)', async ({ page }) => {
-    await h.gotoTracker(page);
-    await h.openSettingsSection(page, 'remoteDataStores');
-
-    await page.locator('[data-testid=settings-github-token]').fill('ghp_outside_tauri');
-    await page.waitForTimeout(300);
     await expect(page.locator('[data-testid=settings-github-token-confirmed]')).toHaveCount(0);
   });
 });

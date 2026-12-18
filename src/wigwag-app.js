@@ -866,6 +866,7 @@ class Component extends DCLogic {
     this.ingestEmbeddedSnapshotIfPresent();
     this.loadSecrets();
     this.hydrateActiveIdentitySecrets();
+    this.purgeBrowserCredentials();
     this.migrateGithubTokenToKeychain();
     this.hydrateGithubTokenFromKeychainIfNeeded(this.state.activeIdentityId);
     this.migrateBuiltinConnectors();
@@ -882,6 +883,7 @@ class Component extends DCLogic {
   // immediately with localDocLoading:true, gated in renderVals() above.
   async finishBootSequenceAsync() {
     try { await this.migrateLocalStorageDocsToIndexedDb(); } catch (e) { console.warn('[tracker] migration-in sweep failed:', e); }
+    try { await this.purgeBrowserProjectTokens(); } catch (e) { console.warn('[tracker] project token purge failed:', e); }
     await this.loadPersistedAsync();
     this.warmProjectSummaries().catch(e => console.warn('[tracker] failed to warm project summaries:', e));
     this.kickOffBootOverlayDismiss();
@@ -1046,6 +1048,65 @@ class Component extends DCLogic {
   // touches the in-memory identity.githubToken itself (every existing
   // reader keeps working unchanged) -- only marks it githubTokenConfigured
   // so persistIdentities' own redaction starts applying, then re-saves.
+  // The web and widget builds never keep credentials (see
+  // githubSyncAvailable). Older browser builds did store GitHub tokens --
+  // on each identity, in the legacy SECRETS_KEY blob, and per project --
+  // plus long-dead proxy secrets, so they're deleted here on boot. The
+  // notice says so once; next boot there's nothing left to delete.
+  purgeBrowserCredentials() {
+    if (this.isTauriConnectorRuntime()) return;
+    const DEAD_SECRETS = ['jiraProxySecret', 'salesforceProxySecret', 'githubProxySecret', 'googleDriveProxySecret', 'pushRelaySecret'];
+    let purged = false;
+    const scrub = obj => {
+      if (!obj || typeof obj !== 'object') return obj;
+      let out = obj;
+      for (const k of ['githubToken'].concat(DEAD_SECRETS)) {
+        if (obj[k]) { if (out === obj) out = { ...obj }; out[k] = ''; purged = true; }
+      }
+      if (obj.githubTokenConfigured) { if (out === obj) out = { ...obj }; out.githubTokenConfigured = false; }
+      return out;
+    };
+    this.state.identities = (this.state.identities || []).map(scrub);
+    for (const k of ['githubToken'].concat(DEAD_SECRETS)) {
+      if (this.state[k]) { this.state[k] = ''; purged = true; }
+    }
+    try {
+      const raw = localStorage.getItem(IDENTITIES_KEY);
+      const saved = raw ? JSON.parse(raw) : null;
+      if (saved && Array.isArray(saved.identities)) {
+        localStorage.setItem(IDENTITIES_KEY, JSON.stringify({ ...saved, identities: saved.identities.map(scrub) }));
+      }
+      const secretsRaw = localStorage.getItem(SECRETS_KEY);
+      const secrets = secretsRaw ? JSON.parse(secretsRaw) : null;
+      if (secrets && typeof secrets === 'object') localStorage.setItem(SECRETS_KEY, JSON.stringify(scrub(secrets)));
+    } catch (e) { console.warn('[tracker] failed to purge stored credentials:', e); }
+    if (purged) this.state.credentialsRemovedNotice = true;
+    // A Web Push subscription from an older browser build would keep
+    // receiving relay pushes; drop it (the relay then gets "gone" from the
+    // push service and forgets it).
+    try {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistration()
+          .then(reg => reg && reg.pushManager && reg.pushManager.getSubscription())
+          .then(sub => sub && sub.unsubscribe())
+          .catch(() => {});
+      }
+    } catch (e) {}
+  }
+  // Per-project GitHub tokens (githubTokenOverride) live in each project's
+  // own stored doc. Runs during boot, before any project loads, so it
+  // can't race a save of the same doc.
+  async purgeBrowserProjectTokens() {
+    if (this.isTauriConnectorRuntime()) return;
+    let purged = false;
+    for (const p of (this.state.projects || [])) {
+      const doc = await docStore.getDoc(p.id);
+      if (!doc || !doc.githubTokenOverride) continue;
+      await docStore.putDoc(p.id, { ...doc, githubTokenOverride: '' });
+      purged = true;
+    }
+    if (purged) this.setState({ credentialsRemovedNotice: true });
+  }
   migrateGithubTokenToKeychain() {
     if (!this.isTauriConnectorRuntime()) return;
     this.state.identities.forEach(identity => {
@@ -1279,6 +1340,7 @@ class Component extends DCLogic {
   // the current issueSubscriptions the next time enablePushNotifications
   // itself runs.
   syncIssueSubscriptionsToRelay = async () => {
+    if (!this.notificationsAvailable()) return;
     try {
       if (!('serviceWorker' in navigator)) return;
       const reg = await navigator.serviceWorker.getRegistration();
@@ -1881,6 +1943,7 @@ class Component extends DCLogic {
     return { address: wg.from, parsed: { host, owner, repo, branch: wg.ref || '', path: wg.path || '' } };
   }
   openConnectRemote(wg) {
+    if (!this.githubSyncAvailable()) return;
     this._connectRemoteProbeGen = (this._connectRemoteProbeGen || 0) + 1; // orphan any still-running probe from a prior open
     const prefill = this.connectRemotePrefillFromWigwagRef(wg);
     this.setState({
@@ -2002,6 +2065,7 @@ class Component extends DCLogic {
   // using whichever identity's token the outcome resolved to (none, for
   // the public-readonly case), then hands off to connectRemoteFinish.
   onConnectRemoteConnect() {
+    if (!this.githubSyncAvailable()) return;
     const outcome = this.connectRemoteOutcome();
     if (!outcome || outcome.kind === 'no-access') return;
     this.setState({ connectRemoteBusy: true, connectRemoteError: '' });
@@ -2400,7 +2464,7 @@ class Component extends DCLogic {
       columnOrder: reconcileColumnOrder(this.columnOrderFor(id), hydratedFieldDefs, hiddenFieldIds),
       hiddenFieldIds,
       mergeLog, pendingMerge, mergeReviewId: null, mergeReviewTimelineIssueId: null,
-      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: doc.githubTokenOverride || '',
+      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || '') : '',
       projectNotes: hydratedProjectNotes != null ? hydratedProjectNotes : (doc.projectNotes || ''), projectComments: doc.projectComments || [],
       projectCode: hydratedProjectCode,
       githubSyncStatus: 'disconnected', githubSyncError: '', githubLastSyncedAt: null,
@@ -3493,7 +3557,7 @@ class Component extends DCLogic {
     // file: origins can't register a service worker at all (same restriction
     // mentionNotificationsFileOrigin already surfaces for in-tab notifications)
     // -- skip quietly rather than let the rejection hit the console.
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    if (this.notificationsAvailable() && 'serviceWorker' in navigator && location.protocol !== 'file:') {
       navigator.serviceWorker.register('sw.js').catch(e => console.warn('[tracker] service worker registration failed -- push notifications need one:', e));
     }
     this.checkForAppUpdate();
@@ -5147,7 +5211,7 @@ class Component extends DCLogic {
         githubRepo: doc.githubRepo || this.state.githubRepo,
         githubRepoPath: doc.githubRepoPath || this.state.githubRepoPath,
         githubRepoBranch: doc.githubRepoBranch || this.state.githubRepoBranch,
-        githubTokenOverride: doc.githubTokenOverride || this.state.githubTokenOverride,
+        githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || this.state.githubTokenOverride) : '',
         projectComments: doc.projectComments || this.state.projectComments,
         _shouldPersist: backfillChangedSomething || projectBackfillChanged
       };
@@ -5439,6 +5503,7 @@ class Component extends DCLogic {
     projectId: null,
     bootOverlayPhase: 'visible',
     deepLinkNotice: null,
+    credentialsRemovedNotice: false,
     appUpdateAvailable: false,
     markdownCopiedKey: null,
     unknownProjectNotice: null,
@@ -6489,6 +6554,16 @@ class Component extends DCLogic {
   // all, since reqwest has no URL-scope of its own -- see
   // src-tauri/src/connected_sources.rs).
   isTauriConnectorRuntime = () => !!(window.__TAURI__ && window.__TAURI__.core);
+  // GitHub project sync (pushing/pulling a project's tracker.jsonl with a
+  // GitHub token) is desktop-app only. The web and widget builds never
+  // hold credentials of any kind -- they can only fetch public GitHub
+  // issues anonymously -- so there's no sync UI there and no sync runs.
+  githubSyncAvailable = () => this.isTauriConnectorRuntime() && !ROOM_MODE_CAPABILITIES;
+  // Mention notifications are desktop-only too: nothing syncs into the web
+  // build, so it has nothing to notify about, and per-person notifications
+  // make no sense in a room widget. That also retires the browser-only Web
+  // Push path (the push relay and its secret).
+  notificationsAvailable = () => this.isTauriConnectorRuntime() && !ROOM_MODE_CAPABILITIES;
   connectorFetchShim = () => {
     return async (url, options) => {
       options = options || {};
@@ -7396,6 +7471,7 @@ class Component extends DCLogic {
   // field (a real paste fires one change event with the full value;
   // only an actual different value re-triggers this).
   async confirmGithubIdentityToken(token) {
+    if (!this.githubSyncAvailable()) return;
     const trimmed = (token || '').trim();
     if (trimmed === this._lastConfirmedGithubToken) return;
     this._lastConfirmedGithubToken = trimmed;
@@ -10550,6 +10626,7 @@ class Component extends DCLogic {
     if (onClick) n.onclick = () => { window.focus(); onClick(); n.close(); };
   };
   toggleMentionNotifications = () => {
+    if (!this.notificationsAvailable()) return;
     if (this.state.mentionNotificationsEnabled) {
       try { localStorage.setItem(MENTION_NOTIFICATIONS_KEY, '0'); } catch (e) {}
       this.setState({ mentionNotificationsEnabled: false });
@@ -10566,6 +10643,7 @@ class Component extends DCLogic {
     });
   };
   sendTestNotification = () => {
+    if (!this.notificationsAvailable()) return;
     if (this.state.notificationPermission === 'unsupported') { this.setState({ testNotificationResult: 'unsupported' }); return; }
     const fire = () => {
       try {
@@ -10590,6 +10668,7 @@ class Component extends DCLogic {
   // fires while this tab is open), this survives the app being fully
   // closed, at the cost of needing that separate relay process running.
   enablePushNotifications = async () => {
+    if (!this.notificationsAvailable()) return;
     this.setState({ pushNotificationsStatus: 'subscribing', pushNotificationsError: '' });
     try {
       if (!window.Notification || !('serviceWorker' in navigator) || !('PushManager' in window)) {
@@ -10682,6 +10761,7 @@ class Component extends DCLogic {
   // the merged list directly so this doesn't have to wait for setState to
   // flush first.
   checkForNewMentions = (issues) => {
+    if (!this.notificationsAvailable()) return;
     const email = this.state.identityEmail;
     if (!email || !this.state.mentionNotificationsEnabled || this.state.notificationPermission !== 'granted') return;
     const alreadyNotified = this.loadNotifiedMentionIds();
@@ -12393,6 +12473,7 @@ class Component extends DCLogic {
   // only ever updates githubTokenDraft; nothing commits/retries until
   // onSaveGithubToken.
   onSaveGithubToken() {
+    if (!this.githubSyncAvailable()) return;
     const value = (this.state.githubTokenDraft || '').trim();
     this.setState({ githubTokenDraft: null });
     this.updateActiveIdentityField('githubToken', value, 'githubToken');
@@ -12425,6 +12506,7 @@ class Component extends DCLogic {
     this.confirmGithubIdentityToken(this.state.githubToken); // re-checks the real committed token (cheap no-op if unchanged since it was last confirmed)
   }
   onGithubConnectionSettingChange(patch) {
+    if (!this.githubSyncAvailable()) return;
     this._githubFileSha = null;
     this._githubEtag = null;
     this._githubLastSyncedText = null;
@@ -12440,6 +12522,7 @@ class Component extends DCLogic {
   // clobbered. A remote file that doesn't exist yet (404) means local is
   // authoritative -- push it as the initial commit.
   async connectGithubRepo() {
+    if (!this.githubSyncAvailable()) return;
     const repo = (this.state.githubRepo || '').trim();
     if (!repo.includes('/')) {
       this.setState({ githubSyncStatus: 'error', githubSyncError: 'Set "owner/repo" in Settings first.', githubSyncTokenExpired: false });
@@ -12515,6 +12598,7 @@ class Component extends DCLogic {
   // an error the way an explicit connect/push failure does; it just
   // tries again next interval.
   async pollGithubForRemoteChanges() {
+    if (!this.githubSyncAvailable()) return;
     if (document.hidden) return;
     const id = this.state.projectId;
     const repo = (this.state.githubRepo || '').trim();
@@ -12557,6 +12641,7 @@ class Component extends DCLogic {
   // remote that's changing faster than we can catch up degrades to the
   // normal debounce cadence instead of hammering the API in a tight loop.
   async pushToGithub(retryDepth) {
+    if (!this.githubSyncAvailable()) return;
     const repo = (this.state.githubRepo || '').trim();
     if (!repo.includes('/')) return;
     if (this._githubPushTimer) { clearTimeout(this._githubPushTimer); this._githubPushTimer = null; }
@@ -12618,6 +12703,7 @@ class Component extends DCLogic {
   // (fieldDefs/issues/columnOrder, via buildSourceText) actually stops
   // changing, rather than on every render or every keystroke.
   maybeScheduleGithubPush() {
+    if (!this.githubSyncAvailable()) return;
     const repo = (this.state.githubRepo || '').trim();
     if (!repo.includes('/')) return;
     // A hidden tab's edits still get persist()'d locally (unconditional,
@@ -14953,7 +15039,7 @@ class Component extends DCLogic {
       { id: 'merge-history', group: 'Project', label: 'Merge history', description: 'Every update merged into this project on this device, newest first.', configured: mergeHistoryNeedsAttention, dotColor: 'var(--c31)' },
       { id: 'media', group: 'Project', label: 'Media', description: 'Files attached to this project\'s issues and notes, stored on this device.', configured: false, dotColor: 'var(--accent-fill)' },
       { id: 'general', group: 'Settings', label: 'General', description: 'The project\'s name and short code.', configured: false, dotColor: 'var(--accent-fill)' },
-      { id: 'sync', group: 'Settings', label: ROOM_MODE_CAPABILITIES ? 'Export' : 'Sync & Export', description: ROOM_MODE_CAPABILITIES ? 'Export this project as a spreadsheet.' : 'Sync this project with a GitHub repo, or export it as a spreadsheet.', configured: !ROOM_MODE_CAPABILITIES && !!(s.githubRepo && s.githubRepo.trim()), dotColor: 'var(--accent-fill)' },
+      { id: 'sync', group: 'Settings', label: this.githubSyncAvailable() ? 'Sync & Export' : 'Export', description: this.githubSyncAvailable() ? 'Sync this project with a GitHub repo, or export it as a spreadsheet.' : 'Export this project as a spreadsheet.', configured: this.githubSyncAvailable() && !!(s.githubRepo && s.githubRepo.trim()), dotColor: 'var(--accent-fill)' },
       { id: 'aiAccess', group: 'Settings', label: 'Share with AI', description: 'Let an AI assistant read or work on this project, for a time you choose.', configured: s.aiGrants.some(g => g.projectId === s.projectId && mcpGrantIsLive(g, Date.now())), dotColor: 'var(--accent-fill)' },
       { id: 'danger', group: null, label: 'Danger zone', description: 'Actions here can\'t be undone.', configured: false, dotColor: 'var(--accent-fill)' }
     ];
@@ -15058,7 +15144,7 @@ class Component extends DCLogic {
         }),
         isNotes: activeProjectPanelSectionId === 'notes',
         isSync: activeProjectPanelSectionId === 'sync',
-        showGithubSyncSection: activeProjectPanelSectionId === 'sync' && !ROOM_MODE_CAPABILITIES,
+        showGithubSyncSection: activeProjectPanelSectionId === 'sync' && this.githubSyncAvailable(),
         isMergeHistory: activeProjectPanelSectionId === 'merge-history',
         isMedia: activeProjectPanelSectionId === 'media',
         mediaIsTauri: this.isTauriConnectorRuntime(),
@@ -15266,8 +15352,8 @@ class Component extends DCLogic {
       // somewhere its framing doesn't admit" confusion Tom already
       // flagged once this session for the old per-project toggle.
       { id: 'aiClients', label: 'AI Clients', title: 'AI Clients', blurb: 'Shared across every identity on this device -- not scoped to this one. Lets an AI assistant (e.g. Claude desktop) read and act on whichever projects you share with it, once you grant access per project.', configured: s.aiClients.some(c => !c.revoked) }
-    ];
-    const activeSettingsSectionId = s.settingsSection || 'identity';
+    ].filter(d => (d.id !== 'remoteDataStores' || this.githubSyncAvailable()) && (d.id !== 'notifications' || this.notificationsAvailable()));
+    const activeSettingsSectionId = settingsSectionDefs.some(d => d.id === s.settingsSection) ? s.settingsSection : 'identity';
     const currentSettingsSectionDef = settingsSectionDefs.find(d => d.id === activeSettingsSectionId) || settingsSectionDefs[0];
     const ident = {
       lozengeText: activeIdentity ? activeIdentity.label : '',
@@ -15729,7 +15815,7 @@ class Component extends DCLogic {
       headerShadow: s.mobileHeaderCollapsed ? '0 3px 8px rgba(0,0,0,0.07)' : 'none',
       projectFontSize: s.mobileHeaderCollapsed ? '15px' : '16px',
       projectFontWeight: s.mobileHeaderCollapsed ? '600' : '700',
-      syncVisible: s.githubSyncStatus !== 'disconnected',
+      syncVisible: this.githubSyncAvailable() && s.githubSyncStatus !== 'disconnected',
       syncSyncing: s.githubSyncStatus === 'syncing',
       syncSynced: s.githubSyncStatus === 'synced',
       syncError: s.githubSyncStatus === 'error',
@@ -15817,8 +15903,8 @@ class Component extends DCLogic {
       // above) meant this never matched settingsSectionsList's real onPick
       // value: the mobile "Project sync" page has never actually shown the
       // GITHUB TOKEN field, found while fixing 033296ea/03b7aeea for mobile.
-      isSettingsGithub: s.mobileSettingsSection === 'remoteDataStores',
-      isSettingsNotifications: s.mobileSettingsSection === 'notifications',
+      isSettingsGithub: s.mobileSettingsSection === 'remoteDataStores' && this.githubSyncAvailable(),
+      isSettingsNotifications: s.mobileSettingsSection === 'notifications' && this.notificationsAvailable(),
       settingsSectionTitle: (settingsSectionDefs.find(d => d.id === s.mobileSettingsSection) || {}).title || ''
     };
     return {
@@ -15918,6 +16004,10 @@ class Component extends DCLogic {
       bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1,
       bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto',
       deepLinkNotice: s.deepLinkNotice,
+      credentialsRemovedNotice: !!s.credentialsRemovedNotice,
+      onDismissCredentialsRemovedNotice: () => this.setState({ credentialsRemovedNotice: false }),
+      githubSyncAvailable: this.githubSyncAvailable(),
+      unknownProjectHint: this.githubSyncAvailable() ? 'Projects live in the copy of Wigwag they were imported into. Import the file it came from, or connect the remote it lives on.' : 'Projects live in the copy of Wigwag they were imported into. Import the file it came from.',
       onDismissDeepLinkNotice: () => this.setState({ deepLinkNotice: null }),
       appUpdateAvailable: s.appUpdateAvailable,
       onReloadForUpdate: () => location.reload(),
@@ -16150,7 +16240,7 @@ class Component extends DCLogic {
         permissions: { contents: 'write' },
         expiresInDays: 90
       }),
-      githubSyncVisible: !!(s.githubRepo && s.githubRepo.includes('/')),
+      githubSyncVisible: this.githubSyncAvailable() && !!(s.githubRepo && s.githubRepo.includes('/')),
       githubSyncColor: this.githubSyncColor(),
       onGithubSyncClick: () => this.onGithubSyncIndicatorClick(),
       githubFooterPath: (s.githubRepo || '') + '/' + (s.githubRepoPath || 'tracker.jsonl'),

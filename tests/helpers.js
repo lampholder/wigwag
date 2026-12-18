@@ -598,6 +598,24 @@ async function mockGithubApi(page) {
       await route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ message: 'Not Found' }) });
     }
   });
+  await stubDesktopRuntime(page, GITHUB_FIXTURES);
+}
+
+// For a test whose describe already navigated in beforeEach: switch the
+// page to the desktop build and reload.
+async function reloadAsDesktop(page) {
+  await stubDesktopRuntime(page);
+  await page.reload({ waitUntil: 'networkidle' });
+  await waitForBootSplashGone(page);
+  await page.waitForTimeout(300);
+}
+
+// Runs the app as the desktop (Tauri) build: the same window.__TAURI__
+// stub mockGithubApi installs (fake keychain, media store, IPC fetch),
+// without mockGithubApi's api.github.com/repos routes. GitHub project
+// sync is desktop-only (githubSyncAvailable), so any test exercising it
+// needs this before navigating.
+async function stubDesktopRuntime(page, fixtures = {}) {
   await page.addInitScript((fixtures) => {
     window.__invokeCalls = window.__invokeCalls || [];
     window.__TAURI__ = window.__TAURI__ || {};
@@ -711,7 +729,7 @@ async function mockGithubApi(page) {
         onDragDropEvent: handler => { window.__dragDropHandler = handler; return Promise.resolve(() => {}); }
       })
     };
-  }, GITHUB_FIXTURES);
+  }, fixtures);
 }
 
 // AI Access (design handoff ai_access.zip): a from-scratch window.__TAURI__
@@ -1658,6 +1676,8 @@ module.exports = {
   createNamedBlankProject,
   milestoneRow,
   mockGithubApi,
+  stubDesktopRuntime,
+  reloadAsDesktop,
   stubMcpTauri,
   mockGithubContentsApi,
   mockGithubRepoAccessApi,

@@ -744,6 +744,7 @@ test.describe('Import / Apply-update: shared project-identity warnings', () => {
   // entirely -- Receive covers that job too now, routing through the
   // exact same handleApplyUpdateParsed path (see the tests below).
   test('"Import project…" no longer appears anywhere in the switcher', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await h.openTrackerSwitcher(page);
     await expect(page.locator('[data-testid=btn-import-project-appbar]')).toHaveCount(0);
     await expect(page.getByText('Import project…', { exact: true })).toHaveCount(0);

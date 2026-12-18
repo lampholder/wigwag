@@ -547,6 +547,7 @@ test.describe('wigwag: links -- grammar (?from=, wigwag:/remote/..., unknown-pro
   });
 
   test('clicking an unresolvable project/ field pill opens the inline notice with Connect Remote pre-fillable from its own from=/path=/ref=', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await h.clickFieldToEdit(page, 2, 'linked');
     await h.pasteText(page, 'wigwag:/project/does-not-exist-here?from=github.com%2Flampholder%2Fwigwag&path=projects%2Froadmap%2Ftracker.jsonl&ref=main');
     await page.keyboard.press('Tab');
@@ -575,6 +576,7 @@ test.describe('wigwag: links -- grammar (?from=, wigwag:/remote/..., unknown-pro
   });
 
   test('a project/ link with no from= hint (bare id, nothing to prefill from) still opens Connect Remote cleanly, just blank', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await h.clickFieldToEdit(page, 2, 'linked');
     await h.pasteText(page, 'wigwag:/project/does-not-exist-either');
     await page.keyboard.press('Tab');

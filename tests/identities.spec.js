@@ -450,6 +450,8 @@ test.describe('Settings modal: Identity section', () => {
 });
 
 test.describe('Settings modal: section navigation', () => {
+  // The GitHub token section is desktop-only (githubSyncAvailable).
+  test.beforeEach(async ({ page }) => { await h.stubDesktopRuntime(page); });
   test.beforeEach(async ({ page }) => {
     await h.gotoTracker(page);
     await h.openSettings(page);
@@ -551,6 +553,8 @@ test.describe('Switcher only lists the previewed scope\'s own projects', () => {
 });
 
 test.describe('Settings is scoped to the active identity', () => {
+  // The GitHub token section is desktop-only (githubSyncAvailable).
+  test.beforeEach(async ({ page }) => { await h.stubDesktopRuntime(page); });
   test.beforeEach(async ({ page }) => {
     await h.seedTwoIdentities(page);
     await page.goto(h.TRACKER_PATH, { waitUntil: 'networkidle' });
@@ -602,7 +606,10 @@ test.describe('Settings is scoped to the active identity', () => {
       let ids = JSON.parse(idsRaw);
       personal = ids.identities.find(i => i.id === 'identity-a');
       expect(personal.email).toBe('tom-changed@personal.com');
-      expect(personal.githubToken).toBe('ghp_renamed');
+      // The desktop app keeps the token in the OS keychain, never in browser storage.
+      expect(personal.githubToken || '').toBe('');
+      const keychain = JSON.parse(await page.evaluate(() => localStorage.getItem('__test_fake_keychain__') || '{}'));
+      expect(keychain['identity-a:githubToken']).toBe('ghp_renamed');
     }).toPass();
 
     await page.mouse.click(10, 10);

@@ -299,6 +299,7 @@ test.describe('Comment stream fields: legacy migration', () => {
 
 test.describe('Comment stream fields: mentions are uniform across every field', () => {
   test('a mention inside a non-Comments comment-stream field fires a notification, same as one in Comments', async ({ page }) => {
+    await h.stubDesktopRuntime(page); // notifications are desktop-only
     test.setTimeout(45000);
     await page.addInitScript((perm) => {
       window.__notifications = [];

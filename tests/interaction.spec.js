@@ -3212,6 +3212,7 @@ test.describe('App bar / Project bar / footer', () => {
   // entirely (Receive now covers that job too) -- the footer keeps only
   // a standalone "Connect remote…", right-aligned.
   test('the switcher\'s own footer keeps only "Connect remote…", right-aligned -- "Import project…" is gone', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await h.openTrackerSwitcher(page);
     await expect(page.locator('[data-testid=btn-import-project-appbar]')).toHaveCount(0);
     const connectBtn = page.locator('[data-testid=btn-connect-remote-appbar]');

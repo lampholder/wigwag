@@ -602,6 +602,7 @@ test.describe('Widget body 4a: project dropdown', () => {
   });
 
   test('desktop\'s project dropdown still has "Connect remote..."', async ({ page }) => {
+    await h.stubDesktopRuntime(page); // GitHub sync is desktop-only
     await h.gotoTracker(page);
     await page.locator('[data-testid=btn-switcher]').click();
     await expect(page.locator('[data-testid=switcher-menu]')).toBeVisible();

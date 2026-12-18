@@ -18,6 +18,11 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
+// GitHub sync and notifications are desktop-only (githubSyncAvailable /
+// notificationsAvailable in src/wigwag-app.js), so these run as the desktop
+// build. The web build's lack of both is covered by browser-no-credentials.spec.js.
+test.beforeEach(async ({ page }) => { await h.stubDesktopRuntime(page); });
+
 const REPO = 'acme/tracker-data';
 
 // Notification can't be driven for real in a headless browser -- this

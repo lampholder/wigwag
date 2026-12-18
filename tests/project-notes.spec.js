@@ -306,6 +306,7 @@ test.describe('Project panel sections', () => {
   test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
 
   test('the panel opens on Notes by default, and switching sections shows only that section\'s content', async ({ page }) => {
+    await h.reloadAsDesktop(page); // the Sync section's GitHub fields are desktop-only
     await page.locator('[data-testid=btn-notes]').click();
     // Tracker ad1b503d: two groups (Project, Settings), then Danger zone
     // under a divider. Media added for e16588b6; Share with AI for MCP.

@@ -17,6 +17,11 @@
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
+// GitHub sync and notifications are desktop-only (githubSyncAvailable /
+// notificationsAvailable in src/wigwag-app.js), so these run as the desktop
+// build. The web build's lack of both is covered by browser-no-credentials.spec.js.
+test.beforeEach(async ({ page }) => { await h.stubDesktopRuntime(page); });
+
 // "Connect remote..." is a standalone footer row in the switcher popover
 // (tracker #143, dfb378b2, new_bits.zip's Send/Receive/Search handoff
 // Part B) -- "Import project..." was removed from this popover entirely

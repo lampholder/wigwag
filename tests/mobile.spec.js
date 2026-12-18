@@ -89,6 +89,7 @@ test.describe('M1: sync-status glyph', () => {
   });
 
   test('shows a checkmark once synced, and tapping reveals a "Synced" detail', async ({ page }) => {
+    await h.stubDesktopRuntime(page); // GitHub sync is desktop-only
     await h.gotoTracker(page);
     const doc = await h.readActiveMilestoneDoc(page);
     doc.githubRepo = 'acme/app';
@@ -338,6 +339,7 @@ test.describe('M3: overflow sheet', () => {
   });
 
   test('"Settings" opens the settings sheet', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await page.locator('[data-testid=btn-overflow]').click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=mobile-overflow-settings]').click();
@@ -358,6 +360,7 @@ test.describe('Project settings page (mobile)', () => {
   test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
 
   test('opening it shows GitHub sync fields and Danger Zone, bound to the same state the desktop panel uses', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await page.locator('[data-testid=mobile-toolbar-project]').click();
     await page.waitForTimeout(300);
 
@@ -375,6 +378,7 @@ test.describe('Project settings page (mobile)', () => {
   });
 
   test('setting a GitHub repo persists to the project doc, same field the desktop panel writes', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await page.locator('[data-testid=mobile-toolbar-project]').click();
     await page.waitForTimeout(300);
 
@@ -821,6 +825,7 @@ test.describe('M8: settings', () => {
   test.beforeEach(async ({ page }) => { await h.gotoTracker(page); });
 
   test('lists four sections; tapping one pushes a full-screen page with a back arrow', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await page.locator('[data-testid=btn-overflow]').click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=mobile-overflow-settings]').click();
@@ -860,6 +865,7 @@ test.describe('M8: settings', () => {
   // (033296ea/03b7aeea), same as desktop -- a plain sc-camel-on-change
   // alone can no longer commit it.
   test('the Project sync page shows the identity GITHUB TOKEN field, and it needs an explicit Save like desktop', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await page.locator('[data-testid=btn-overflow]').click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=mobile-overflow-settings]').click();
@@ -887,6 +893,7 @@ test.describe('M8: settings', () => {
   });
 
   test('Context connectors, Project sync, and Notifications pages all render without error', async ({ page }) => {
+    await h.reloadAsDesktop(page); // GitHub sync is desktop-only
     await page.locator('[data-testid=btn-overflow]').click();
     await page.waitForTimeout(150);
     await page.locator('[data-testid=mobile-overflow-settings]').click();

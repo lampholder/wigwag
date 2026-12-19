@@ -3788,9 +3788,13 @@ function keyRegistryEncoder() {
     if (!r) { r = 'k' + seen.size; seen.set(idKey, r); registry[r] = pubKey; }
     return r;
   }
+  // An entry without its key never carries a keyRef out: refs are
+  // renumbered on every write, so a stale one would silently point at
+  // whichever key now holds that number.
   function encode(entry) {
-    if (!entry || !entry.pubKey) return entry;
-    const { pubKey, ...rest } = entry;
+    if (!entry) return entry;
+    const { pubKey, keyRef, ...rest } = entry;
+    if (!pubKey) return keyRef === undefined ? entry : { ...rest, pubKey };
     return { ...rest, keyRef: ref(pubKey) };
   }
   return { registry, encode };
@@ -4022,9 +4026,14 @@ function isImageFilename(name) {
 // file used the registry or (an older export, still fully valid) inlined
 // pubKey directly on every entry. A no-op when keyRegistry is absent or
 // the entry has no keyRef, so old-format files pass through unchanged.
+// The keyRef itself is always dropped: it is only meaningful against the
+// registry of the file it was read from, and kept in memory it used to be
+// written back unchanged into a later file whose numbering differed.
 function rehydrateKeyRef(entry, keyRegistry) {
-  if (entry && entry.keyRef && !entry.pubKey && keyRegistry) return { ...entry, pubKey: keyRegistry[entry.keyRef] || null };
-  return entry;
+  if (!entry || entry.keyRef === undefined) return entry;
+  const { keyRef, ...rest } = entry;
+  if (rest.pubKey) return rest;
+  return { ...rest, pubKey: (keyRegistry && keyRegistry[keyRef]) || null };
 }
 function parseJsonl(text, fallbackFieldDefs) {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -4041,12 +4050,11 @@ function parseJsonl(text, fallbackFieldDefs) {
     }
     else if (obj.type === 'issue') issues.push(obj);
   }
-  if (keyRegistry) {
-    if (incomingProjectHistory) incomingProjectHistory = incomingProjectHistory.map(h => rehydrateKeyRef(h, keyRegistry));
-    for (const iss of issues) {
-      for (const colId in (iss.fields || {})) {
-        if (iss.fields[colId].history) iss.fields[colId].history = iss.fields[colId].history.map(h => rehydrateKeyRef(h, keyRegistry));
-      }
+  // Even with no registry, so a dangling keyRef never survives a load.
+  if (incomingProjectHistory) incomingProjectHistory = incomingProjectHistory.map(h => rehydrateKeyRef(h, keyRegistry));
+  for (const iss of issues) {
+    for (const colId in (iss.fields || {})) {
+      if (iss.fields[colId].history) iss.fields[colId].history = iss.fields[colId].history.map(h => rehydrateKeyRef(h, keyRegistry));
     }
   }
   // `_comment` (format v2) is a pure reading aid written at export time,
@@ -4303,13 +4311,19 @@ function entryKey(h) { return h.id || ('legacy|' + (h.sortKey || 0) + '|' + (h.a
 // entry, so a squashed file or HTML snapshot merged back into a full copy
 // can never wipe its history, and a full copy restores a squashed one.
 function entryMergeRank(h) { return h.redacted ? (h.squashed ? 0 : 2) : 1; }
+// Same entry, same rank, but the local copy has a signature whose key was
+// lost (an older writer bug left stale keyRefs behind) and the incoming
+// copy still has it: take the incoming one, or the loss sticks forever.
+function lostItsKey(have, item) {
+  return entryMergeRank(item) === entryMergeRank(have) && !!have.sig && !have.pubKey && !!item.sig && !!item.pubKey;
+}
 function unionByKey(localList, incomingList, keyFn) {
   const map = new Map();
   for (const item of localList) map.set(keyFn(item), item);
   for (const item of incomingList) {
     const key = keyFn(item);
     const have = map.get(key);
-    if (!have || entryMergeRank(item) > entryMergeRank(have)) map.set(key, item);
+    if (!have || entryMergeRank(item) > entryMergeRank(have) || lostItsKey(have, item)) map.set(key, item);
   }
   return [...map.values()].sort((a, b) => (a.sortKey || 0) - (b.sortKey || 0));
 }

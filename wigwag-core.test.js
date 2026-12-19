@@ -4263,3 +4263,44 @@ test('classifyIssueEntrySignature: unsigned, invalid, attested, unattested and o
   const { value, ...noValue } = signed;
   assert.equal(await core.classifyIssueEntrySignature('i1', { ...noValue, sig: { alg: 'ES256', redacted: signed.sig.redacted } }, mine.publicKeyJwk, attestedMine), 'attested');
 });
+
+test('key registry: a keyRef never outlives the file it was read from', () => {
+  const kA = { kty: 'EC', crv: 'P-256', x: 'AAA', y: 'aaa' };
+  const kB = { kty: 'EC', crv: 'P-256', x: 'BBB', y: 'bbb' };
+  // Rehydrating drops the ref, resolved or not.
+  assert.deepEqual(core.rehydrateKeyRef({ id: 'e1', sig: 's', keyRef: 'k0' }, { k0: kA }), { id: 'e1', sig: 's', pubKey: kA });
+  assert.deepEqual(core.rehydrateKeyRef({ id: 'e2', sig: 's', keyRef: 'k9' }, { k0: kA }), { id: 'e2', sig: 's', pubKey: null });
+  assert.deepEqual(core.rehydrateKeyRef({ id: 'e3', sig: 's', keyRef: 'k0' }, null), { id: 'e3', sig: 's', pubKey: null });
+  // Encoding an entry that lost its key never writes the stale ref back.
+  const enc = core.keyRegistryEncoder();
+  assert.equal(enc.encode({ id: 'b', sig: 's', pubKey: kB }).keyRef, 'k0');
+  const stale = enc.encode({ id: 'a', sig: 's', pubKey: null, keyRef: 'k0' });
+  assert.equal(stale.keyRef, undefined);
+  assert.equal(stale.pubKey, null);
+});
+
+test('parseJsonl: a dangling keyRef loads as no key, and a round trip does not repoint it', () => {
+  const kA = { kty: 'EC', crv: 'P-256', x: 'AAA', y: 'aaa' };
+  const text = [
+    JSON.stringify({ type: 'fields', formatVersion: core.FORMAT_VERSION, fields: core.defaultFieldDefs(), projectHistory: [], keys: { k0: kA }, id: 'p1' }),
+    JSON.stringify({ type: 'issue', id: 'i1', fields: { title: { history: [
+      { id: 'h1', actor: 'a@x', value: 'T', sortKey: 1, sig: { alg: 'ES256', full: 'f', redacted: 'r' }, keyRef: 'k3' }
+    ] } } })
+  ].join('\n');
+  const parsed = core.parseJsonl(text);
+  const h = parsed.issues[0].fields.title.history[0];
+  assert.equal(h.keyRef, undefined);
+  assert.equal(h.pubKey, null);
+});
+
+test('unionByKey: a copy that kept its signing key beats one that lost it', () => {
+  const kA = { kty: 'EC', crv: 'P-256', x: 'AAA', y: 'aaa' };
+  const lost = { id: 'e', sortKey: 1, value: 'v', sig: { alg: 'ES256', full: 'f' }, pubKey: null };
+  const kept = { ...lost, pubKey: kA };
+  assert.deepEqual(core.unionByKey([lost], [kept], core.entryKey), [kept]);
+  assert.deepEqual(core.unionByKey([kept], [lost], core.entryKey), [kept]);
+  // Unsigned on both sides: local still wins, as before.
+  const u1 = { id: 'u', sortKey: 1, value: 'x', sig: null, pubKey: null };
+  const u2 = { ...u1, value: 'y' };
+  assert.deepEqual(core.unionByKey([u1], [u2], core.entryKey), [u1]);
+});

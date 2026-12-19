@@ -3953,7 +3953,10 @@ async function fingerprintPublicKey(pubKeyJwk) {
 // to verify, and it means the signature survives a re-hash if the
 // envelope itself is ever rewritten (matches the handoff's own §1.3,
 // substituting the signing primitive only).
-async function buildExportEnvelope({ exportedBy, exportedAt, project, tracker, recordsBody, publicKeyJwk, privateKeyJwk }) {
+// The signing key is either a CryptoKey handle (`privateKey` -- the app,
+// whose keys are non-extractable) or a JWK (`privateKeyJwk` -- the CLI,
+// which signs from its own key file).
+async function buildExportEnvelope({ exportedBy, exportedAt, project, tracker, recordsBody, publicKeyJwk, privateKeyJwk, privateKey }) {
   const recordLines = (recordsBody || '').split('\n').filter(l => l.length);
   const contentSha256 = await computeContentSha256Hex(recordsBody);
   const envelope = {
@@ -3962,8 +3965,8 @@ async function buildExportEnvelope({ exportedBy, exportedAt, project, tracker, r
     project: project || undefined, tracker: tracker || undefined,
     records: recordLines.length, content_sha256: contentSha256
   };
-  if (privateKeyJwk && publicKeyJwk) {
-    const key = await importSigningKey(privateKeyJwk);
+  if ((privateKey || privateKeyJwk) && publicKeyJwk) {
+    const key = privateKey || await importSigningKey(privateKeyJwk);
     const sig = await signWithKey(key, contentSha256);
     if (sig) envelope.sig = { alg: 'ECDSA-P256', pubKeyJwk: publicKeyJwk, sig };
   }

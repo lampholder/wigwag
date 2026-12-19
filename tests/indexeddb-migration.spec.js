@@ -12,7 +12,7 @@ const DB_NAME = 'wigwag-docstore';
 
 function rawIdbGet(page, storeName, key) {
   return page.evaluate(({ storeName, key, DB_NAME }) => new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onsuccess = () => {
       const db = req.result;
       const tx = db.transaction(storeName, 'readonly');
@@ -25,7 +25,7 @@ function rawIdbGet(page, storeName, key) {
 }
 function rawIdbPut(page, storeName, key, value) {
   return page.evaluate(({ storeName, key, value, DB_NAME }) => new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
+    const req = indexedDB.open(DB_NAME, 2);
     req.onsuccess = () => {
       const db = req.result;
       const tx = db.transaction(storeName, 'readwrite');

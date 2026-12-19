@@ -249,7 +249,7 @@ async function readSourceViewText(page) {
 // the ~17 keys that stayed on localStorage untouched by this migration.
 function idbGetProjectDoc(page, projectId) {
   return page.evaluate((pid) => new Promise((resolve, reject) => {
-    const req = indexedDB.open('wigwag-docstore', 1);
+    const req = indexedDB.open('wigwag-docstore', 2);
     req.onsuccess = () => {
       const db = req.result;
       const tx = db.transaction(['projectDocs'], 'readonly');
@@ -262,7 +262,7 @@ function idbGetProjectDoc(page, projectId) {
 }
 function idbSetProjectDoc(page, projectId, doc) {
   return page.evaluate(({ pid, doc }) => new Promise((resolve, reject) => {
-    const req = indexedDB.open('wigwag-docstore', 1);
+    const req = indexedDB.open('wigwag-docstore', 2);
     req.onsuccess = () => {
       const db = req.result;
       const tx = db.transaction(['projectDocs'], 'readwrite');
@@ -275,7 +275,7 @@ function idbSetProjectDoc(page, projectId, doc) {
 }
 function idbGetMergeLog(page, mergeLogKey) {
   return page.evaluate((key) => new Promise((resolve, reject) => {
-    const req = indexedDB.open('wigwag-docstore', 1);
+    const req = indexedDB.open('wigwag-docstore', 2);
     req.onsuccess = () => {
       const db = req.result;
       const tx = db.transaction(['mergeLogs'], 'readonly');

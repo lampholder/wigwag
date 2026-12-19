@@ -352,7 +352,7 @@ test.describe('Multiple identities: switcher scopes, projects, breadcrumb', () =
     expect(created).toBeTruthy();
     expect(created.email).toBe('me@acme.test');
     expect(created.signingPublicKeyJwk).toBeTruthy();
-    expect(created.signingPrivateKeyJwk).toBeTruthy();
+    expect(created.signingPrivateKeyJwk).toBeUndefined(); // the private key is a non-extractable key in IndexedDB, see signing-keys.spec.js
     expect(ids.activeIdentityId).toBe(created.id);
   });
 });
@@ -657,7 +657,7 @@ test.describe('Per-identity signing keys', () => {
       const northwind = ids.identities.find(i => i.id === 'identity-b');
       expect(JSON.stringify(personal.signingPublicKeyJwk)).toBe(JSON.stringify(personalKeyAtBoot)); // not regenerated
       expect(northwind.signingPublicKeyJwk).toBeTruthy();
-      expect(northwind.signingPrivateKeyJwk).toBeTruthy();
+      expect(northwind.signingPrivateKeyJwk).toBeUndefined(); // kept as a non-extractable key in IndexedDB instead
     }).toPass();
   });
 

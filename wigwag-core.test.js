@@ -4210,3 +4210,56 @@ test('buildXlsxWorkbook writes a stale select value as its last known name', asy
   assert.ok(sheet.includes('>Gone<'), 'last known name written');
   assert.ok(!sheet.includes('>gone<'), 'raw id not written');
 });
+
+test('buildExportEnvelope signs with a non-extractable CryptoKey handle, and the signature verifies', async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  const publicKeyJwk = await crypto.subtle.exportKey('jwk', kp.publicKey);
+  await assert.rejects(() => crypto.subtle.exportKey('jwk', kp.privateKey)); // genuinely unreadable
+  const recordsBody = '{"type":"fields"}\n{"type":"issue","id":"x"}';
+  const envelope = await core.buildExportEnvelope({ exportedBy: 'me@example.com', exportedAt: '2026-12-18T00:00:00Z', recordsBody, publicKeyJwk, privateKey: kp.privateKey });
+  assert.ok(envelope.sig);
+  const { hashValid, sigValid } = await core.verifyExportEnvelope(envelope, recordsBody);
+  assert.equal(hashValid, true);
+  assert.equal(sigValid, true);
+});
+
+async function attestTestKey() {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
+  return { privateKey: kp.privateKey, publicKeyJwk: await crypto.subtle.exportKey('jwk', kp.publicKey) };
+}
+async function signedTestEntry(key, issueId, entry) {
+  const full = await core.signEntryPayload(key.privateKey, core.signableEntryPayload(issueId, entry));
+  const redacted = await core.signEntryPayload(key.privateKey, core.redactedEntryPayload(issueId, entry));
+  return { ...entry, sig: { alg: 'ES256', full, redacted } };
+}
+
+test('collectKeyAttestations: keyed by the Matrix sender only, malformed events ignored, duplicates collapsed', async () => {
+  const a = await attestTestKey(), b = await attestTestKey();
+  const ev = (sender, key, extra) => ({ type: core.WIGWAG_MATRIX_KEY_TYPE, sender, content: { ...core.matrixEventContentFromKeyAttestation({ publicKeyJwk: key.publicKeyJwk, deviceId: 'DEV' }), ...(extra || {}) } });
+  const out = await core.collectKeyAttestations([
+    ev('@tom:lant.uk', a), ev('@tom:lant.uk', a), ev('@tom:lant.uk', b, { forUser: '@someone:else' }),
+    { type: core.WIGWAG_MATRIX_KEY_TYPE, sender: '@x:y', content: { v: 1, publicKeyJwk: { kty: 'RSA' } } },
+    { type: 'm.room.message', sender: '@x:y', content: {} }
+  ]);
+  assert.deepEqual(Object.keys(out), ['@tom:lant.uk']);
+  assert.equal(out['@tom:lant.uk'].length, 2);
+  assert.ok(out['@tom:lant.uk'].includes(await core.fingerprintPublicKey(a.publicKeyJwk)));
+});
+
+test('classifyIssueEntrySignature: unsigned, invalid, attested, unattested and other-key', async () => {
+  const mine = await attestTestKey(), other = await attestTestKey();
+  const base = { id: 'e1', value: 'Done', sortKey: 5, actor: '@tom:lant.uk' };
+  const signed = await signedTestEntry(mine, 'i1', base);
+  const attestedMine = { '@tom:lant.uk': [await core.fingerprintPublicKey(mine.publicKeyJwk)] };
+  const attestedOther = { '@tom:lant.uk': [await core.fingerprintPublicKey(other.publicKeyJwk)] };
+  assert.equal(await core.classifyIssueEntrySignature('i1', base, mine.publicKeyJwk, attestedMine), 'unsigned');
+  assert.equal(await core.classifyIssueEntrySignature('i1', signed, mine.publicKeyJwk, attestedMine), 'attested');
+  assert.equal(await core.classifyIssueEntrySignature('i1', signed, mine.publicKeyJwk, {}), 'unattested');
+  assert.equal(await core.classifyIssueEntrySignature('i1', signed, mine.publicKeyJwk, attestedOther), 'other-key');
+  // Tampered value, or the right signature presented with someone else's key.
+  assert.equal(await core.classifyIssueEntrySignature('i1', { ...signed, value: 'Won\'t Do' }, mine.publicKeyJwk, attestedMine), 'invalid');
+  assert.equal(await core.classifyIssueEntrySignature('i1', signed, other.publicKeyJwk, attestedOther), 'invalid');
+  // A squashed tombstone (content gone) still verifies through its redacted signature.
+  const { value, ...noValue } = signed;
+  assert.equal(await core.classifyIssueEntrySignature('i1', { ...noValue, sig: { alg: 'ES256', redacted: signed.sig.redacted } }, mine.publicKeyJwk, attestedMine), 'attested');
+});

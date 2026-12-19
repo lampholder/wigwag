@@ -1247,7 +1247,7 @@ test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
     expect(matrixIdentity.matrixUserId).toBe('@tom:lant.uk');
   });
 
-  test('a legacy identity whose email already equals this MXID is adopted, keeping its existing signing key', async ({ page }) => {
+  test('a legacy identity whose email already equals this MXID is adopted (and, having no private key on this device, gets a fresh one)', async ({ page }) => {
     // Same re-fires-on-every-navigation guard as above.
     await page.addInitScript((key) => {
       if (localStorage.getItem(key)) return;
@@ -1262,7 +1262,9 @@ test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
     const identities = await readIdentities(page);
     expect(identities).toHaveLength(1); // adopted, not duplicated
     expect(identities[0].id).toBe('legacy-1');
-    expect(identities[0].signingPublicKeyJwk).toEqual({ kty: 'EC', x: 'legacy-x' }); // the pre-existing key survives
+    // Its private half was never in this device's IndexedDB, so it gets a
+    // fresh non-extractable device key rather than keeping the old public key.
+    await expect.poll(async () => ((await readIdentities(page))[0].signingPublicKeyJwk || {}).x).not.toBe('legacy-x');
     expect(identities[0].matrixUserId).toBe('@tom:lant.uk'); // backfilled
     expect(identities[0].label).toBe('Tom'); // refreshed from the current display name
   });

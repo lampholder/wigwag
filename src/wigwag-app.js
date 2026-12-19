@@ -132,7 +132,7 @@ function createRoomModeStorageShim() {
 // IndexedDB's own version number IS the schema version -- no second ad
 // hoc version field bolted on top.
 const WIGWAG_IDB_NAME = 'wigwag-docstore';
-const WIGWAG_IDB_VERSION = 1;
+const WIGWAG_IDB_VERSION = 2;
 let _wigwagDbPromise = null;
 function openWigwagDb() {
   if (_wigwagDbPromise) return _wigwagDbPromise;
@@ -143,6 +143,7 @@ function openWigwagDb() {
       if (!db.objectStoreNames.contains('projectDocs')) db.createObjectStore('projectDocs');
       if (!db.objectStoreNames.contains('mergeLogs')) db.createObjectStore('mergeLogs');
       if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta');
+      if (!db.objectStoreNames.contains('signingKeys')) db.createObjectStore('signingKeys');
     };
     req.onsuccess = () => {
       const db = req.result;
@@ -187,6 +188,28 @@ function idbGetMergeLog(prefKey) { return idbGet('mergeLogs', prefKey).then(v =>
 function idbPutMergeLog(prefKey, log) { return idbPut('mergeLogs', prefKey, log); }
 function idbGetMeta(key) { return idbGet('meta', key); }
 function idbPutMeta(key, value) { return idbPut('meta', key, value); }
+// --- Signing keys ----------------------------------------------------------
+// Each identity's private signing key is a NON-EXTRACTABLE WebCrypto key,
+// stored in IndexedDB as the CryptoKey itself (structured clone). Code on
+// this page can ask it to sign, but nothing -- this app included -- can
+// read the key material back out, so it can't be copied off the device.
+// Only the public key (a JWK) lives on the identity record. A device that
+// loses its IndexedDB just makes a new key; in a room it attests the new
+// one. signingKeys: key = identityId, value = { privateKey, publicKeyJwk }.
+function sameEcPublicKey(a, b) { return !!(a && b && a.x === b.x && a.y === b.y && a.crv === b.crv); }
+async function newDeviceSigningKey(identityId) {
+  const keyPair = await crypto.subtle.generateKey(SIGN_ALG, false, ['sign', 'verify']);
+  const publicKeyJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+  await idbPut('signingKeys', identityId, { privateKey: keyPair.privateKey, publicKeyJwk });
+  return publicKeyJwk;
+}
+// The stored key for this identity, but only if it is the private half of
+// the public key the identity record names -- anything else is stale.
+async function loadDeviceSigningKey(identityId, publicKeyJwk) {
+  if (!identityId || !publicKeyJwk) return null;
+  const rec = await idbGet('signingKeys', identityId).catch(() => null);
+  return rec && rec.privateKey && sameEcPublicKey(rec.publicKeyJwk, publicKeyJwk) ? rec.privateKey : null;
+}
 
 // Tracker #187, Phase 3: the one indirection every docKey/
 // mergeLogStorageKey call site goes through, uniformly async regardless
@@ -461,11 +484,6 @@ function nextSortKeyForDoc(doc) {
   consider(doc.projectHistory);
   return advanceSortKey(max);
 }
-async function aiSignPayload(privateKeyJwk, payloadStr) {
-  if (!privateKeyJwk) return null;
-  const key = await importSigningKey(privateKeyJwk);
-  return signWithKey(key, payloadStr);
-}
 
 // Starting point for "+ Add source" -> "Blank custom" only now --
 // Jira/GitHub/Salesforce used to seed a macro-shaped template here too
@@ -631,6 +649,7 @@ class Component extends DCLogic {
     // I last looked" apart from "I'm just writing my own latest edit".
     // See persist()'s own comment for why this exists.
     this._docIssuesBaseline = {};
+    this._signingKeys = new Map(); // identityId -> { privateKey, publicKeyJwk }, see getSigningKeyFor
     this._lastDocSyncJson = {};
     this._lastMeasureOverflowDeps = null;
     this._projectSummaries = {};
@@ -830,12 +849,13 @@ class Component extends DCLogic {
     let identity = store.identities.find(i => i.matrixUserId === matrixUserId)
       || store.identities.find(i => !i.matrixUserId && i.email === matrixUserId);
     if (!identity) {
-      const { signingPublicKeyJwk, signingPrivateKeyJwk } = await this.generateIdentityKeypair();
+      const id = crypto.randomUUID();
+      const { signingPublicKeyJwk } = await this.generateIdentityKeypair(id);
       identity = {
-        id: crypto.randomUUID(), label: (fallbackDisplayName || '').trim() || matrixUserId,
+        id, label: (fallbackDisplayName || '').trim() || matrixUserId,
         matrixUserId, email: matrixUserId,
         githubToken: '', ...identityProxyFieldsFrom(null),
-        signingPublicKeyJwk, signingPrivateKeyJwk
+        signingPublicKeyJwk
       };
       store.identities.push(identity);
     }
@@ -885,6 +905,9 @@ class Component extends DCLogic {
     try { await this.migrateLocalStorageDocsToIndexedDb(); } catch (e) { console.warn('[tracker] migration-in sweep failed:', e); }
     try { await this.purgeBrowserProjectTokens(); } catch (e) { console.warn('[tracker] project token purge failed:', e); }
     await this.loadPersistedAsync();
+    // In Room Mode the active identity is only known now (resolved from the
+    // Matrix user id after the room snapshot), not at mount.
+    this.ensureIdentity();
     this.warmProjectSummaries().catch(e => console.warn('[tracker] failed to warm project summaries:', e));
     this.kickOffBootOverlayDismiss();
     this.scheduleWindowTitleBootRetries();
@@ -1037,7 +1060,6 @@ class Component extends DCLogic {
     this._lastConfirmedGithubToken = (active.githubToken || '').trim();
     Object.assign(this.state, identityProxyFieldsFrom(active));
     this.state.identityPublicKeyJwk = active.signingPublicKeyJwk || null;
-    this.state.identityPrivateKeyJwk = active.signingPrivateKeyJwk || null;
   }
   // GitHub-token keychain migration (tracker 46100efc), one-time-per-
   // identity: moves whatever real token is still sitting in localStorage
@@ -1225,7 +1247,7 @@ class Component extends DCLogic {
       const identity = {
         id, label: 'Personal', email: secrets.identityEmail || '',
         githubToken: secrets.githubToken || '',
-        signingPublicKeyJwk: secrets.identityPublicKeyJwk || null, signingPrivateKeyJwk: secrets.identityPrivateKeyJwk || null
+        signingPublicKeyJwk: null
       };
       IDENTITY_PROXY_FIELDS.forEach(f => { identity[f.url] = secrets[f.url] || this.state[f.url] || ''; identity[f.secret] = secrets[f.secret] || this.state[f.secret] || ''; });
       localStorage.setItem(IDENTITIES_KEY, JSON.stringify({
@@ -1247,7 +1269,15 @@ class Component extends DCLogic {
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (!saved || typeof saved !== 'object') return;
-      if (Array.isArray(saved.identities)) this.state.identities = saved.identities;
+      // A private key is never kept on an identity record (see
+      // newDeviceSigningKey); one stored by an older build is dropped here,
+      // and its now-orphaned public key gets a fresh device key via
+      // ensureIdentity.
+      if (Array.isArray(saved.identities)) this.state.identities = saved.identities.map(i => {
+        if (!i || !('signingPrivateKeyJwk' in i)) return i;
+        const { signingPrivateKeyJwk, ...rest } = i;
+        return rest;
+      });
       if (saved.activeIdentityId) this.state.activeIdentityId = saved.activeIdentityId;
       if (saved.lastActiveProjectByIdentity) this.state.lastActiveProjectByIdentity = saved.lastActiveProjectByIdentity;
     } catch (e) { console.warn('[tracker] failed to load identities:', e); }
@@ -1427,8 +1457,9 @@ class Component extends DCLogic {
       // today's plain-localStorage behavior, unchanged.
       const isTauri = this.isTauriConnectorRuntime();
       const identitiesForDisk = s.identities.map(i => {
-        if (!isTauri || !i.githubTokenConfigured) return i;
-        const { githubToken, ...rest } = i;
+        const { signingPrivateKeyJwk, ...noPrivateKey } = i; // never persisted, see newDeviceSigningKey
+        if (!isTauri || !i.githubTokenConfigured) return noPrivateKey;
+        const { githubToken, ...rest } = noPrivateKey;
         return rest;
       });
       const payload = {
@@ -2247,14 +2278,12 @@ class Component extends DCLogic {
     const preferred = targetProjectId && candidates.some(p => p.id === targetProjectId) ? targetProjectId : null;
     const targetId = preferred || ((remembered && candidates.some(p => p.id === remembered)) ? remembered : (candidates[0] ? candidates[0].id : null));
     const target = this.state.identities.find(i => i.id === id);
-    this._signingKey = null;
     this.setState({
       activeIdentityId: id, lastActiveProjectByIdentity: lastByIdentity, switcherOpen: false,
       identityEmail: target ? (target.email || '') : '',
       githubToken: target ? (target.githubToken || '') : '',
       ...identityProxyFieldsFrom(target),
       identityPublicKeyJwk: target ? (target.signingPublicKeyJwk || null) : null,
-      identityPrivateKeyJwk: target ? (target.signingPrivateKeyJwk || null) : null,
       commentReads: this.commentReadsFor(id),
       issueSubscriptions: this.issueSubscriptionsFor(id)
     });
@@ -2325,7 +2354,6 @@ class Component extends DCLogic {
     const target = this.state.identities.find(i => i.id === selectedId);
     const action = this._pendingAttributionAction;
     this._pendingAttributionAction = null;
-    this._signingKey = null;
     this.setState(s => ({
       projects: s.projects.map(p => p.id === projectId ? Object.assign({}, p, { identityId: selectedId }) : p),
       activeIdentityId: selectedId,
@@ -2344,7 +2372,6 @@ class Component extends DCLogic {
       pushRelayUrl: target ? (target.pushRelayUrl || '') : s.pushRelayUrl,
       pushRelaySecret: target ? (target.pushRelaySecret || '') : s.pushRelaySecret,
       identityPublicKeyJwk: target ? (target.signingPublicKeyJwk || null) : s.identityPublicKeyJwk,
-      identityPrivateKeyJwk: target ? (target.signingPrivateKeyJwk || null) : s.identityPrivateKeyJwk,
       attributionGateOpen: false, attributionGateSelectedId: null
     }), () => {
       this.hydrateGithubTokenFromKeychainIfNeeded(selectedId);
@@ -2383,26 +2410,21 @@ class Component extends DCLogic {
   // project filter naturally returns no candidates for a never-seen id, so
   // this lands on the same blank-state fallback switchProject already has
   // for an unvisited project -- no special-casing needed here.
-  async generateIdentityKeypair() {
+  async generateIdentityKeypair(identityId) {
     try {
-      const keyPair = await crypto.subtle.generateKey(SIGN_ALG, true, ['sign', 'verify']);
-      const [signingPublicKeyJwk, signingPrivateKeyJwk] = await Promise.all([
-        crypto.subtle.exportKey('jwk', keyPair.publicKey),
-        crypto.subtle.exportKey('jwk', keyPair.privateKey)
-      ]);
-      return { signingPublicKeyJwk, signingPrivateKeyJwk };
+      return { signingPublicKeyJwk: await newDeviceSigningKey(identityId) };
     } catch (e) {
       console.warn('[tracker] failed to generate identity keypair:', e);
-      return { signingPublicKeyJwk: null, signingPrivateKeyJwk: null };
+      return { signingPublicKeyJwk: null };
     }
   }
   async createIdentity(label, email) {
     const id = crypto.randomUUID();
-    const { signingPublicKeyJwk, signingPrivateKeyJwk } = await this.generateIdentityKeypair();
+    const { signingPublicKeyJwk } = await this.generateIdentityKeypair(id);
     const identity = {
       id, label: (label || '').trim() || 'New identity', email: (email || '').trim(),
       githubToken: '', ...identityProxyFieldsFrom(null),
-      signingPublicKeyJwk, signingPrivateKeyJwk
+      signingPublicKeyJwk
     };
     this.setState(s => ({ identities: s.identities.concat([identity]), addIdentityOpen: false, newIdentityLabelDraft: '', newIdentityEmailDraft: '' }));
     this.switchIdentity(id);
@@ -2413,11 +2435,11 @@ class Component extends DCLogic {
   // still mid-write, waiting on "Save the change").
   async createIdentityForAttributionGate(label, email) {
     const id = crypto.randomUUID();
-    const { signingPublicKeyJwk, signingPrivateKeyJwk } = await this.generateIdentityKeypair();
+    const { signingPublicKeyJwk } = await this.generateIdentityKeypair(id);
     const identity = {
       id, label: (label || '').trim() || 'New identity', email: (email || '').trim(),
       githubToken: '', ...identityProxyFieldsFrom(null),
-      signingPublicKeyJwk, signingPrivateKeyJwk
+      signingPublicKeyJwk
     };
     this.setState(s => ({ identities: s.identities.concat([identity]), attributionGateAddOpen: false, attributionGateSelectedId: id, newIdentityLabelDraft: '', newIdentityEmailDraft: '' }));
   }
@@ -3074,7 +3096,8 @@ class Component extends DCLogic {
     return owner;
   }
   async aiSignEntry(entryBase, payloadStr, owner) {
-    const sig = owner.identity.signingPrivateKeyJwk ? await aiSignPayload(owner.identity.signingPrivateKeyJwk, payloadStr) : null;
+    const key = await this.getSigningKeyFor(owner.identity.id, owner.identity.signingPublicKeyJwk);
+    const sig = key ? await signWithKey(key, payloadStr) : null;
     return { ...entryBase, sig, pubKey: sig ? (owner.identity.signingPublicKeyJwk || null) : null };
   }
   // Resolves the client's own name for the `via` field (spec section 11:
@@ -3821,8 +3844,7 @@ class Component extends DCLogic {
             (savedActive.email || '') !== cur.identityEmail ||
             (savedActive.githubToken || '') !== cur.githubToken ||
             IDENTITY_PROXY_FIELDS.some(f => (savedActive[f.url] || '') !== cur[f.url] || (savedActive[f.secret] || '') !== cur[f.secret]) ||
-            JSON.stringify(savedActive.signingPublicKeyJwk || null) !== JSON.stringify(cur.identityPublicKeyJwk || null) ||
-            JSON.stringify(savedActive.signingPrivateKeyJwk || null) !== JSON.stringify(cur.identityPrivateKeyJwk || null)
+            JSON.stringify(savedActive.signingPublicKeyJwk || null) !== JSON.stringify(cur.identityPublicKeyJwk || null)
           );
           const identitiesChanged = JSON.stringify(saved.identities) !== JSON.stringify(cur.identities);
           if (!identitiesChanged && !activeFieldsChanged) return;
@@ -3841,7 +3863,6 @@ class Component extends DCLogic {
               patch.githubToken = active.githubToken || '';
               Object.assign(patch, identityProxyFieldsFrom(active));
               patch.identityPublicKeyJwk = active.signingPublicKeyJwk || null;
-              patch.identityPrivateKeyJwk = active.signingPrivateKeyJwk || null;
             }
             return patch;
           });
@@ -4095,34 +4116,45 @@ class Component extends DCLogic {
   // runs with none saved yet. The private key never leaves localStorage
   // (persisted via persistSecrets, same as the GitHub token); the public
   // key travels on every signed history entry so it can be verified later.
-  async ensureIdentity() {
-    const activeId = this.state.activeIdentityId;
-    const active = this.state.identities.find(i => i.id === activeId);
-    if (active && active.signingPublicKeyJwk && active.signingPrivateKeyJwk) return;
-    try {
-      const keyPair = await crypto.subtle.generateKey(SIGN_ALG, true, ['sign', 'verify']);
-      const [publicKeyJwk, privateKeyJwk] = await Promise.all([
-        crypto.subtle.exportKey('jwk', keyPair.publicKey),
-        crypto.subtle.exportKey('jwk', keyPair.privateKey)
-      ]);
-      // Bail if the user switched identity again while this was in flight --
-      // don't stamp a freshly generated key onto whatever is active NOW.
-      if (this.state.activeIdentityId !== activeId) return;
-      this.setState(s => ({
-        identityPublicKeyJwk: publicKeyJwk, identityPrivateKeyJwk: privateKeyJwk,
-        identities: s.identities.map(i => i.id === activeId ? Object.assign({}, i, { signingPublicKeyJwk: publicKeyJwk, signingPrivateKeyJwk: privateKeyJwk }) : i)
-      }));
-    } catch (e) { console.warn('[tracker] failed to generate identity keypair:', e); }
+  // Makes sure the active identity has a device signing key whose public
+  // half is on its record, making a fresh one if not (a new identity, one
+  // whose key an older build stored, or a device whose IndexedDB was
+  // cleared). Concurrent callers share one attempt, and it resolves only
+  // once state carries the new public key -- signPayload relies on that.
+  ensureIdentity() {
+    if (this._ensureIdentityPromise) return this._ensureIdentityPromise;
+    this._ensureIdentityPromise = (async () => {
+      const activeId = this.state.activeIdentityId;
+      const active = this.state.identities.find(i => i.id === activeId);
+      if (!active) return;
+      if (active.signingPublicKeyJwk && await this.getSigningKeyFor(activeId, active.signingPublicKeyJwk)) return;
+      try {
+        const publicKeyJwk = await newDeviceSigningKey(activeId);
+        this._signingKeys.delete(activeId);
+        await new Promise(resolve => this.setState(s => ({
+          identityPublicKeyJwk: s.activeIdentityId === activeId ? publicKeyJwk : s.identityPublicKeyJwk,
+          identities: s.identities.map(i => i.id === activeId ? Object.assign({}, i, { signingPublicKeyJwk: publicKeyJwk }) : i)
+        }), resolve));
+      } catch (e) { console.warn('[tracker] failed to generate identity keypair:', e); }
+    })().finally(() => { this._ensureIdentityPromise = null; });
+    return this._ensureIdentityPromise;
+  }
+  // This device's private key for an identity (see newDeviceSigningKey),
+  // cached per identity and only while it still matches the identity's
+  // public key -- a key replaced in another tab is reloaded, not reused.
+  async getSigningKeyFor(identityId, publicKeyJwk) {
+    const cached = this._signingKeys.get(identityId);
+    if (cached && sameEcPublicKey(cached.publicKeyJwk, publicKeyJwk)) return cached.privateKey;
+    const privateKey = await loadDeviceSigningKey(identityId, publicKeyJwk);
+    if (privateKey) this._signingKeys.set(identityId, { privateKey, publicKeyJwk });
+    return privateKey;
   }
   async getSigningKey() {
-    if (this._signingKey) return this._signingKey;
-    const jwk = this.state.identityPrivateKeyJwk;
-    if (!jwk) return null;
-    this._signingKey = await importSigningKey(jwk);
-    return this._signingKey;
+    return this.getSigningKeyFor(this.state.activeIdentityId, this.state.identityPublicKeyJwk);
   }
   async signPayload(payloadStr) {
-    const key = await this.getSigningKey();
+    let key = await this.getSigningKey();
+    if (!key) { await this.ensureIdentity(); key = await this.getSigningKey(); }
     return signWithKey(key, payloadStr);
   }
   // The one display name derived from identity: the local-part of the
@@ -5109,7 +5141,6 @@ class Component extends DCLogic {
         githubToken: saved.githubToken || this.state.githubToken,
         identityEmail: saved.identityEmail || this.state.identityEmail,
         identityPublicKeyJwk: saved.identityPublicKeyJwk || this.state.identityPublicKeyJwk,
-        identityPrivateKeyJwk: saved.identityPrivateKeyJwk || this.state.identityPrivateKeyJwk,
         knownIdentities: saved.knownIdentities || this.state.knownIdentities
       });
       IDENTITY_PROXY_FIELDS.forEach(f => {
@@ -5132,7 +5163,7 @@ class Component extends DCLogic {
       localStorage.setItem(SECRETS_KEY, JSON.stringify(Object.assign({
         githubToken: redactToken ? undefined : s.githubToken,
         identityEmail: s.identityEmail,
-        identityPublicKeyJwk: s.identityPublicKeyJwk, identityPrivateKeyJwk: s.identityPrivateKeyJwk,
+        identityPublicKeyJwk: s.identityPublicKeyJwk,
         knownIdentities: s.knownIdentities
       }, identityProxyFieldsFrom(s))));
     } catch (e) { console.warn('[tracker] failed to save secrets:', e); }
@@ -5623,7 +5654,6 @@ class Component extends DCLogic {
     trackerNameDraft: '',
     identityEmail: '',
     identityPublicKeyJwk: null,
-    identityPrivateKeyJwk: null,
     knownIdentities: {},
     githubToken: '',
     // null (not editing) means the field displays s.githubToken, the
@@ -10188,7 +10218,7 @@ class Component extends DCLogic {
       const envelope = await buildExportEnvelope({
         exportedBy: s.identityEmail || '', exportedAt: new Date().toISOString(),
         project: meta ? meta.name : undefined, tracker: 'Issues', recordsBody,
-        publicKeyJwk: s.identityPublicKeyJwk, privateKeyJwk: s.identityPrivateKeyJwk
+        publicKeyJwk: s.identityPublicKeyJwk, privateKey: await this.getSigningKey()
       });
       const { hashValid, sigValid } = await verifyExportEnvelope(envelope, recordsBody);
       const provenance = classifyExportProvenance({ envelope, hashValid, sigValid, senderTrust: null });
@@ -10264,7 +10294,7 @@ class Component extends DCLogic {
     const envelope = await buildExportEnvelope({
       exportedBy: s0.identityEmail || '', exportedAt: new Date().toISOString(),
       project: meta ? meta.name : undefined, tracker: 'Issues', recordsBody,
-      publicKeyJwk: s0.identityPublicKeyJwk, privateKeyJwk: s0.identityPrivateKeyJwk
+      publicKeyJwk: s0.identityPublicKeyJwk, privateKey: await this.getSigningKey()
     });
     const { hashValid, sigValid } = await verifyExportEnvelope(envelope, recordsBody);
     const provenance = classifyExportProvenance({ envelope, hashValid, sigValid, senderTrust: null });
@@ -11997,7 +12027,7 @@ class Component extends DCLogic {
       tracker: 'Issues',
       recordsBody,
       publicKeyJwk: s.identityPublicKeyJwk,
-      privateKeyJwk: s.identityPrivateKeyJwk
+      privateKey: await this.getSigningKey()
     });
     return JSON.stringify(envelope) + '\n' + recordsBody;
   }
@@ -12054,7 +12084,7 @@ class Component extends DCLogic {
   async buildIdentityProjectsZip(identityId) {
     const s = this.state;
     // Sourced from the identity record itself, not s.identityEmail/
-    // s.identityPublicKeyJwk/s.identityPrivateKeyJwk -- those happen to
+    // s.identityPublicKeyJwk -- those happen to
     // match identityId today (the only call site switches to this
     // identity before ever reaching this), but reading them from the
     // identity directly means this function is correct regardless, not
@@ -12076,7 +12106,7 @@ class Component extends DCLogic {
       const envelope = await buildExportEnvelope({
         exportedBy: identity.email || '', exportedAt: new Date().toISOString(),
         project: meta.name, tracker: 'Issues', recordsBody,
-        publicKeyJwk: identity.signingPublicKeyJwk, privateKeyJwk: identity.signingPrivateKeyJwk
+        publicKeyJwk: identity.signingPublicKeyJwk, privateKey: await this.getSigningKeyFor(identity.id, identity.signingPublicKeyJwk)
       });
       let name = this.sanitizeFilename(meta.name || 'tracker') + '.jsonl';
       let suffix = 2;
@@ -12672,7 +12702,7 @@ class Component extends DCLogic {
       tracker: 'Issues',
       recordsBody,
       publicKeyJwk: this.state.identityPublicKeyJwk,
-      privateKeyJwk: this.state.identityPrivateKeyJwk
+      privateKey: await this.getSigningKey()
     });
     const text = JSON.stringify(envelope) + '\n' + recordsBody;
     const result = await pushGithubFile({
@@ -15523,14 +15553,12 @@ class Component extends DCLogic {
       onCreateProject: () => {
         const targetIdentity = s.identities.find(i => i.id === switcherScopeId);
         if (targetIdentity && switcherScopeId !== s.activeIdentityId) {
-          this._signingKey = null;
-          this.setState({
+                this.setState({
             activeIdentityId: switcherScopeId,
             identityEmail: targetIdentity.email || '',
             githubToken: targetIdentity.githubToken || '',
             ...identityProxyFieldsFrom(targetIdentity),
             identityPublicKeyJwk: targetIdentity.signingPublicKeyJwk || null,
-            identityPrivateKeyJwk: targetIdentity.signingPrivateKeyJwk || null,
             commentReads: this.commentReadsFor(switcherScopeId),
             issueSubscriptions: this.issueSubscriptionsFor(switcherScopeId)
           });

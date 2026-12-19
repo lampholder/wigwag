@@ -3884,7 +3884,10 @@ async function fingerprintPublicKey(pubKeyJwk) {
 // to verify, and it means the signature survives a re-hash if the
 // envelope itself is ever rewritten (matches the handoff's own §1.3,
 // substituting the signing primitive only).
-async function buildExportEnvelope({ exportedBy, exportedAt, project, tracker, recordsBody, publicKeyJwk, privateKeyJwk }) {
+// The signing key is either a CryptoKey handle (`privateKey` -- the app,
+// whose keys are non-extractable) or a JWK (`privateKeyJwk` -- the CLI,
+// which signs from its own key file).
+async function buildExportEnvelope({ exportedBy, exportedAt, project, tracker, recordsBody, publicKeyJwk, privateKeyJwk, privateKey }) {
   const recordLines = (recordsBody || '').split('\n').filter(l => l.length);
   const contentSha256 = await computeContentSha256Hex(recordsBody);
   const envelope = {
@@ -3893,8 +3896,8 @@ async function buildExportEnvelope({ exportedBy, exportedAt, project, tracker, r
     project: project || undefined, tracker: tracker || undefined,
     records: recordLines.length, content_sha256: contentSha256
   };
-  if (privateKeyJwk && publicKeyJwk) {
-    const key = await importSigningKey(privateKeyJwk);
+  if ((privateKey || privateKeyJwk) && publicKeyJwk) {
+    const key = privateKey || await importSigningKey(privateKeyJwk);
     const sig = await signWithKey(key, contentSha256);
     if (sig) envelope.sig = { alg: 'ECDSA-P256', pubKeyJwk: publicKeyJwk, sig };
   }
@@ -5869,6 +5872,68 @@ function isModeratorForStateEvent(powerLevelsContent, userId, eventType, roomCre
 // member who can decrypt the manifest ever gets the key needed to decrypt
 // the blob.
 const WIGWAG_MATRIX_SNAPSHOT_TYPE = 'work.wigwag.snapshot';
+
+// Signing-key attestations (Room Mode). Each device's signing key is
+// non-extractable and device-local, so a device announces its public key
+// with one ordinary timeline event: Matrix itself vouches for who sent it,
+// binding "this Matrix account" to "this key". That matters because a
+// snapshot (above) repackages many people's entries and Matrix only vouches
+// for whoever posted the snapshot -- an entry's own signature, checked
+// against a key its actor attested, is what says who really wrote it.
+// An attestation can be unreadable (encrypted history from before you
+// joined); then an entry's signature still verifies, just unattested --
+// trust on first use, as before attestations existed.
+const WIGWAG_MATRIX_KEY_TYPE = 'work.wigwag.key';
+function matrixEventContentFromKeyAttestation({ publicKeyJwk, deviceId }) {
+  const content = { v: WIGWAG_MATRIX_EVENT_VERSION, publicKeyJwk: { kty: 'EC', crv: publicKeyJwk.crv, x: publicKeyJwk.x, y: publicKeyJwk.y } };
+  if (deviceId) content.deviceId = deviceId;
+  return content;
+}
+function keyAttestationFromMatrixEvent(rawEvent) {
+  if (!rawEvent || rawEvent.type !== WIGWAG_MATRIX_KEY_TYPE || typeof rawEvent.sender !== 'string') return null;
+  const c = rawEvent.content;
+  if (!c || c.v !== WIGWAG_MATRIX_EVENT_VERSION || !c.publicKeyJwk) return null;
+  const k = c.publicKeyJwk;
+  if (k.kty !== 'EC' || k.crv !== 'P-256' || typeof k.x !== 'string' || typeof k.y !== 'string') return null;
+  return { sender: rawEvent.sender, publicKeyJwk: { kty: 'EC', crv: k.crv, x: k.x, y: k.y }, deviceId: c.deviceId || null };
+}
+// { [matrixUserId]: [fingerprint, ...] } -- plain data, so it can cross a
+// postMessage boundary. Only the Matrix sender counts, never anything the
+// content claims about who it is for.
+async function collectKeyAttestations(rawEvents) {
+  const out = {};
+  for (const rawEvent of rawEvents || []) {
+    const a = keyAttestationFromMatrixEvent(rawEvent);
+    if (!a) continue;
+    const fp = await fingerprintPublicKey(a.publicKeyJwk);
+    if (!out[a.sender]) out[a.sender] = [];
+    if (!out[a.sender].includes(fp)) out[a.sender].push(fp);
+  }
+  return out;
+}
+// One entry's signature, judged against the attestations visible here:
+//   'unsigned'   -- no signature at all
+//   'invalid'    -- a signature that doesn't verify with the entry's key
+//   'attested'   -- verifies, and the actor's Matrix account attested that key
+//   'unattested' -- verifies, but no attestation from the actor is visible
+//   'other-key'  -- verifies, but the actor attested OTHER keys, not this one
+// The full signature is checked while the entry still has its content; a
+// squashed tombstone falls back to its redacted signature.
+async function classifyEntrySignature({ fullPayload, redactedPayload, entry, pubKeyJwk, attestations }) {
+  const sig = entry && entry.sig;
+  if (!sig || (!sig.full && !sig.redacted) || !pubKeyJwk) return 'unsigned';
+  const useFull = !!sig.full && entry.value !== undefined && !entry.redacted;
+  const ok = useFull
+    ? await verifyEntryPayload(fullPayload, sig.full, pubKeyJwk, sig.alg)
+    : await verifyEntryPayload(redactedPayload, sig.redacted, pubKeyJwk, sig.alg);
+  if (!ok) return 'invalid';
+  const attested = attestations && entry.actor ? attestations[entry.actor] : null;
+  if (!attested || !attested.length) return 'unattested';
+  return attested.includes(await fingerprintPublicKey(pubKeyJwk)) ? 'attested' : 'other-key';
+}
+function classifyIssueEntrySignature(issueId, entry, pubKeyJwk, attestations) {
+  return classifyEntrySignature({ fullPayload: signableEntryPayload(issueId, entry), redactedPayload: redactedEntryPayload(issueId, entry), entry, pubKeyJwk, attestations });
+}
 // 64-bit counter within the 128-bit IV (the other 64 bits are the fixed
 // nonce half) -- the same split Matrix's own AES-CTR encrypted-media
 // convention uses.
@@ -6397,7 +6462,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, WIGWAG_MATRIX_KEY_TYPE, matrixEventContentFromKeyAttestation, keyAttestationFromMatrixEvent, collectKeyAttestations, classifyEntrySignature, classifyIssueEntrySignature, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

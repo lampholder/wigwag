@@ -313,6 +313,10 @@ test.describe('AI Access (wigwag-mcp-spec.md)', () => {
       const comment = h.issueFieldHistory(issue, 'comments').find(c => c.text === 'Hello from the AI');
       expect(comment).toBeTruthy();
       expect(comment.via).toEqual({ kind: 'ai', client_id: clientId, client_name: 'Claude desktop' });
+      // Signed in the same {alg, full, redacted} shape as any other write, so it checks as valid.
+      expect(comment.sig).toMatchObject({ alg: 'ES256' });
+      expect(comment.sig.full && comment.sig.redacted).toBeTruthy();
+      expect(await page.evaluate(({ issueId, comment }) => window.WigwagCore.issueEntrySignatureState(issueId, comment, true), { issueId, comment })).toBe('valid');
     });
 
     // v2 (ai_access_improvements.zip): the old status-vs-edit split by

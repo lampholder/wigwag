@@ -4223,45 +4223,51 @@ test('buildExportEnvelope signs with a non-extractable CryptoKey handle, and the
   assert.equal(sigValid, true);
 });
 
-async function attestTestKey() {
+async function testSigningKey() {
   const kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']);
   return { privateKey: kp.privateKey, publicKeyJwk: await crypto.subtle.exportKey('jwk', kp.publicKey) };
 }
-async function signedTestEntry(key, issueId, entry) {
-  const full = await core.signEntryPayload(key.privateKey, core.signableEntryPayload(issueId, entry));
+async function signedTestEntry(key, issueId, entry, signable = core.signableEntryPayload) {
+  const full = await core.signEntryPayload(key.privateKey, signable(issueId, entry));
   const redacted = await core.signEntryPayload(key.privateKey, core.redactedEntryPayload(issueId, entry));
-  return { ...entry, sig: { alg: 'ES256', full, redacted } };
+  return { ...entry, sig: { alg: 'ES256', full, redacted }, pubKey: key.publicKeyJwk };
 }
 
-test('collectKeyAttestations: keyed by the Matrix sender only, malformed events ignored, duplicates collapsed', async () => {
-  const a = await attestTestKey(), b = await attestTestKey();
-  const ev = (sender, key, extra) => ({ type: core.WIGWAG_MATRIX_KEY_TYPE, sender, content: { ...core.matrixEventContentFromKeyAttestation({ publicKeyJwk: key.publicKeyJwk, deviceId: 'DEV' }), ...(extra || {}) } });
-  const out = await core.collectKeyAttestations([
-    ev('@tom:lant.uk', a), ev('@tom:lant.uk', a), ev('@tom:lant.uk', b, { forUser: '@someone:else' }),
-    { type: core.WIGWAG_MATRIX_KEY_TYPE, sender: '@x:y', content: { v: 1, publicKeyJwk: { kty: 'RSA' } } },
-    { type: 'm.room.message', sender: '@x:y', content: {} }
-  ]);
-  assert.deepEqual(Object.keys(out), ['@tom:lant.uk']);
-  assert.equal(out['@tom:lant.uk'].length, 2);
-  assert.ok(out['@tom:lant.uk'].includes(await core.fingerprintPublicKey(a.publicKeyJwk)));
+test('issueEntrySignatureState: valid, changed after signing, and unsigned', async () => {
+  const mine = await testSigningKey(), other = await testSigningKey();
+  const base = { id: 'e1', value: 'Done', sortKey: 5, actor: 'tom@lant.uk' };
+  const signed = await signedTestEntry(mine, 'i1', base);
+  assert.equal(await core.issueEntrySignatureState('i1', signed), 'valid');
+  assert.equal(await core.issueEntrySignatureState('i1', { ...base, sig: null, pubKey: null }), 'unsigned');
+  // Content edited after signing: the redacted signature still holds.
+  assert.equal(await core.issueEntrySignatureState('i1', { ...signed, value: 'Won\'t Do' }), 'changed');
+  // The author edited breaks both signatures, like a broken key reference: shown as unsigned.
+  assert.equal(await core.issueEntrySignatureState('i1', { ...signed, actor: 'sam@x' }), 'unsigned');
+  // Pointing at the wrong key (an old writer bug) or at none: unsigned, never "changed".
+  assert.equal(await core.issueEntrySignatureState('i1', { ...signed, pubKey: other.publicKeyJwk }), 'unsigned');
+  assert.equal(await core.issueEntrySignatureState('i1', { ...signed, pubKey: null }), 'unsigned');
+  // A deleted entry (content gone) is judged on its redacted signature.
+  const { value, ...noValue } = signed;
+  assert.equal(await core.issueEntrySignatureState('i1', { ...noValue, redacted: true }), 'valid');
+  assert.equal(await core.issueEntrySignatureState('i1', { ...noValue, redacted: true, actor: 'sam@x' }), 'unsigned');
 });
 
-test('classifyIssueEntrySignature: unsigned, invalid, attested, unattested and other-key', async () => {
-  const mine = await attestTestKey(), other = await attestTestKey();
-  const base = { id: 'e1', value: 'Done', sortKey: 5, actor: '@tom:lant.uk' };
-  const signed = await signedTestEntry(mine, 'i1', base);
-  const attestedMine = { '@tom:lant.uk': [await core.fingerprintPublicKey(mine.publicKeyJwk)] };
-  const attestedOther = { '@tom:lant.uk': [await core.fingerprintPublicKey(other.publicKeyJwk)] };
-  assert.equal(await core.classifyIssueEntrySignature('i1', base, mine.publicKeyJwk, attestedMine), 'unsigned');
-  assert.equal(await core.classifyIssueEntrySignature('i1', signed, mine.publicKeyJwk, attestedMine), 'attested');
-  assert.equal(await core.classifyIssueEntrySignature('i1', signed, mine.publicKeyJwk, {}), 'unattested');
-  assert.equal(await core.classifyIssueEntrySignature('i1', signed, mine.publicKeyJwk, attestedOther), 'other-key');
-  // Tampered value, or the right signature presented with someone else's key.
-  assert.equal(await core.classifyIssueEntrySignature('i1', { ...signed, value: 'Won\'t Do' }, mine.publicKeyJwk, attestedMine), 'invalid');
-  assert.equal(await core.classifyIssueEntrySignature('i1', signed, other.publicKeyJwk, attestedOther), 'invalid');
-  // A squashed tombstone (content gone) still verifies through its redacted signature.
-  const { value, ...noValue } = signed;
-  assert.equal(await core.classifyIssueEntrySignature('i1', { ...noValue, sig: { alg: 'ES256', redacted: signed.sig.redacted } }, mine.publicKeyJwk, attestedMine), 'attested');
+test('issueEntrySignatureState: comments are checked against the comment payload', async () => {
+  const mine = await testSigningKey();
+  const c = await signedTestEntry(mine, 'i1', { id: 'c1', text: 'hello', sortKey: 7, actor: 'tom@lant.uk' }, core.signableCommentEntryPayload);
+  assert.equal(await core.issueEntrySignatureState('i1', c, true), 'valid');
+  assert.equal(await core.issueEntrySignatureState('i1', { ...c, text: 'goodbye' }, true), 'changed');
+});
+
+test('projectEntrySignatureState: reads the older bare-string signature shape too', async () => {
+  const mine = await testSigningKey();
+  const e = { id: 'p1', field: 'f1', value: { label: 'Type' }, text: 'Created field', time: 'Aug 20, 5:00 PM', sortKey: 3, actor: 'tom@lant.uk', email: 'tom@lant.uk', origin: 'authored' };
+  const sig = await core.signWithKey(mine.privateKey, core.signableProjectEntryPayload('proj', e));
+  const sigRedacted = await core.signWithKey(mine.privateKey, core.redactedProjectEntryPayload('proj', e));
+  const legacy = { ...e, sig, sigRedacted, pubKey: mine.publicKeyJwk };
+  assert.equal(await core.projectEntrySignatureState('proj', legacy), 'valid');
+  assert.equal(await core.projectEntrySignatureState('proj', { ...legacy, text: 'Created field "Kind"' }), 'changed');
+  assert.equal(await core.projectEntrySignatureState('other-proj', legacy), 'unsigned');
 });
 
 test('key registry: a keyRef never outlives the file it was read from', () => {

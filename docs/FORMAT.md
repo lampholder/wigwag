@@ -1016,6 +1016,32 @@ This registry is a distinct concept from the export envelope's own
 `sig.pubKeyJwk` below — the envelope's key appears exactly once per
 export regardless, so there's nothing to deduplicate there.
 
+A `keyRef` never outlives the file it was read from: loading drops it
+(a ref missing from the `keys` map loads as no key), and writing emits
+one only for an entry that has its key. Before this was enforced (fixed
+in e13b933), an entry whose key had gone missing kept its old ref, and
+because refs are renumbered on every write it came to point at another
+key or at none. Files in the wild still hold such entries; they are
+never repaired, only shown as unsigned (below).
+
+### Checking entry signatures
+
+Each entry's signatures are checked against the key the entry points at,
+and nothing else (`entrySignatureState` in `wigwag-core.js`):
+
+| State | Meaning | Shown |
+|---|---|---|
+| `valid` | The full signature verifies (a redacted entry: its redacted one) | no mark |
+| `changed` | The redacted signature verifies, the full one doesn't: the content was edited after signing | amber `!` "Changed after signing" |
+| `unsigned` | No signature or key, or neither signature verifies | grey "unsigned" |
+
+The redacted signature covers the id, author and time but not the
+content, which is what separates an edited entry from a broken key
+reference: a broken reference fails both. An edited id or author also
+fails both, so it shows as unsigned, not as changed. This is not a
+security boundary: anyone can re-sign an edit with their own key. The
+state only changes how an entry is shown, never whether it counts.
+
 ### The export envelope: a second, complementary TOFU axis
 
 Tracker #122 (a61676e0), part of the merge_provenance.zip handoff (#121):

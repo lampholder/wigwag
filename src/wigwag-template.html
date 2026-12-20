@@ -2634,6 +2634,7 @@
             <div style="min-width:0; flex:1;">
               <div style="font-size:12px; color: var(--text-muted); margin-bottom:2px; display:flex; align-items:center; gap:6px;">
                 <span><b>{{ a.actor }}</b> · {{ a.time }}</span>
+                <sc-if value="{{ a.sigChanged }}" hint-placeholder-val="{{ false }}"><span data-testid="activity-sig-changed" title="{{ a.sigTitle }}" style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:600; color:var(--c30);"><span aria-hidden="true" style="width:14px; height:14px; box-sizing:border-box; border-radius:4px; border:1px solid color-mix(in oklch, var(--c30) 35%, transparent); background:var(--c29); display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; line-height:1;">!</span>Changed after signing</span></sc-if><sc-if value="{{ a.sigUnsigned }}" hint-placeholder-val="{{ false }}"><span data-testid="activity-sig-unsigned" title="{{ a.sigTitle }}" style="font-size:11.5px; color:var(--text-tertiary);">unsigned</span></sc-if>
                 <sc-if value="{{ a.wasEdited }}" hint-placeholder-val="{{ false }}"><span style="font-style:italic;">(edited)</span></sc-if>
                 <sc-if value="{{ a.showEditBtn }}" hint-placeholder-val="{{ false }}">
                   <span data-testid="comment-edit-btn" sc-camel-on-click="{{ a.onStartEdit }}" title="Edit comment" style="cursor:pointer; color: var(--text-secondary); display:flex; align-items:center;" style-hover="color: var(--accent-ink);">
@@ -2855,6 +2856,7 @@
               <div style="min-width:0; flex:1;">
                 <div style="font-size:12px; color: var(--text-muted); margin-bottom:2px; display:flex; align-items:center; gap:6px;">
                   <span><b>{{ a.actor }}</b> · {{ a.time }}</span>
+                  <sc-if value="{{ a.sigChanged }}" hint-placeholder-val="{{ false }}"><span data-testid="activity-sig-changed" title="{{ a.sigTitle }}" style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:600; color:var(--c30);"><span aria-hidden="true" style="width:14px; height:14px; box-sizing:border-box; border-radius:4px; border:1px solid color-mix(in oklch, var(--c30) 35%, transparent); background:var(--c29); display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; line-height:1;">!</span>Changed after signing</span></sc-if><sc-if value="{{ a.sigUnsigned }}" hint-placeholder-val="{{ false }}"><span data-testid="activity-sig-unsigned" title="{{ a.sigTitle }}" style="font-size:11.5px; color:var(--text-tertiary);">unsigned</span></sc-if>
                   <sc-if value="{{ a.wasEdited }}" hint-placeholder-val="{{ false }}"><span style="font-style:italic;">(edited)</span></sc-if>
                   <sc-if value="{{ a.showEditBtn }}" hint-placeholder-val="{{ false }}">
                     <span data-testid="project-comment-edit-btn" sc-camel-on-click="{{ a.onStartEdit }}" title="Edit comment" style="cursor:pointer; color: var(--text-secondary); display:flex; align-items:center;" style-hover="color: var(--accent-ink);">
@@ -4162,7 +4164,7 @@
                   </div>
                 </sc-if>
                 <div style="min-width:0; flex:1;">
-                  <div style="font-size:12px; color: var(--n24); margin-bottom:2px;"><b>{{ a.actor }}</b> · {{ a.time }}</div>
+                  <div style="font-size:12px; color: var(--n24); margin-bottom:2px; display:flex; align-items:center; gap:6px; flex-wrap:wrap;"><span><b>{{ a.actor }}</b> · {{ a.time }}</span><sc-if value="{{ a.sigChanged }}" hint-placeholder-val="{{ false }}"><span data-testid="activity-sig-changed" title="{{ a.sigTitle }}" style="display:inline-flex; align-items:center; gap:4px; font-size:11.5px; font-weight:600; color:var(--c30);"><span aria-hidden="true" style="width:14px; height:14px; box-sizing:border-box; border-radius:4px; border:1px solid color-mix(in oklch, var(--c30) 35%, transparent); background:var(--c29); display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; line-height:1;">!</span>Changed after signing</span></sc-if><sc-if value="{{ a.sigUnsigned }}" hint-placeholder-val="{{ false }}"><span data-testid="activity-sig-unsigned" title="{{ a.sigTitle }}" style="font-size:11.5px; color:var(--text-tertiary);">unsigned</span></sc-if></div>
                   <div style="font-size:13.5px; line-height:1.45; color:var(--n18);">
                     <sc-if value="{{ a.isRedacted }}" hint-placeholder-val="{{ false }}">
                       <span style="font-style:italic; color: var(--n24);">— redacted —</span>
@@ -4673,6 +4675,26 @@
           <div style="margin-top:10px; font-size:11.5px; color:var(--text-secondary); line-height:1.5;">{{ mergeGate.lede }}</div>
         </div>
         <div style="padding:14px 20px; overflow-y:auto; flex:1; min-height:0;">
+          <sc-if value="{{ mergeGate.signatureNote }}" hint-placeholder-val="{{ false }}">
+            <div data-testid="merge-signature-note" role="alert" style="margin-bottom:14px; border:1px solid color-mix(in oklch, var(--c30) 35%, transparent); background:var(--c29); border-radius:9px; overflow:hidden;">
+              <div style="display:flex; gap:9px; padding:11px 13px; font-size:12.5px; line-height:1.5; color:var(--text-primary);">
+                <span aria-hidden="true" style="width:14px; height:14px; box-sizing:border-box; border-radius:4px; border:1px solid color-mix(in oklch, var(--c30) 35%, transparent); color:var(--c30); display:inline-flex; align-items:center; justify-content:center; font-size:10px; font-weight:800; line-height:1; flex-shrink:0; margin-top:2px;">!</span>
+                <span style="display:flex; flex-direction:column; gap:5px; min-width:0;">
+                  <span><strong data-testid="merge-signature-note-title">{{ mergeGate.signatureNote.title }}</strong> {{ mergeGate.signatureNote.cause }}</span>
+                  <span data-testid="merge-signature-note-toggle" sc-camel-on-click="{{ mergeGate.signatureNote.onToggle }}" style="align-self:flex-start; cursor:pointer; color:var(--accent-ink); font-weight:600;">{{ mergeGate.signatureNote.chev }} {{ mergeGate.signatureNote.toggleLabel }}</span>
+                </span>
+              </div>
+              <sc-for list="{{ mergeGate.signatureNote.rows }}" as="sr" hint-placeholder-count="0">
+                <div data-testid="merge-signature-note-row" style="display:flex; align-items:center; gap:10px; padding:7px 13px 7px 35px; border-top:1px solid color-mix(in oklch, var(--c30) 25%, transparent); font-size:12px;">
+                  <b style="flex-shrink:0;">{{ sr.actor }}</b>
+                  <span style="flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text-secondary);">{{ sr.ref }}</span>
+                </div>
+              </sc-for>
+              <sc-if value="{{ mergeGate.signatureNote.hasMore }}" hint-placeholder-val="{{ false }}">
+                <div style="padding:6px 13px 8px 35px; border-top:1px solid color-mix(in oklch, var(--c30) 25%, transparent); font-size:12px; color:var(--text-secondary);">{{ mergeGate.signatureNote.moreLabel }}</div>
+              </sc-if>
+            </div>
+          </sc-if>
           <sc-for list="{{ mergeGate.staleWarnings }}" as="sw" hint-placeholder-count="0">
             <div data-testid="merge-stale-warning" data-field="{{ sw.colId }}" role="alert" style="margin-bottom:14px; border:1px solid color-mix(in oklch, var(--c30) 35%, transparent); background:var(--c29); border-radius:9px; overflow:hidden;">
               <div style="display:flex; gap:9px; padding:11px 13px; font-size:12.5px; line-height:1.5; color:var(--text-primary);">

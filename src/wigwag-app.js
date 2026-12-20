@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, isStaleOptionId, staleOptionLabel, optionLabelHistoryFor, coerceFieldValue, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, isStaleOptionId, staleOptionLabel, optionLabelHistoryFor, coerceFieldValue, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, issueEntrySignatureState, projectEntrySignatureState, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, searchMatchQuality, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -3095,10 +3095,16 @@ class Component extends DCLogic {
     }
     return owner;
   }
-  async aiSignEntry(entryBase, payloadStr, owner) {
+  // Same {alg, full, redacted} shape as commitSignedEntry, so an AI write
+  // can be checked (and redacted) like any other entry.
+  async aiSignEntry(entryBase, payloads, owner) {
     const key = await this.getSigningKeyFor(owner.identity.id, owner.identity.signingPublicKeyJwk);
-    const sig = key ? await signWithKey(key, payloadStr) : null;
-    return { ...entryBase, sig, pubKey: sig ? (owner.identity.signingPublicKeyJwk || null) : null };
+    const [full, redacted] = key ? await Promise.all([signEntryPayload(key, payloads.signable), signEntryPayload(key, payloads.redacted)]) : [null, null];
+    if (!full && !redacted) return { ...entryBase, sig: null, pubKey: null };
+    return { ...entryBase, sig: { alg: JOSE_ALG_ES256, full, redacted }, pubKey: owner.identity.signingPublicKeyJwk || null };
+  }
+  aiIssuePayloads(issueId, entryBase, isComment) {
+    return { signable: (isComment ? signableCommentEntryPayload : signableEntryPayload)(issueId, entryBase), redacted: redactedEntryPayload(issueId, entryBase) };
   }
   // Resolves the client's own name for the `via` field (spec section 11:
   // "New via field: {kind:'ai', client_id, client_name}") -- separate
@@ -3119,8 +3125,7 @@ class Component extends DCLogic {
     const actor = aiAssistantLabel(owner.identity);
     if (live) {
       const entryBase = { id: crypto.randomUUID(), actor, sortKey: this.nextSortKey(), via, ...entryShape };
-      const payloadStr = isComment ? signableCommentEntryPayload(issueId, entryBase) : signableEntryPayload(issueId, entryBase);
-      const entry = await this.aiSignEntry(entryBase, payloadStr, owner);
+      const entry = await this.aiSignEntry(entryBase, this.aiIssuePayloads(issueId, entryBase, isComment), owner);
       this.setState(st => ({
         issues: st.issues.map(iss => {
           if (iss.id !== issueId) return iss;
@@ -3137,8 +3142,7 @@ class Component extends DCLogic {
     const issue = (doc.issues || []).find(i => i.id === issueId);
     if (!issue) throw mcpError('not_found', 'issue "' + issueId + '"');
     const entryBase = { id: crypto.randomUUID(), actor, sortKey: nextSortKeyForDoc(doc), via, ...entryShape };
-    const payloadStr = isComment ? signableCommentEntryPayload(issueId, entryBase) : signableEntryPayload(issueId, entryBase);
-    const entry = await this.aiSignEntry(entryBase, payloadStr, owner);
+    const entry = await this.aiSignEntry(entryBase, this.aiIssuePayloads(issueId, entryBase, isComment), owner);
     issue.fields = issue.fields || {};
     issue.fields[colId] = { history: [...((issue.fields[colId] && issue.fields[colId].history) || []), entry] };
     await docStore.putDoc(projectId, doc);
@@ -3304,7 +3308,7 @@ class Component extends DCLogic {
     const doc = await docStore.getDoc(projectId);
     if (!doc) return;
     const entryBase = { id: crypto.randomUUID(), actor: aiAssistantLabel(owner.identity), email: owner.identity.email || '', text, field: null, value: undefined, origin: 'authored', sortKey: nextSortKeyForDoc(doc) };
-    const entry = await this.aiSignEntry(entryBase, signableProjectEntryPayload(projectId, entryBase), owner);
+    const entry = await this.aiSignEntry(entryBase, { signable: signableProjectEntryPayload(projectId, entryBase), redacted: redactedProjectEntryPayload(projectId, entryBase) }, owner);
     doc.projectHistory = [...(doc.projectHistory || []), entry];
     await docStore.putDoc(projectId, doc);
   }
@@ -3320,7 +3324,7 @@ class Component extends DCLogic {
     const actor = aiAssistantLabel(owner.identity);
     if (live) {
       const entryBase = { id: crypto.randomUUID(), actor, email: owner.identity.email || '', field: colId, value, origin: 'authored', via, sortKey: this.nextSortKey() };
-      const entry = await this.aiSignEntry(entryBase, signableProjectEntryPayload(projectId, entryBase), owner);
+      const entry = await this.aiSignEntry(entryBase, { signable: signableProjectEntryPayload(projectId, entryBase), redacted: redactedProjectEntryPayload(projectId, entryBase) }, owner);
       this.setState(st => {
         const projectHistory = [...st.projectHistory, entry];
         return { projectHistory, fieldDefs: deriveFieldDefs(projectHistory) };
@@ -3330,7 +3334,7 @@ class Component extends DCLogic {
     const doc = await docStore.getDoc(projectId);
     if (!doc) throw mcpError('not_found', 'project');
     const entryBase = { id: crypto.randomUUID(), actor, email: owner.identity.email || '', field: colId, value, origin: 'authored', via, sortKey: nextSortKeyForDoc(doc) };
-    const entry = await this.aiSignEntry(entryBase, signableProjectEntryPayload(projectId, entryBase), owner);
+    const entry = await this.aiSignEntry(entryBase, { signable: signableProjectEntryPayload(projectId, entryBase), redacted: redactedProjectEntryPayload(projectId, entryBase) }, owner);
     doc.projectHistory = [...(doc.projectHistory || []), entry];
     await docStore.putDoc(projectId, doc);
     return entry;
@@ -4257,6 +4261,37 @@ class Component extends DCLogic {
   // buildStreamActivityEntries-style path instead), reconstructing each
   // entry's display text from field+value since .text no longer exists.
   // Shared by the desktop slide-over and the mobile row-detail sheet.
+  // Signature checks for the activity rows on screen (tracker c529c8b8).
+  // Checking is async and render isn't, so results are cached by
+  // everything the check reads, and a finished batch triggers one
+  // re-render. Until a check finishes a row shows no mark.
+  signatureStateFor(scope, scopeId, entry, isComment) {
+    if (!entry || !entry.sig || !entry.pubKey) return 'unsigned';
+    const key = scope + '|' + scopeId + '|' + (isComment ? 'c' : 'f') + '|' + JSON.stringify(entry);
+    if (!this._signatureStates) this._signatureStates = new Map();
+    if (this._signatureStates.has(key)) return this._signatureStates.get(key);
+    this._signatureStates.set(key, null);
+    const check = scope === 'project' ? projectEntrySignatureState(scopeId, entry, isComment) : issueEntrySignatureState(scopeId, entry, isComment);
+    check.catch(() => 'unsigned').then(state => {
+      this._signatureStates.set(key, state);
+      if (state === 'valid' || this._signatureRerender) return;
+      this._signatureRerender = setTimeout(() => {
+        this._signatureRerender = null;
+        this.setState(st => ({ signatureChecksVersion: (st.signatureChecksVersion || 0) + 1 }));
+      }, 30);
+    });
+    return null;
+  }
+  // The row's mark, per the signature-states handoff: only "changed"
+  // (amber !) and "unsigned" (grey word) show; a valid entry shows nothing.
+  signatureMarkProps(state, actor) {
+    const changed = state === 'changed', unsigned = state === 'unsigned';
+    return {
+      sigChanged: changed, sigUnsigned: unsigned,
+      sigTitle: changed ? 'Changed after signing. This entry\'s text no longer matches its signature, so it was edited somewhere along the way, outside wigwag.' + (actor ? ' Worth asking ' + actor + ' about if it matters.' : '')
+        : unsigned ? 'Not signed. Made before wigwag signed entries, or by a tool without a key.' : ''
+    };
+  }
   buildIssueHistoryActivityEntries(issue, fieldDefs) {
     const entries = [];
     for (const colId in (issue.fields || {})) {
@@ -4276,7 +4311,8 @@ class Component extends DCLogic {
           isComment: false, isHistory: true, actor: h.actor, time: this.timeLabelFor(h), text, sortKey: h.sortKey || 0,
           pill, hasPill: !!pill, fieldLabelParts, hasFieldLabel: !!fieldLabelParts, noPill: !pill && !h.redacted && !fieldLabelParts, isRedacted: !!h.redacted,
           showRedactBtn: !!h.id && !h.redacted,
-          onRedact: () => this.redactHistoryEntry(issue.id, h.id)
+          onRedact: () => this.redactHistoryEntry(issue.id, h.id),
+          ...this.signatureMarkProps(this.signatureStateFor('issue', issue.id, h, false), h.actor)
         });
         prevValue = h.value; hasPrev = true;
       }
@@ -4472,7 +4508,46 @@ class Component extends DCLogic {
     // news was a schema edit showed "nothing to merge" (tracker d678c744).
     const localProjectKeys = new Set(localProjectHistory.map(h => entryKey(h)));
     const fieldsChanged = !!parsed.fields && incomingProjectHistory.some(h => h.field && h.field !== PROJECT_NOTES_FIELD_ID && !localProjectKeys.has(entryKey(h)));
-    this.setState({ pendingMerge: { parsed, inboundInfo: inboundInfo || null, computed: { ...computed, notesMergeEntries, notesChanged, commentsChanged, fieldsChanged } } });
+    const pendingMerge = { parsed, inboundInfo: inboundInfo || null, computed: { ...computed, notesMergeEntries, notesChanged, commentsChanged, fieldsChanged } };
+    this.setState({ pendingMerge, mergeSignatureNote: null, mergeSignatureNoteOpen: false });
+    this.checkIncomingSignatures(pendingMerge, parsed);
+  }
+  // Signature-states handoff, frame E: one note in Merge review when the
+  // entries this merge brings in include any changed after signing. Only
+  // entries new to this copy count; nothing is accepted or rejected.
+  async checkIncomingSignatures(pendingMerge, parsed) {
+    const s = this.state;
+    const found = [];
+    try {
+      const localIssues = new Map(s.issues.map(i => [i.id, i]));
+      for (const iss of parsed.issues || []) {
+        const local = localIssues.get(iss.id);
+        for (const colId in (iss.fields || {})) {
+          const def = s.fieldDefs[colId] || (parsed.fields && parsed.fields[colId]);
+          const isComment = !!def && def.type === 'commentStream';
+          const have = new Set(((local && local.fields[colId] && local.fields[colId].history) || []).map(entryKey));
+          for (const h of iss.fields[colId].history || []) {
+            if (have.has(entryKey(h)) || !h.sig) continue;
+            if (await issueEntrySignatureState(iss.id, h, isComment) !== 'changed') continue;
+            const what = isComment ? 'Comment' : ((def && def.label) || colId) + ' \u2192 ' + displayValueForHistory(def || { type: 'text' }, h.value);
+            found.push({ actor: h.actor || 'Someone', issueId: iss.id, what });
+          }
+        }
+      }
+      const projectId = s.projectId;
+      const haveProject = new Set(s.projectHistory.map(entryKey));
+      for (const h of parsed.projectHistory || []) {
+        if (haveProject.has(entryKey(h)) || !h.sig) continue;
+        if (await projectEntrySignatureState(projectId, h, false) === 'changed') found.push({ actor: h.actor || 'Someone', issueId: null, what: h.text || 'Project settings' });
+      }
+      const haveComments = new Set((s.projectComments || []).map(entryKey));
+      for (const c of parsed.projectComments || []) {
+        if (haveComments.has(entryKey(c)) || !c.sig) continue;
+        if (await projectEntrySignatureState(projectId, c, true) === 'changed') found.push({ actor: c.actor || 'Someone', issueId: null, what: 'Project comment' });
+      }
+    } catch (e) { console.warn('[tracker] signature check failed', e); return; }
+    if (this.state.pendingMerge !== pendingMerge || !found.length) return;
+    this.setState({ mergeSignatureNote: { found, forMerge: pendingMerge } });
   }
   // A refresh-sourced pendingMerge (inboundInfo.kind === 'refresh') has a
   // matching entry in state.refreshJobs this project's own id -- once
@@ -4784,6 +4859,21 @@ class Component extends DCLogic {
       hasMore: isOpen && w.count > 10, moreLabel: 'and ' + (w.count - 10) + ' more'
     };
   }
+  mergeSignatureNoteView(s) {
+    const note = s.mergeSignatureNote;
+    if (!note || note.forMerge !== s.pendingMerge || !note.found.length) return null;
+    const n = note.found.length, open = !!s.mergeSignatureNoteOpen;
+    const shown = open ? note.found.slice(0, 10) : [];
+    return {
+      title: n === 1 ? '1 entry was changed after signing.' : n + ' entries were changed after signing.',
+      cause: 'Their text no longer matches their signatures, so they were edited somewhere along the way, outside wigwag. They are merged in like any other entry.',
+      toggleLabel: open ? 'Hide details' : 'Show details',
+      chev: open ? '\u25BE' : '\u25B8',
+      onToggle: () => this.setState(st => ({ mergeSignatureNoteOpen: !st.mergeSignatureNoteOpen })),
+      rows: shown.map(r => ({ actor: r.actor, ref: r.issueId ? '#' + String(r.issueId).slice(0, 8) + ' \u00B7 ' + r.what : r.what })),
+      hasMore: open && n > 10, moreLabel: 'and ' + (n - 10) + ' more'
+    };
+  }
   buildMergeGateViewModel(s) {
     if (!s.pendingMerge) return null;
     const staleInfo = this.pendingMergeStaleInfo(s);
@@ -4828,6 +4918,7 @@ class Component extends DCLogic {
       staleWarnings: staleInfo.warnings.map(w => this.staleWarningView(w, !!(s.gateStaleOpen && s.gateStaleOpen[w.colId]),
         () => this.setState(st => ({ gateStaleOpen: { ...(st.gateStaleOpen || {}), [w.colId]: !(st.gateStaleOpen && st.gateStaleOpen[w.colId]) } })))),
       hasStaleWarnings: staleInfo.warnings.length > 0,
+      signatureNote: this.mergeSignatureNoteView(s),
       issues: vm.issues.map(iss => {
         const mergedIssue = (s.pendingMerge.computed.mergedIssues || []).find(mi => mi.id === iss.issueId);
         const rawSummary = (s.pendingMerge.computed.mergeIssueSummaries || []).find(sm => sm.id === iss.issueId);
@@ -14984,7 +15075,8 @@ class Component extends DCLogic {
             // copyable request message. Scoped to comments only for v1;
             // a media reference in notes/a plain text field falls back
             // to the doc's own documented "no source to suggest" path.
-            mediaAuthor: c.actor || '', mediaContext: (issue.values.title || 'an issue') + ' (#' + issue.id.slice(0, 8) + ')', mediaIssueId: issue.id };
+            mediaAuthor: c.actor || '', mediaContext: (issue.values.title || 'an issue') + ' (#' + issue.id.slice(0, 8) + ')', mediaIssueId: issue.id,
+            ...this.signatureMarkProps(this.signatureStateFor('issue', issue.id, c.entry, true), c.actor) };
         }).sort((a, b) => b.sortKey - a.sortKey);
         const slideOverCommentEntries = buildStreamActivityEntries('comments');
         const streamFieldIds = Object.keys(fieldDefs).filter(id => fieldDefs[id].type === 'commentStream' && id !== 'comments');
@@ -15090,14 +15182,16 @@ class Component extends DCLogic {
           showRedactBtn: !isEditing && !!c.id && !c.redacted,
           onStartEdit: () => this.startEditProjectComment(c.id, c.text),
           onRedact: () => this.redactProjectComment(c.id),
-          mediaAuthor: c.actor || '', mediaContext: (meta && meta.name ? meta.name : 'this project') + ' · project notes', mediaIssueId: '_project' };
+          mediaAuthor: c.actor || '', mediaContext: (meta && meta.name ? meta.name : 'this project') + ' · project notes', mediaIssueId: '_project',
+          ...this.signatureMarkProps(this.signatureStateFor('project', s.projectId, c.entry, true), c.actor) };
       }).sort((a, b) => b.sortKey - a.sortKey);
       const noteHistoryEntries = s.projectHistory.filter(h => h.origin !== 'legacy-backfill').map(h => ({
         isComment: false, isHistory: true,
         actor: h.actor, time: this.timeLabelFor(h), text: h.text, sortKey: h.sortKey || 0, isRedacted: !!h.redacted,
         showHistoryText: !h.redacted,
         showRedactBtn: !!h.id && !h.redacted,
-        onRedact: () => this.redactProjectHistoryEntry(h.id)
+        onRedact: () => this.redactProjectHistoryEntry(h.id),
+        ...this.signatureMarkProps(this.signatureStateFor('project', s.projectId, h, false), h.actor)
       })).sort((a, b) => b.sortKey - a.sortKey);
       const noteActiveList = s.activityTab === 'history' ? noteHistoryEntries : noteCommentEntries;
       const unredactedDeletedIds = s.issues.filter(iss => issueIsDeleted(iss) && issueHasUnredactedContent(iss)).map(iss => iss.id);
@@ -15731,7 +15825,8 @@ class Component extends DCLogic {
         const mobileDescriptionColId = Object.keys(fieldDefs).find(id => id !== 'title' && fieldDefs[id].type === 'text' && (fieldDefs[id].label || '').trim().toLowerCase() === 'description');
         const mobileCommentEntries = latestCommentsById((issue.fields.comments && issue.fields.comments.history) || []).map(c => ({
           actor: c.actor || 'Someone', initial: (c.actor || '?')[0].toUpperCase(), time: this.timeLabelFor(c), text: c.text, isRedacted: !!c.redacted, sortKey: c.sortKey || 0,
-          mediaAuthor: c.actor || '', mediaContext: (issue.values.title || 'an issue') + ' (#' + issue.id.slice(0, 8) + ')', mediaIssueId: issue.id
+          mediaAuthor: c.actor || '', mediaContext: (issue.values.title || 'an issue') + ' (#' + issue.id.slice(0, 8) + ')', mediaIssueId: issue.id,
+          ...this.signatureMarkProps(this.signatureStateFor('issue', issue.id, c.entry, true), c.actor)
         })).sort((a, b) => b.sortKey - a.sortKey);
         const mobileHistoryEntries = this.buildIssueHistoryActivityEntries(issue, fieldDefs);
         const mobileActiveActivity = s.activityTab === 'history' ? mobileHistoryEntries : mobileCommentEntries;

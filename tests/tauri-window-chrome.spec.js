@@ -123,6 +123,68 @@ test.describe('Tauri windowed-mode titlebar', () => {
     await expect(page.locator('[data-testid=mac-traffic-light-spacer]')).toHaveCount(0, { timeout: 3000 });
   });
 
+  // design_handoff_slideover_titlebar.zip, option 8a.
+  test('Tauri: a full-page slide-over and its scrim start below the title bar, which stays on top with its contents dimmed and inert', async ({ page }) => {
+    await stubTauriWindow(page);
+    await stubPlatform(page, 'Win32');
+    await h.gotoTracker(page);
+    const bar = page.locator('[data-testid=app-titlebar]');
+    const barBottom = (await bar.boundingBox()).height;
+    await h.openSlideover(page, 1);
+    expect(Math.round((await page.locator('[data-testid=slideover]').boundingBox()).y)).toBe(Math.round(barBottom));
+    expect(Math.round((await page.locator('[data-testid=slideover-overlay]').boundingBox()).y)).toBe(Math.round(barBottom));
+    // The slide-over still reaches the bottom of the window.
+    const so = await page.locator('[data-testid=slideover]').boundingBox();
+    expect(Math.round(so.y + so.height)).toBe(page.viewportSize().height);
+
+    // The title bar is on top: what's at its centre is the bar, not the scrim.
+    const box = await bar.boundingBox();
+    const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).closest('[data-testid=app-titlebar]') !== null, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    expect(hit).toBe(true);
+    // Everything but the window controls is dimmed and inert...
+    const dims = page.locator('[data-testid=app-titlebar] [data-titlebar-dim]');
+    await expect(dims).toHaveCount(2);
+    for (let i = 0; i < 2; i++) {
+      await expect(dims.nth(i)).toHaveCSS('opacity', '0.45');
+      expect(await dims.nth(i).evaluate(el => el.inert)).toBe(true);
+    }
+    // ...and a click on the bar doesn't close the slide-over.
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator('[data-testid=slideover]')).toBeVisible();
+    // The window controls stay fully working.
+    await page.locator('[data-testid=btn-window-minimize]').click();
+    await expect.poll(() => page.evaluate(() => window.__windowCalls.minimize)).toBe(1);
+
+    // Closing restores the title bar.
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-testid=slideover]')).toHaveCount(0);
+    for (let i = 0; i < 2; i++) {
+      await expect(dims.nth(i)).toHaveCSS('opacity', '1');
+      expect(await dims.nth(i).evaluate(el => el.inert)).toBe(false);
+    }
+  });
+
+  test('Tauri: the project panel starts below the title bar too, and in fullscreen it is full height again, live', async ({ page }) => {
+    await stubTauriWindow(page);
+    await stubPlatform(page, 'MacIntel');
+    await h.gotoTracker(page);
+    const barHeight = Math.round((await page.locator('[data-testid=app-titlebar]').boundingBox()).height);
+    await h.openProjectPanel(page);
+    const panel = page.locator('[data-testid=notes-panel]');
+    await expect.poll(async () => Math.round((await panel.boundingBox()).y)).toBe(barHeight);
+    await page.evaluate(() => { window.__isFullscreen = true; window.dispatchEvent(new Event('resize')); });
+    await expect.poll(async () => Math.round((await panel.boundingBox()).y)).toBe(0);
+    await page.evaluate(() => { window.__isFullscreen = false; window.dispatchEvent(new Event('resize')); });
+    await expect.poll(async () => Math.round((await panel.boundingBox()).y)).toBe(barHeight);
+  });
+
+  test('outside Tauri, a slide-over still starts at the very top, with the title bar untouched', async ({ page }) => {
+    await h.gotoTracker(page);
+    await h.openSlideover(page, 1);
+    expect(Math.round((await page.locator('[data-testid=slideover]').boundingBox()).y)).toBe(0);
+    await expect(page.locator('[data-testid=app-titlebar] [data-titlebar-dim]').first()).toHaveCSS('opacity', '1');
+  });
+
   test('outside Tauri entirely, the header still renders its normal content (logo, search, appearance) unaffected', async ({ page }) => {
     await h.gotoTracker(page);
     await expect(page.getByText('Wigwag', { exact: true })).toBeVisible();

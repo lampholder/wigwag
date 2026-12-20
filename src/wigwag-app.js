@@ -3960,6 +3960,7 @@ class Component extends DCLogic {
     this._onWindowResize = () => { this.measureTableOverflow(); this.measureStatusBarOverflow(); this.measureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.syncTauriFullscreen(); };
     window.addEventListener('resize', this._onWindowResize);
     this.syncTauriFullscreen();
+    this.syncTitleBarChrome();
     this.setupAppearanceControl();
     this._mobileMq = window.matchMedia('(max-width: 640px)');
     this._onMobileMqChange = e => this.setState({ isMobileViewport: e.matches }, () => this.setupAppearanceControl());
@@ -5415,7 +5416,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -10697,7 +10698,7 @@ class Component extends DCLogic {
   // fullscreen animation, whose last resize can land before the window
   // reports its new state.
   syncTauriFullscreen() {
-    if (!this.isTauriWindowedRuntime() || !this.isTauriMacOS()) return;
+    if (!this.isTauriWindowedRuntime()) return;
     const check = () => {
       let p;
       try { p = window.__TAURI__.window.getCurrentWindow().isFullscreen(); } catch (e) { return; }
@@ -10708,6 +10709,25 @@ class Component extends DCLogic {
     check();
     clearTimeout(this._fullscreenRecheck);
     this._fullscreenRecheck = setTimeout(check, 700);
+  }
+  // The windowed desktop app draws its own title bar; full-page
+  // slide-overs start below it, except in fullscreen (and never in the
+  // browser or the widget, which have no window to drag).
+  titleBarOffsetApplies() {
+    return this.isTauriWindowedRuntime() && !ROOM_MODE_CAPABILITIES && !this.state.tauriFullscreen;
+  }
+  // Runs after every render: keeps --chrome-top equal to the title bar's
+  // real height (0 when it doesn't apply), and makes the dimmed title bar
+  // contents inert while a slide-over is open, so Tab stays out of them.
+  syncTitleBarChrome() {
+    const bar = document.querySelector('[data-testid=app-titlebar]');
+    const top = (this.titleBarOffsetApplies() && bar) ? Math.round(bar.getBoundingClientRect().height) + 'px' : '0px';
+    if (this._chromeTop !== top) {
+      this._chromeTop = top;
+      document.documentElement.style.setProperty('--chrome-top', top);
+    }
+    const dim = !!this._titleBarDimmed;
+    document.querySelectorAll('[data-titlebar-dim]').forEach(el => { if (el.inert !== dim) el.inert = dim; });
   }
   onWindowMinimize = () => window.__TAURI__.window.getCurrentWindow().minimize();
   onWindowToggleMaximize = () => window.__TAURI__.window.getCurrentWindow().toggleMaximize();
@@ -16030,6 +16050,14 @@ class Component extends DCLogic {
       isSettingsNotifications: s.mobileSettingsSection === 'notifications' && this.notificationsAvailable(),
       settingsSectionTitle: (settingsSectionDefs.find(d => d.id === s.mobileSettingsSection) || {}).title || ''
     };
+    // Slide-over title bar handoff (8a): in the windowed desktop app a
+    // full-page slide-over starts below the title bar (--chrome-top, see
+    // syncTitleBarChrome), which stays on top, draggable, with everything
+    // but the window controls dimmed and inert.
+    const ruleBuilderVals = this.ruleBuilderVals();
+    const foreignSlideOverVals = this.buildForeignSlideOverVals();
+    const titleBarDimmed = this.titleBarOffsetApplies() && !!(slideOver || note || ruleBuilderVals || foreignSlideOverVals);
+    this._titleBarDimmed = titleBarDimmed;
     return {
       ident,
       switcher,
@@ -17145,9 +17173,12 @@ class Component extends DCLogic {
       onToggleBulkSummaryPopover: this.toggleBulkSummaryPopover,
       bulkSummaryPopoverStyle: 'position:fixed; left:' + s.bulkSummaryAnchorLeft + 'px; max-height:' + s.bulkSummaryMaxHeightPx + 'px; overflow-y:auto; ' + (s.bulkSummaryOpenUpward ? ('bottom:' + s.bulkSummaryAnchorBottomPx + 'px;') : ('top:' + s.bulkSummaryAnchorTopPx + 'px;')),
       fieldEditor, closeFieldEditor: this.closeFieldEditor,
-      ruleBuilder: this.ruleBuilderVals(), closeRuleBuilder: this.closeRuleBuilder,
+      ruleBuilder: ruleBuilderVals, closeRuleBuilder: this.closeRuleBuilder,
       slideOver, closeSlideOver: this.closeSlideOver,
-      foreignSlideOver: this.buildForeignSlideOverVals(),
+      foreignSlideOver: foreignSlideOverVals,
+      titleBarStackStyle: titleBarDimmed ? 'position:relative; z-index:160;' : '',
+      titleBarDimStyle: titleBarDimmed ? 'opacity:0.45; pointer-events:none;' : '',
+      titleBarPassThroughStyle: titleBarDimmed ? 'pointer-events:none;' : '',
       newCommentDraft: s.newCommentDraft,
       onNewCommentChange: e => this.setState({ newCommentDraft: e.target.value }),
       onNewCommentPaste: e => this.handleCommentComposerPaste(e, v => this.setState({ newCommentDraft: v })),

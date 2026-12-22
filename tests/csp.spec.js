@@ -56,7 +56,10 @@ test.describe('Content-Security-Policy (web build)', () => {
     const root = path.join(__dirname, '..');
     const app = fs.readFileSync(path.join(root, 'wigwag.html'), 'utf8');
     const host = fs.readFileSync(path.join(root, 'bridges/wigwag-matrix-host.html'), 'utf8');
-    for (const [html, policyFor] of [[app, csp.appPolicy], [host, csp.hostPolicy]]) {
+    // The app's policy also allows the connector macro sandbox's runner script.
+    const runnerHash = csp.scriptHash(fs.readFileSync(path.join(root, 'src/macro-sandbox-runner.js'), 'utf8'));
+    const appPolicy = hashes => csp.appPolicy(hashes.concat([runnerHash]));
+    for (const [html, policyFor] of [[app, appPolicy], [host, csp.hostPolicy]]) {
       // Up to date: rebuilding would produce exactly what's on disk.
       expect(csp.withCsp(html, policyFor)).toBe(html);
       expect(html).not.toContain("'unsafe-inline'; script-src");

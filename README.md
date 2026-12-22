@@ -29,6 +29,12 @@ fetched anonymously. GitHub sync, notifications and context connectors
 The web pages carry a Content-Security-Policy that enforces this
 (`web-csp.js`, written by `npm run build`).
 
+Nothing a project's data says is run as code. Field rules use wigwag's
+own expression language (see `docs/FORMAT.md`), and a custom connector's
+macro (desktop-only, written by the user) runs in a sandboxed frame with
+no access to wigwag's page, storage or native commands
+(`src/macro-sandbox-runner.js`).
+
 ## The portable object
 
 **`wigwag.html`, and only `wigwag.html`, is the app.** It's one

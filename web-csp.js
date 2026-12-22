@@ -15,6 +15,9 @@ const crypto = require('crypto');
 
 const META_RE = /<meta http-equiv="Content-Security-Policy" content="[^"]*">\n?/g;
 
+function scriptHash(text) {
+  return "'sha256-" + crypto.createHash('sha256').update(text, 'utf8').digest('base64') + "'";
+}
 // sha256 of every inline <script> the browser would execute (no src, and
 // no type or a JavaScript type). Data blocks (application/json, the
 // bundler's __bundler/* and text/x-dc) never execute, so need no hash.
@@ -27,7 +30,7 @@ function inlineScriptHashes(html) {
     if (/\ssrc=/.test(attrs)) continue;
     const type = (attrs.match(/\stype="([^"]*)"/) || [])[1];
     if (type && !/^(text|application)\/(javascript|ecmascript)$|^module$/i.test(type)) continue;
-    out.push("'sha256-" + crypto.createHash('sha256').update(m[2], 'utf8').digest('base64') + "'");
+    out.push(scriptHash(m[2]));
   }
   return [...new Set(out)];
 }
@@ -76,4 +79,4 @@ function withCsp(html, policyFor) {
   return bare.slice(0, at) + '\n<meta http-equiv="Content-Security-Policy" content="' + policy + '">' + bare.slice(at);
 }
 
-module.exports = { inlineScriptHashes, appPolicy, hostPolicy, withCsp, stripCsp };
+module.exports = { scriptHash, inlineScriptHashes, appPolicy, hostPolicy, withCsp, stripCsp };

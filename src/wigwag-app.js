@@ -13,13 +13,19 @@ const {
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, searchMatchQuality, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
-  CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText, compileConnectorMacro,
+  CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, mergeFieldRowEditCount, resolveFieldValueView,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope, EXPORT_TRUST_KEY, lookupSenderTrust, classifySenderTrust, rememberSenderTrust, classifyExportProvenance
 } = window.WigwagCore;
+// The document a custom connector macro runs in (see runMacroInSandbox).
+// Its script is src/macro-sandbox-runner.js, embedded here by the build
+// (which also allows it by hash in the Content-Security-Policy).
+const MACRO_SANDBOX_SCRIPT = /*@macro-sandbox-runner*/'';
+const MACRO_SANDBOX_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>' + MACRO_SANDBOX_SCRIPT + '<\/script></body></html>';
+
 
 // Converts a VAPID public key (base64url, no padding -- the format the
 // web-push library on the relay side emits) into the raw bytes
@@ -6729,12 +6735,63 @@ class Component extends DCLogic {
   // arbitrary user-authored macro can't be assumed idempotent (could be
   // a POST, could have side effects) -- only a timeout guard is
   // appropriate here.
+  //
+  // A macro is the user's own JavaScript, so it runs in a sandbox: a
+  // hidden <iframe sandbox="allow-scripts"> with an opaque origin, which
+  // can't touch wigwag's page, localStorage, IndexedDB (docs, signing
+  // keys) or the desktop's native commands. It gets only what it's handed
+  // -- the record id and this connector's own credential -- and its
+  // fetch() is a stand-in that asks this page to make the request through
+  // the native connector fetch. The result comes back as plain data, and
+  // the frame is removed after every run.
   runConnectorMacro = (macroSource, id, credential) => {
     if (!this.contextConnectorsAvailable()) return Promise.reject(new Error('Custom connectors only run in the desktop app'));
-    const fetchImpl = this.connectorFetchShim();
-    const macroFn = compileConnectorMacro(macroSource)(fetchImpl);
-    return this.withTimeout(macroFn(id, credential), 15000);
+    return this.runMacroInSandbox(macroSource, id, credential, 15000);
   };
+  runMacroInSandbox(macroSource, id, credential, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', 'allow-scripts');
+      frame.setAttribute('data-testid', 'connector-macro-sandbox');
+      frame.style.display = 'none';
+      const token = crypto.randomUUID();
+      const fetchImpl = this.connectorFetchShim();
+      let done = false, timer = null;
+      const finish = (fn, v) => {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        window.removeEventListener('message', onMessage);
+        frame.remove();
+        fn(v);
+      };
+      const reply = msg => { if (!done && frame.contentWindow) frame.contentWindow.postMessage({ ...msg, token }, '*'); };
+      const onMessage = async (e) => {
+        if (e.source !== frame.contentWindow) return;
+        const m = e.data;
+        if (!m || m.token !== token) return;
+        if (m.type === 'fetch') {
+          try {
+            const init = m.init || {};
+            const headers = {};
+            for (const k in (init.headers || {})) headers[String(k)] = String(init.headers[k]);
+            const r = await fetchImpl(String(m.url), { method: String(init.method || 'GET'), headers, body: init.body != null ? String(init.body) : undefined });
+            const body = await r.text();
+            const outHeaders = {};
+            r.headers.forEach((v, k) => { outHeaders[k] = v; });
+            reply({ type: 'fetch-result', reqId: m.reqId, status: r.status, headers: outHeaders, body });
+          } catch (err) {
+            reply({ type: 'fetch-error', reqId: m.reqId, message: String((err && err.message) || err) });
+          }
+        } else if (m.type === 'result') finish(resolve, m.value);
+        else if (m.type === 'error') finish(reject, new Error(m.message));
+      };
+      window.addEventListener('message', onMessage);
+      timer = setTimeout(() => finish(reject, Object.assign(new Error('timed out'), { isTimeout: true })), timeoutMs);
+      frame.onload = () => reply({ type: 'run', macroSource: String(macroSource), id, credential: credential || '' });
+      frame.srcdoc = MACRO_SANDBOX_HTML;
+      document.body.appendChild(frame);
+    });
+  }
   getConnectorCredential = (connectorId) => {
     if (!this.isTauriConnectorRuntime()) return Promise.resolve('');
     console.time('[diag] connector-credential-ipc ' + connectorId);

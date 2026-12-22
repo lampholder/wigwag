@@ -3486,24 +3486,7 @@ test('applyLiveLinkedRules: a Jira custom field (extra) is flattened directly on
   assert.equal(result.values.summary, 'Gold');
 });
 
-test('compileConnectorMacro: compiles an async arrow-function macro source and the returned function is awaitable', async () => {
-  const macro = compileMacroAndRun("async (id, credential) => ({ title: id + ':' + credential, url: '', state: '', extra: {} })", 'ENG-1', 'secret-token');
-  const result = await macro;
-  assert.equal(result.title, 'ENG-1:secret-token');
-});
-
-test('compileConnectorMacro: a thrown error in the macro propagates to the caller (no silent swallow, unlike evalRule)', async () => {
-  const fetchImpl = async () => { throw new Error('network down'); };
-  const factory = core.compileConnectorMacro("async (id, credential) => { await fetch('x'); return {}; }");
-  const macroFn = factory(fetchImpl);
-  await assert.rejects(() => macroFn('id1', 'cred1'), /network down/);
-});
-
-function compileMacroAndRun(macroSource, id, credential) {
-  const factory = core.compileConnectorMacro(macroSource);
-  const fetchImpl = async () => ({ ok: true, status: 200, json: async () => ({}), text: async () => '' });
-  return factory(fetchImpl)(id, credential);
-}
+// Custom connector macros run in a sandboxed frame in the app (runMacroInSandbox), covered by tests/connector-macro-sandbox.spec.js.
 
 // parseGithubTokenExpiryHeader (tracker 1e557816): GitHub's own
 // GitHub-Authentication-Token-Expiration response header isn't nailed

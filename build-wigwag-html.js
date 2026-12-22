@@ -33,7 +33,17 @@ const OUT = 'wigwag.html';
 // 1. Fail fast, before any string surgery.
 execFileSync(process.execPath, ['--check', APP], { stdio: 'inherit' });
 
-const appJs = fs.readFileSync(APP, 'utf8');
+// The custom connector macro sandbox's runner script (see
+// src/macro-sandbox-runner.js) is spliced into the app as a string, and
+// allowed by hash in the page's Content-Security-Policy below.
+const MACRO_RUNNER = 'src/macro-sandbox-runner.js';
+execFileSync(process.execPath, ['--check', MACRO_RUNNER], { stdio: 'inherit' });
+const macroRunner = fs.readFileSync(MACRO_RUNNER, 'utf8');
+if (/<\/script/i.test(macroRunner)) throw new Error(MACRO_RUNNER + ' must not contain a closing script tag');
+const RUNNER_MARKER = "/*@macro-sandbox-runner*/''";
+const appSrc = fs.readFileSync(APP, 'utf8');
+if (appSrc.split(RUNNER_MARKER).length !== 2) throw new Error(APP + ': expected exactly one ' + RUNNER_MARKER);
+const appJs = appSrc.replace(RUNNER_MARKER, () => JSON.stringify(macroRunner));
 const templateSrc = fs.readFileSync(TEMPLATE, 'utf8');
 const shellSrc = fs.readFileSync(SHELL, 'utf8');
 
@@ -71,7 +81,7 @@ if (reDecoded !== decodedDoc) throw new Error('round-trip mismatch -- refusing t
 // same for the widget host page, which isn't generated but whose inline
 // scripts need hashing too -- rewritten in place only if it changed.
 const csp = require('./web-csp.js');
-const finalHtml = csp.withCsp(outHtml, csp.appPolicy);
+const finalHtml = csp.withCsp(outHtml, hashes => csp.appPolicy(hashes.concat([csp.scriptHash(macroRunner)])));
 fs.writeFileSync(OUT, finalHtml);
 console.log('build-wigwag-html: wrote ' + OUT + ' (' + finalHtml.length + ' bytes)');
 const HOST = 'bridges/wigwag-matrix-host.html';

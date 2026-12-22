@@ -21,13 +21,13 @@ const h = require('./helpers.js');
 //      that needed a real http(s) origin, so re-exporting from an
 //      already-exported file:// copy was flatly blocked. The cache needs no
 //      network request at all, so that limitation is gone.
-//   2. At export time, a plain executable <script> (not a data-only tag --
-//      the bundler runtime consumes and removes __bundler/* tags once it's
-//      read them at boot, so a data-only tag, the first approach tried,
-//      never survives long enough for the app's own constructor to read
-//      it) is spliced into a copy of that cached source, right after
-//      <head>, stashing the current milestone's squashed JSONL on
-//      window.__wigwagExportSnapshot.
+//   2. At export time, a non-executing <script type="application/json">
+//      block holding the current milestone's squashed JSONL is spliced into
+//      a copy of that cached source, right after <head>. The same
+//      DOMContentLoaded script reads it onto window.__wigwagExportSnapshot
+//      before the bundler runtime swaps the document (which would drop it),
+//      so the page's Content-Security-Policy needn't allow a new inline
+//      script for every export.
 //
 // download.path() returns an extensionless temp file -- fine for reading
 // its bytes, but Chrome won't parse/execute a file:// document as HTML
@@ -52,7 +52,7 @@ test.describe('Export as HTML', () => {
     expect(download.suggestedFilename()).toMatch(/\.html$/);
 
     const text = fs.readFileSync(await download.path(), 'utf8');
-    const matches = text.match(/<head>\n<script>\/\*wigwag-export-snapshot\*\//g) || [];
+    const matches = text.match(/<head>\n<script type="application\/json" id="wigwag-export-snapshot">/g) || [];
     expect(matches.length).toBe(1);
   });
 
@@ -183,7 +183,7 @@ test.describe('Export as HTML', () => {
     const download = await downloadPromise;
 
     const text = fs.readFileSync(await download.path(), 'utf8');
-    const matches = text.match(/<head>\n<script>\/\*wigwag-export-snapshot\*\//g) || [];
+    const matches = text.match(/<head>\n<script type="application\/json" id="wigwag-export-snapshot">/g) || [];
     expect(matches.length).toBe(1);
   });
 
@@ -241,7 +241,7 @@ test.describe('Export as HTML', () => {
     const download = await reDownloadPromise;
 
     const text = fs.readFileSync(await download.path(), 'utf8');
-    const snapshotMatches = text.match(/<head>\n<script>\/\*wigwag-export-snapshot\*\//g) || [];
+    const snapshotMatches = text.match(/<head>\n<script type="application\/json" id="wigwag-export-snapshot">/g) || [];
     expect(snapshotMatches.length).toBe(1);
     const captureMatches = text.match(/document\.addEventListener\('DOMContentLoaded', function\(\) \{ window\.__wigwagOwnSource/g) || [];
     expect(captureMatches.length).toBe(1);

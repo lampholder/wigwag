@@ -17,7 +17,7 @@ async function squashedExportLines(page) {
     page.locator('[data-testid=btn-export-html]').click(),
   ]);
   const html = require('fs').readFileSync(await dl.path(), 'utf8');
-  const m = html.match(/window\.__wigwagExportSnapshot = ([\s\S]*?);\/\*\/wigwag-export-snapshot\*\//);
+  const m = html.match(/<script type="application\/json" id="wigwag-export-snapshot">([\s\S]*?)<\/script>/);
   if (!m) throw new Error('no embedded snapshot in the HTML export');
   return JSON.parse(m[1]).trim().split('\n').map(l => JSON.parse(l));
 }

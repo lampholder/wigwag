@@ -8,5 +8,9 @@ const path = require('path');
 const src = path.join(__dirname, '..', 'wigwag.html');
 const destDir = path.join(__dirname, 'dist');
 fs.mkdirSync(destDir, { recursive: true });
-fs.copyFileSync(src, path.join(destDir, 'index.html'));
+// The web build's Content-Security-Policy <meta> (web-csp.js) is for
+// wigwag.work; the desktop app's policy belongs in tauri.conf.json, so
+// the tag is stripped from the bundled copy.
+const { stripCsp } = require('../web-csp.js');
+fs.writeFileSync(path.join(destDir, 'index.html'), stripCsp(fs.readFileSync(src, 'utf8')));
 console.log('copied "wigwag.html" -> src-tauri/dist/index.html');

@@ -1102,6 +1102,9 @@ class Component extends DCLogic {
       const secrets = secretsRaw ? JSON.parse(secretsRaw) : null;
       if (secrets && typeof secrets === 'object') localStorage.setItem(SECRETS_KEY, JSON.stringify(scrub(secrets)));
     } catch (e) { console.warn('[tracker] failed to purge stored credentials:', e); }
+    // Context connectors are desktop-only, so any connector configuration
+    // an older browser build saved (custom macros included) goes too.
+    try { localStorage.removeItem(CONNECTED_SOURCES_KEY); } catch (e) {}
     if (purged) this.state.credentialsRemovedNotice = true;
     // A Web Push subscription from an older browser build would keep
     // receiving relay pushes; drop it (the relay then gets "gone" from the
@@ -1567,6 +1570,8 @@ class Component extends DCLogic {
   // which must keep showing a genuinely empty list until something is
   // actually configured (Tom's own "list only configured connectors" ask).
   connectedSourcesForDispatch() {
+    // Browser builds: public GitHub, anonymously, and nothing else.
+    if (!this.contextConnectorsAvailable()) return [this.resolveFetchConnector('__builtin_github')];
     const connectedSources = this.state.connectedSources || [];
     return connectedSources.some(c => c.id === '__builtin_github')
       ? connectedSources
@@ -6423,13 +6428,19 @@ class Component extends DCLogic {
   // Connected Sources (Phase 1) -- mirrors columnWidthsFor/
   // localFieldBindingsFor's own try/catch-JSON-parse shape, but global
   // (no storagePrefKey) since a connector is a cross-project resource.
+  // Browser builds (web, widget) have no context connectors at all: no
+  // configuration is loaded or saved, and the only outside data they reach
+  // is public GitHub issues, through the zero-config stand-in in
+  // connectedSourcesForDispatch.
   loadConnectedSources() {
+    if (!this.contextConnectorsAvailable()) return [];
     try {
       const raw = localStorage.getItem(CONNECTED_SOURCES_KEY);
       return raw ? (JSON.parse(raw).connectors || []) : [];
     } catch (e) { return []; }
   }
   saveConnectedSources(connectors) {
+    if (!this.contextConnectorsAvailable()) return;
     try { localStorage.setItem(CONNECTED_SOURCES_KEY, JSON.stringify({ connectors })); }
     catch (e) { console.warn('[tracker] failed to save connected sources:', e); }
     this.setState({ connectedSources: connectors });
@@ -6458,6 +6469,7 @@ class Component extends DCLogic {
   // fetchJiraData/fetchSalesforceData/fetchGithubData, hardcoded ports of
   // the real bridges/*.js scripts, not a compiled user macro.
   migrateBuiltinConnectors() {
+    if (!this.contextConnectorsAvailable()) return;
     const existing = this.state.connectedSources || [];
     // Live-reported bug: a project that already ran under the earlier,
     // now-superseded macro-based architecture (commits 979593f/e9da646,
@@ -6676,6 +6688,12 @@ class Component extends DCLogic {
   // all, since reqwest has no URL-scope of its own -- see
   // src-tauri/src/connected_sources.rs).
   isTauriConnectorRuntime = () => !!(window.__TAURI__ && window.__TAURI__.core);
+  // Context connectors (custom ones, and every builtin but public GitHub)
+  // are desktop-only: browser builds reach public GitHub issues and
+  // nothing else.
+  // A method, not an arrow field: state initialisation (loadConnectedSources)
+  // calls it before class fields are assigned.
+  contextConnectorsAvailable() { return !!(window.__TAURI__ && window.__TAURI__.core) && !ROOM_MODE_CAPABILITIES; }
   // GitHub project sync (pushing/pulling a project's tracker.jsonl with a
   // GitHub token) is desktop-app only. The web and widget builds never
   // hold credentials of any kind -- they can only fetch public GitHub
@@ -6712,7 +6730,8 @@ class Component extends DCLogic {
   // a POST, could have side effects) -- only a timeout guard is
   // appropriate here.
   runConnectorMacro = (macroSource, id, credential) => {
-    const fetchImpl = this.isTauriConnectorRuntime() ? this.connectorFetchShim() : window.fetch.bind(window);
+    if (!this.contextConnectorsAvailable()) return Promise.reject(new Error('Custom connectors only run in the desktop app'));
+    const fetchImpl = this.connectorFetchShim();
     const macroFn = compileConnectorMacro(macroSource)(fetchImpl);
     return this.withTimeout(macroFn(id, credential), 15000);
   };
@@ -7568,6 +7587,7 @@ class Component extends DCLogic {
   // ambiguity gap resolveRefSystem's own comment already covers, not
   // something this lazy refresh is meant to solve too.
   async ensureGithubRepoConfirmed(connector, matchedId) {
+    if (!this.contextConnectorsAvailable()) return connector; // no credentials to confirm outside desktop
     if (!connector || !matchedId || !matchedId.owner) return connector;
     const repoKey = (matchedId.owner + '/' + matchedId.repo).toLowerCase();
     const already = Array.isArray(connector.confirmedRepos) && connector.confirmedRepos.some(r => (r || '').toLowerCase() === repoKey);
@@ -7803,12 +7823,10 @@ class Component extends DCLogic {
     this.githubCache.set(cacheKey, result);
     return result;
   }
-  // Tracker 97a460ae: same access model as fetchGithubData -- gitlab.com's
-  // REST API sends CORS headers, so a public project's issue/MR fetches
-  // anonymously straight from the browser; a token (optional, read_api
-  // scope) lives in the OS keychain and so only exists inside Tauri,
-  // where the request also goes through connectorFetchShim (no CORS --
-  // which is what makes most self-hosted instances reachable at all).
+  // Tracker 97a460ae. Desktop-only (browser builds reach public GitHub
+  // and nothing else): the request goes through connectorFetchShim (no
+  // CORS, which makes self-hosted instances reachable too), and a token
+  // (optional, read_api scope) lives in the OS keychain.
   // `id` is parseGitlabUrl's {host, project, type, num}; the API URL is
   // built from the CONNECTOR's own instance URL, never the pasted host
   // (connectorMatches/resolveRefSystem already guarantee they agree).
@@ -7818,7 +7836,8 @@ class Component extends DCLogic {
     const credential = await this.getConnectorCredential(connectorId);
     const headers = { Accept: 'application/json' };
     if (credential) headers['PRIVATE-TOKEN'] = credential;
-    const fetchImpl = this.isTauriConnectorRuntime() ? this.connectorFetchShim() : window.fetch.bind(window);
+    if (!this.contextConnectorsAvailable()) throw new Error('GitLab is only available in the desktop app');
+    const fetchImpl = this.connectorFetchShim();
     const res = await fetchImpl(rootUrl + '/api/v4/projects/' + encodeURIComponent(id.project) + '/' + id.type + '/' + id.num, { headers });
     if (!res.ok) {
       let message = '';
@@ -8228,6 +8247,7 @@ class Component extends DCLogic {
     if (fetchCache && fetchCache.has(cacheKey)) return fetchCache.get(cacheKey);
     let data, href;
     const kind = connector && connector.kind;
+    if (kind !== 'github' && !this.contextConnectorsAvailable()) throw new Error('Only public GitHub issues can be fetched outside the desktop app');
     if (kind === 'github') {
       connector = await this.ensureGithubRepoConfirmed(connector, matchedId);
       data = await this.withRetry(() => this.fetchGithubData(matchedId.owner, matchedId.repo, matchedId.num, true, connector.id), { onRetry });
@@ -12251,9 +12271,15 @@ class Component extends DCLogic {
     // squashed JSONL payload itself could easily contain a literal
     // semicolon (prose, comments, titles) that would otherwise truncate a
     // naive non-greedy match early.
-    const stripped = ownHtml.replace(/<script>\/\*wigwag-export-snapshot\*\/[\s\S]*?\/\*\/wigwag-export-snapshot\*\/<\/script>\s*/g, '');
+    // Data, not code: a non-executing JSON block the page reads at load
+    // (see the DOMContentLoaded script in wigwag-shell.html), so the
+    // page's Content-Security-Policy doesn't have to allow a new inline
+    // script for every export. Older exports carried an executable one.
+    const stripped = ownHtml
+      .replace(/<script>\/\*wigwag-export-snapshot\*\/[\s\S]*?\/\*\/wigwag-export-snapshot\*\/<\/script>\s*/g, '')
+      .replace(/<script type="application\/json" id="wigwag-export-snapshot">[\s\S]*?<\/script>\s*/g, '');
     const snapshotJson = JSON.stringify(this.buildSourceText('squashed')).replace(/<\//g, '<\\u002F');
-    const snapshotScript = '<script>/*wigwag-export-snapshot*/window.__wigwagExportSnapshot = ' + snapshotJson + ';/*\/wigwag-export-snapshot*/<\/script>\n';
+    const snapshotScript = '<script type="application/json" id="wigwag-export-snapshot">' + snapshotJson + '<\/script>\n';
     const headIdx = stripped.indexOf('<head>');
     if (headIdx === -1) throw new Error('could not find <head> in this page\'s own source');
     const insertAt = headIdx + '<head>'.length;
@@ -15496,7 +15522,7 @@ class Component extends DCLogic {
       // somewhere its framing doesn't admit" confusion Tom already
       // flagged once this session for the old per-project toggle.
       { id: 'aiClients', label: 'AI Clients', title: 'AI Clients', blurb: 'Shared across every identity on this device -- not scoped to this one. Lets an AI assistant (e.g. Claude desktop) read and act on whichever projects you share with it, once you grant access per project.', configured: s.aiClients.some(c => !c.revoked) }
-    ].filter(d => (d.id !== 'remoteDataStores' || this.githubSyncAvailable()) && (d.id !== 'notifications' || this.notificationsAvailable()));
+    ].filter(d => (d.id !== 'remoteDataStores' || this.githubSyncAvailable()) && (d.id !== 'notifications' || this.notificationsAvailable()) && (d.id !== 'connectedDataSources' || this.contextConnectorsAvailable()));
     const activeSettingsSectionId = settingsSectionDefs.some(d => d.id === s.settingsSection) ? s.settingsSection : 'identity';
     const currentSettingsSectionDef = settingsSectionDefs.find(d => d.id === activeSettingsSectionId) || settingsSectionDefs[0];
     const ident = {

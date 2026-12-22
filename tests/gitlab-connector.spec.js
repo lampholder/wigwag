@@ -132,19 +132,17 @@ test.describe('GitLab built-in connector (desktop app)', () => {
 });
 
 test.describe('GitLab built-in connector (plain browser)', () => {
-  test('a public gitlab.com issue resolves anonymously with a direct fetch, no desktop app needed', async ({ page }) => {
+  // Context connectors are desktop-only: a browser build reaches public
+  // GitHub issues and nothing else, even with GitLab configuration left
+  // in storage by an older build (deleted at boot).
+  test('a gitlab.com link pasted in the browser makes no request to GitLab', async ({ page }) => {
     await seedGitlab(page);
-    let seenUrl = null, seenToken = 'unset';
-    await page.route('https://gitlab.com/api/v4/**', route => {
-      seenUrl = route.request().url();
-      seenToken = route.request().headers()['private-token'];
-      route.fulfill({ status: 200, contentType: 'application/json', body: ISSUE_JSON, headers: { 'access-control-allow-origin': '*' } });
-    });
+    let requests = 0;
+    await page.route('https://gitlab.com/**', route => { requests++; route.fulfill({ status: 200, contentType: 'application/json', body: ISSUE_JSON }); });
     await h.gotoTracker(page);
     await pasteInto(page, 'https://gitlab.com/gitlab-org/gitlab/-/issues/123');
-    await h.waitForFieldResolved(page, 3, 'linked');
-    await expect(h.fieldCell(page, 3, 'linked')).toContainText('Tanuki issue title');
-    expect(seenUrl).toBe('https://gitlab.com/api/v4/projects/gitlab-org%2Fgitlab/issues/123');
-    expect(seenToken).toBeUndefined();
+    await page.waitForTimeout(1000);
+    expect(requests).toBe(0);
+    await expect(h.fieldCell(page, 3, 'linked')).not.toContainText('Tanuki issue title');
   });
 });

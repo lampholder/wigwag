@@ -20,6 +20,15 @@ npm run serve   # http://localhost:8933/
 The very first open starts genuinely blank; use "+ New project" or paste
 in a `.jsonl` export to load a real dataset.
 
+## Browser versus desktop
+
+The browser builds (the web app and the Element widget) hold no
+credentials and reach exactly one outside service: public GitHub issues,
+fetched anonymously. GitHub sync, notifications and context connectors
+(custom connectors, GitLab, Jira, Salesforce) are desktop-only (`src-tauri/`).
+The web pages carry a Content-Security-Policy that enforces this
+(`web-csp.js`, written by `npm run build`).
+
 ## The portable object
 
 **`wigwag.html`, and only `wigwag.html`, is the app.** It's one

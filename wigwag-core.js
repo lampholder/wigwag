@@ -2861,7 +2861,10 @@ function isEmptyBoundValue(v) {
 // file has no access to component state -- same precedent this function
 // already followed before the fieldRef-unification redesign; a 4th
 // builtin would need updating both places, same as today.
-const BUILTIN_TAURI_GATED = { github: false, gitlab: false, jira: true, salesforce: true };
+// Browser builds (web, widget) reach public GitHub issues and nothing else
+// (Tom, 2026-12-22): every other builtin, and every custom connector, is
+// desktop-only.
+const BUILTIN_TAURI_GATED = { github: false, gitlab: true, jira: true, salesforce: true };
 const BUILTIN_CREDENTIAL_REQUIRED = { github: false, gitlab: false, jira: true, salesforce: true };
 // `.kind` ('github'/'jira'/'salesforce', undefined for a plain macro
 // connector) is the single source of truth for which real integration

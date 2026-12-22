@@ -36,45 +36,19 @@ async function openBlankConnectorForm(page) {
 }
 
 test.describe('Connected Sources (Phase 1): Settings UI', () => {
-  // All 3 built-ins retired their own proxy-relay bridges in favour of
-  // the in-process keychain mechanism, Tauri-only (same CORS/keychain
-  // constraint custom connectors already have) -- see
-  // ensureBuiltinConnectors, BUILTIN_INTEGRATIONS, docs/EDITING.md.
-  // GitHub is the one built-in that isn't Tauri-gated -- api.github.com
-  // sends CORS headers permitting a direct, anonymous browser fetch
-  // (same reach it always had pre-retirement), so its row stays enabled
-  // with a real Edit affordance even outside Tauri; only Jira/Salesforce
-  // (no general CORS allowance, and both require a keychain credential
-  // to do anything at all) show disabled with the note.
-  test('outside Tauri, all 3 built-ins still show (not hidden); GitHub stays enabled (anonymous access works), Jira/Salesforce are disabled with a note, and there\'s no "+ Add source" affordance', async ({ page }) => {
+  // Context connectors are a desktop-only feature: browser builds (web,
+  // widget) reach public GitHub issues and nothing else, have no
+  // Context connectors settings at all, and drop any connector
+  // configuration an older browser build saved.
+  test('outside Tauri there is no Context connectors section, and saved connector configuration is deleted at boot', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
     await h.gotoTracker(page);
-    await h.openSettingsSection(page, 'connectedDataSources');
-
-    const rows = page.locator('[data-testid=connected-source-row]');
-    await expect(rows).toHaveCount(3);
-    const githubRow = rows.nth(0), jiraRow = rows.nth(1), salesforceRow = rows.nth(2);
-    await expect(githubRow).toContainText('GitHub');
-    await expect(jiraRow).toContainText('Jira');
-    await expect(salesforceRow).toContainText('Salesforce');
-    for (const row of [githubRow, jiraRow, salesforceRow]) await expect(row).toContainText('Built-in');
-
-    await expect(githubRow.locator('[data-testid=btn-edit-connected-source]')).not.toHaveCount(0);
-    await expect(githubRow.locator('[data-testid=connected-source-disabled-note]')).toHaveCount(0);
-
-    for (const row of [jiraRow, salesforceRow]) {
-      await expect(row.locator('[data-testid=btn-edit-connected-source]')).toHaveCount(0);
-      await expect(row.locator('[data-testid=connected-source-disabled-note]')).toHaveText('Requires the desktop app');
-    }
-    await expect(page.locator('[data-testid=btn-add-connected-source]')).toHaveCount(0);
+    expect(await page.evaluate(k => localStorage.getItem(k), 'git_native_tracker_connected_sources_v1')).toBeNull();
+    await h.openSettings(page);
+    await expect(page.locator('[data-testid=settings-nav-item][data-section-id=identity]')).toHaveCount(1);
+    await expect(page.locator('[data-testid=settings-nav-item][data-section-id=connectedDataSources]')).toHaveCount(0);
   });
 
-  // Built-ins get the same row shape in the list as a custom connector,
-  // but a plain small modal (not the custom connector editor's bigger
-  // sliding chrome -- too little content here to earn that treatment)
-  // with their own FIELDS -- root URL/username/credential, a real brand
-  // logo instead of a glyph/color picker, no macro/patterns/test/delete
-  // (they're real, hardcoded integrations, not user-authored JS).
   test('editing the built-in Jira connector opens its own real-config editor (root URL/username/credential, real logo, no macro), and changes persist with the key unchanged', async ({ page }) => {
     await stubTauri(page);
     await h.seedAllBuiltinConnectors(page);
@@ -111,6 +85,7 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
 
   test('editing the built-in GitHub connector shows no username field (not needed for PAT auth), same small-modal chrome as Jira/Salesforce', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page); // no Tauri needed -- GitHub's own row is enabled either way
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=connected-source-row]', { hasText: 'GitHub' }).locator('[data-testid=btn-edit-connected-source]').click();
@@ -131,6 +106,7 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
   // resolving across a rename).
   test('a built-in connector\'s name is editable, defaults sensibly, and renaming never touches its stable key', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=connected-source-row]', { hasText: 'GitHub' }).locator('[data-testid=btn-edit-connected-source]').click();
@@ -151,6 +127,7 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
 
   test('a built-in connector\'s name can\'t be saved blank', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=connected-source-row]', { hasText: 'GitHub' }).locator('[data-testid=btn-edit-connected-source]').click();
@@ -541,6 +518,7 @@ test.describe('Connected Sources (Phase 1): Settings UI', () => {
   // (isBuiltin is "does a row exist", not a fixed-id special case).
   test('deleting the built-in GitHub connector removes it from the list; an issue already linked through it keeps its display text, with the link no longer treated as live', async ({ page }) => {
     await h.seedBuiltinConfig(page, 'github', { rootUrl: 'https://api.github.com' });
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page);
     const doc = await h.readActiveMilestoneDoc(page);
     const issue = doc.issues[0];
@@ -810,6 +788,7 @@ test.describe('GitHub Alias (internal ticket id for a repo, resolved with this c
 
   test('setting an alias pattern + repo round-trips through edit', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
 
@@ -831,6 +810,7 @@ test.describe('GitHub Alias (internal ticket id for a repo, resolved with this c
 
   test('an alias pattern with no capturing group shows an inline error and blocks Save, without blocking the rest of the form', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=connected-source-row]', { hasText: 'GitHub' }).locator('[data-testid=btn-edit-connected-source]').click();
@@ -856,6 +836,7 @@ test.describe('GitHub Alias (internal ticket id for a repo, resolved with this c
 
   test('only one of alias pattern/repo filled in shows an inline error and blocks Save', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=connected-source-row]', { hasText: 'GitHub' }).locator('[data-testid=btn-edit-connected-source]').click();
@@ -869,6 +850,7 @@ test.describe('GitHub Alias (internal ticket id for a repo, resolved with this c
 
   test('leaving both alias fields blank (the ordinary case) is valid and saves normally', async ({ page }) => {
     await h.seedAllBuiltinConnectors(page);
+    await h.stubTauriConnectorRuntime(page); // context connectors are desktop-only
     await h.gotoTracker(page);
     await h.openSettingsSection(page, 'connectedDataSources');
     await page.locator('[data-testid=connected-source-row]', { hasText: 'GitHub' }).locator('[data-testid=btn-edit-connected-source]').click();

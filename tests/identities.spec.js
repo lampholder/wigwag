@@ -67,8 +67,10 @@ test.describe('Single identity: breadcrumb still renders, migration labels it "P
   // under the new design is the opposite of this test's old name: a
   // fresh identity's connector list staying genuinely EMPTY, not
   // getting a Jira row for free.
-  test('a fresh identity with nothing configured shows no built-in connector rows at all', async ({ page }) => {
-    await h.openSettingsSection(page, 'connectedDataSources');
+  test('a fresh identity in the browser has no Context connectors section at all (desktop-only)', async ({ page }) => {
+    await h.openSettings(page);
+    await expect(page.locator('[data-testid=settings-nav-item][data-section-id=identity]')).toHaveCount(1);
+    await expect(page.locator('[data-testid=settings-nav-item][data-section-id=connectedDataSources]')).toHaveCount(0);
     await expect(page.locator('[data-testid=connected-source-row]')).toHaveCount(0);
   });
 });

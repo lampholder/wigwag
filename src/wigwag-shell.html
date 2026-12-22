@@ -64,7 +64,7 @@
       if (style) style.remove();
     };
   })();</script>
-  <script>document.addEventListener('DOMContentLoaded', function() { window.__wigwagOwnSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML; });</script>
+  <script>document.addEventListener('DOMContentLoaded', function() { window.__wigwagOwnSource = '<!DOCTYPE html>\n' + document.documentElement.outerHTML; var snap = document.getElementById('wigwag-export-snapshot'); if (snap) { try { window.__wigwagExportSnapshot = JSON.parse(snap.textContent); } catch (e) {} } });</script>
   <script>window.WigwagCore = (function() {
   var module = { exports: {} };
 // wigwag's shared, environment-agnostic state/data core -- Phase 1 of the
@@ -2930,7 +2930,10 @@ function isEmptyBoundValue(v) {
 // file has no access to component state -- same precedent this function
 // already followed before the fieldRef-unification redesign; a 4th
 // builtin would need updating both places, same as today.
-const BUILTIN_TAURI_GATED = { github: false, gitlab: false, jira: true, salesforce: true };
+// Browser builds (web, widget) reach public GitHub issues and nothing else
+// (Tom, 2026-12-22): every other builtin, and every custom connector, is
+// desktop-only.
+const BUILTIN_TAURI_GATED = { github: false, gitlab: true, jira: true, salesforce: true };
 const BUILTIN_CREDENTIAL_REQUIRED = { github: false, gitlab: false, jira: true, salesforce: true };
 // `.kind` ('github'/'jira'/'salesforce', undefined for a plain macro
 // connector) is the single source of truth for which real integration
@@ -6862,19 +6865,10 @@ document.addEventListener('DOMContentLoaded', async function() {
     // The manifest bytes are ours; SRI protects against CDN compromise, not this.
     template = template.replace(/\s+integrity="[^"]*"/gi, '').replace(/\s+crossorigin="[^"]*"/gi, '');
 
-    const resourceScript = '<script>window.__resources = ' +
-      JSON.stringify(resourceMap).replace(/<\//g, '<\\/') +
-      ';</' + 'script>';
-    // Inject after <head> so the DOCTYPE stays first; prepending the script
-    // would push the parser into quirks mode. DOMParser always emits a <head>
-    // (synthesizing one if the source HTML omitted it) but may carry
-    // attributes through, so match the full opening tag. slice() rather than
-    // replace() keeps us clear of $-pattern substitution in resourceScript.
-    const headOpen = template.match(/<head[^>]*>/i);
-    if (headOpen) {
-      const i = headOpen.index + headOpen[0].length;
-      template = template.slice(0, i) + resourceScript + template.slice(i);
-    }
+    // Set directly rather than injected as an inline <script>: its text
+    // holds this load's random blob URLs, so the page's Content-Security-
+    // Policy could never allow it by hash (window survives the swap below).
+    window.__resources = resourceMap;
 
     // Parse the template and swap the root element. Scripts inserted via
     // DOMParser/replaceWith are inert per spec — re-create each with

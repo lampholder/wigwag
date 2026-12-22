@@ -3964,7 +3964,9 @@ test('buildSource: a GitLab ref fills source.gitlab; a custom connector keyed "g
 });
 test('builtinKindConfigured: GitLab needs only an instance URL; an unknown kind still needs a credential', () => {
   assert.equal(core.builtinKindConfigured({ kind: 'gitlab', rootUrl: 'https://gitlab.com' }), true);
-  assert.equal(core.builtinKindReachable({ kind: 'gitlab', rootUrl: 'https://gitlab.com' }, { tauriConnectorRuntime: false }), true);
+  // GitLab, like every context connector, is desktop-only; browser builds reach public GitHub alone.
+  assert.equal(core.builtinKindReachable({ kind: 'gitlab', rootUrl: 'https://gitlab.com' }, { tauriConnectorRuntime: false }), false);
+  assert.equal(core.builtinKindReachable({ kind: 'gitlab', rootUrl: 'https://gitlab.com' }, { tauriConnectorRuntime: true }), true);
   assert.equal(core.builtinKindConfigured({ kind: 'mystery', rootUrl: 'https://x' }), false);
 });
 

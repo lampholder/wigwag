@@ -903,10 +903,12 @@ outside every export/sync path (the same "never read by `persist()`/
 (fieldDefs, localFieldBindings)` overlays this local map onto the
 portable `fieldDefs` at evaluation/render time only.
 
-**Shared bindings are not supported, and are never evaluated.** A binding
-is code: `rule`, every `ruleRows` condition and any `=`-prefixed THEN
-value are compiled with `new Function` and run with full access to the
-app (its storage, the signing key, tokens). So a binding may only come
+**Shared bindings are not supported, and are never evaluated.** A
+binding's `rule`, its `ruleRows` conditions and any `=`-prefixed THEN
+value are expressions in wigwag's own rule language (below), so a rule
+can no longer run code. Shared bindings still stay out: which rules apply
+on a device is that device's choice, and a rule written for someone
+else's connectors would read the wrong data. So a binding may only come
 from this device's own local store, which only the local user's own edits
 write. If binding keys (`FIELD_BINDING_KEYS`) turn up in shared data —
 a project-scope entry from a room, a `.jsonl`, an import or merge, or an
@@ -916,6 +918,23 @@ entry written before bindings went local — they are dropped, not run:
 the local overlay. History itself is never rewritten; the keys simply
 have no effect. A field that was bound that way reads as an ordinary,
 unbound field until someone binds it locally on their own device.
+
+**The rule language.** Rules are parsed and interpreted by
+`wigwag-core.js` (`parseRuleExpression`/`evaluateRuleExpression`), never
+compiled to JavaScript, so nothing a rule says can reach the page, its
+storage, the network or native commands. It reads like a JavaScript
+expression, limited to: literals (numbers, quoted strings, `true` `false`
+`null` `undefined`, `[lists]`); the names `source`, `values` and a
+lambda's parameters; property access `a.b` `a?.b` `a[i]` (own properties
+only, plus `.length`; `__proto__`, `constructor` and `prototype` never
+resolve); the operators `! - + * / %`, comparisons, `&& || ??` and
+`a ? b : c`; the functions `S` (lowercased text), `String`, `Number`,
+`Boolean`, `Object.keys`, `Object.values`, `matches(text, pattern)` and
+`new RegExp(pattern, flags).test(text)`; and a fixed list of text and
+list methods (`includes`, `startsWith`, `slice`, `split`, `some`, `map`,
+`filter`, `join` and so on), whose callbacks are lambdas such as
+`x => S(x) === "bug"`. Anything else is a syntax or runtime error, shown
+in the rule editor.
 
 Editing a binding writes **only** to this local store — no
 `projectHistory` entry, since none of label/type/options changed. The

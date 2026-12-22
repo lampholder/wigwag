@@ -4312,3 +4312,69 @@ test('unionByKey: a copy that kept its signing key beats one that lost it', () =
   const u2 = { ...u1, value: 'y' };
   assert.deepEqual(core.unionByKey([u1], [u2], core.entryKey), [u1]);
 });
+
+// --- The rule expression language (no eval) ---
+test('rule language: the expressions rules actually use evaluate like JavaScript', () => {
+  const source = { github: { labels: ['Bug', 'p1'], status: 'Open', description: 'hello world', count: 3 }, jira: null, text: 'abc' };
+  const values = { title: 'T', tags: ['x'] };
+  const run = r => core.runRuleOrThrow(r, source, values);
+  assert.equal(run('source.github.labels.includes("Bug")'), true);
+  assert.equal(run('source.github?.labels?.some(x => String(x).toLowerCase() === "bug")'), true);
+  assert.equal(run('source.jira ? source.jira.status : null'), null);
+  assert.equal(run('source.jira?.status.anything.at.all'), undefined);
+  assert.equal(run('S(source.github.status) === "open" ? "Done" : "Not done"'), 'Done');
+  assert.equal(run('new RegExp("^HEL", "i").test(S(source.github.description))'), true);
+  assert.equal(run('matches(source.text, "B")'), true);
+  assert.equal(run('!(source.text ?? "").length'), false);
+  assert.equal(run('source.github.description.slice(0, 5)'), 'hello');
+  assert.equal(run('source.github.count * 2 + 1'), 7);
+  assert.equal(run('[1, 2, 3].filter(x => x > 1).length'), 2);
+  assert.equal(run('source.github.labels.map((x, i) => x + i).join(",")'), 'Bug0,p11');
+  assert.equal(run('values.tags[0]'), 'x');
+  assert.deepEqual(run('["a", "b"]'), ['a', 'b']);
+  assert.equal(run('1 ?.5 : 2'), 0.5);
+  assert.deepEqual(run('Object.keys(source.github)'), ['labels', 'status', 'description', 'count']);
+  assert.equal(run('Object.values(values).length'), 2);
+  assert.deepEqual(run('Object.keys(null)'), []);
+});
+
+test('rule language: rules compiled from rows (including the old regex form) evaluate', () => {
+  const def = { type: 'select', options: [{ id: 'o1', label: 'Bug' }, { id: 'o2', label: 'Other' }] };
+  const rows = [
+    { criteria: [{ subject: 'source.github.labels', op: 'includes', operand: 'BUG' }], then: 'o1' },
+    { criteria: [{ subject: 'source.github.title', op: 'matches', operand: '^fix' }], then: 'o2' }
+  ];
+  const rule = core.compileRuleRows(rows, null, def);
+  assert.equal(core.evalRule(rule, { github: { labels: ['bug'], title: '' } }, {}), 'Bug');
+  assert.equal(core.evalRule(rule, { github: { labels: [], title: 'Fix it' } }, {}), 'Other');
+  assert.equal(core.evalRule(rule, { github: { labels: [], title: 'nope' } }, {}), null);
+});
+
+test('rule language: nothing a rule says can reach the page, globals, prototypes or code', () => {
+  globalThis.__ruleEscaped = false;
+  const tries = [
+    'window', 'globalThis', 'fetch("https://x")', 'source.constructor', 'source.__proto__',
+    'source["__proto__"]', 'source.text.constructor', '"".constructor.constructor("globalThis.__ruleEscaped = true")()',
+    'source.github.labels.constructor.constructor("globalThis.__ruleEscaped = true")()',
+    '(function(){ globalThis.__ruleEscaped = true })()', 'eval("1")', 'Function("return 1")', 'new Function("x")',
+    'source.github.labels.map(x => globalThis)', '"a".replace("a", x => (globalThis.__ruleEscaped = true))', 'this', 'import("x")',
+    'source.text = 1', '`template`'
+  ];
+  const source = { github: { labels: ['a'] }, text: 'abc' };
+  for (const r of tries) {
+    let v; try { v = core.runRuleOrThrow(r, source, {}); } catch (e) { v = 'error'; }
+    assert.ok(v === 'error' || v === undefined, r + ' gave ' + String(v));
+  }
+  assert.equal(globalThis.__ruleEscaped, false);
+  delete globalThis.__ruleEscaped;
+});
+
+test('rule language: syntax errors are reported, and evalRule never throws', () => {
+  assert.equal(core.ruleSyntaxErrorMessage('source.github.status'), '');
+  assert.match(core.ruleSyntaxErrorMessage('source.github.'), /Expected a property name/);
+  assert.match(core.ruleSyntaxErrorMessage('a ? b'), /Expected ":"/);
+  assert.match(core.ruleSyntaxErrorMessage(''), /Empty expression/);
+  assert.equal(core.evalRule('source.nope.deeper', { }, {}), undefined);
+  assert.equal(core.evalRule(')(', {}, {}), undefined);
+  assert.throws(() => core.runRuleOrThrow('source.github.labels.contains("x")', { github: { labels: [] } }, {}), /contains is not a function/);
+});

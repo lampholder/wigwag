@@ -2449,12 +2449,11 @@ function coerceFieldValue(def, v) {
   }
   return v;
 }
-// A bound field's binding keys. A binding is code: `rule`, every
-// `ruleRows` condition, and any "=expr" THEN value are compiled with
-// new Function and run with full access to this window (storage,
-// signing key, tokens). So a binding may only ever come from THIS
-// device's own LOCAL_FIELD_BINDINGS_KEY, which only this user's own
-// edits write. One that arrives in shared data -- projectHistory from a
+// A bound field's binding keys. Rules are interpreted by the rule
+// language (parseRuleExpression), never run as code, but which rules
+// apply is still each device's own choice: a binding may only ever come
+// from THIS device's own LOCAL_FIELD_BINDINGS_KEY, which only this
+// user's own edits write. One that arrives in shared data -- projectHistory from a
 // room, a .jsonl, an import or merge, or an old pre-split entry -- is
 // dropped, never evaluated: shared bindings aren't supported at all.
 const FIELD_BINDING_KEYS = ['linkedSourceId', 'rule', 'ruleRows', 'ruleFallback'];
@@ -2806,11 +2805,308 @@ function buildSource(issue, linkedSourceId, connectedSources) {
   for (const k of connectorSlotKeys(src, resolved.kind)) source[k] = picked;
   return source;
 }
+// --- The rule expression language ---------------------------------------
+// Field rules (a bound field's advanced-mode expression, an "=expr" THEN
+// value, and the text compileRuleRows produces from row conditions) are
+// parsed and interpreted here -- never compiled to JavaScript. It reads
+// like a JavaScript expression, but only this subset exists:
+//   literals    numbers, "strings" / 'strings', true false null undefined,
+//               [lists]
+//   names       source, values, and a lambda's own parameters
+//   access      a.b  a?.b  a[i]  a?.[i] -- own properties only (plus
+//               .length on text and lists); __proto__, constructor and
+//               prototype never resolve
+//   operators   ! - + * / %  === !== == != < <= > >=  && || ??  a ? b : c
+//   functions   S(x) (lowercased text), String(x), Number(x), Boolean(x),
+//               Object.keys(x), Object.values(x) (own properties only),
+//               matches(text, pattern) (case-insensitive regex test), and
+//               new RegExp(pattern, flags) whose only method is .test()
+//   methods     a fixed list per type (RULE_METHODS below); list methods
+//               that take a function take a lambda: x => ...  (x, i) => ...
+// Anything else is a syntax error at parse time, or a runtime error, and
+// nothing the rule says can reach the page, its storage or the network.
+class RuleError extends Error {}
+const RULE_BLOCKED_PROPS = new Set(['__proto__', 'constructor', 'prototype', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__']);
+const RULE_FUNCTIONS = {
+  S: v => S(v),
+  String: v => String(v),
+  Number: v => Number(v),
+  Boolean: v => Boolean(v),
+  matches: (text, pattern) => new RegExp(String(pattern), 'i').test(String(text == null ? '' : text)),
+  'Object.keys': o => (o && typeof o === 'object' && !(o instanceof RegExp)) ? Object.keys(o).filter(k => !RULE_BLOCKED_PROPS.has(k)) : [],
+  'Object.values': o => (o && typeof o === 'object' && !(o instanceof RegExp)) ? Object.keys(o).filter(k => !RULE_BLOCKED_PROPS.has(k)).map(k => o[k]) : []
+};
+// Methods by receiver type. A callback method's arguments are evaluated
+// as lambdas, not values.
+const RULE_METHODS = {
+  string: new Set(['toLowerCase', 'toUpperCase', 'trim', 'trimStart', 'trimEnd', 'includes', 'startsWith', 'endsWith',
+    'indexOf', 'lastIndexOf', 'slice', 'substring', 'split', 'replace', 'replaceAll', 'padStart', 'padEnd', 'charAt', 'at', 'concat', 'toString']),
+  array: new Set(['includes', 'indexOf', 'some', 'every', 'map', 'filter', 'find', 'findIndex', 'join', 'slice', 'concat', 'at', 'flat']),
+  number: new Set(['toFixed', 'toString']),
+  boolean: new Set(['toString']),
+  regexp: new Set(['test'])
+};
+const RULE_CALLBACK_METHODS = new Set(['some', 'every', 'map', 'filter', 'find', 'findIndex']);
+const RULE_MAX_DEPTH = 200;
+
+function tokenizeRule(src) {
+  const toks = [];
+  let i = 0;
+  const n = src.length;
+  const PUNCT = ['===', '!==', '?.[', '?.(', '...', '=>', '==', '!=', '<=', '>=', '&&', '||', '??', '?.',
+    '(', ')', '[', ']', ',', '.', '?', ':', '!', '+', '-', '*', '/', '%', '<', '>'];
+  while (i < n) {
+    const c = src[i];
+    if (/\s/.test(c)) { i++; continue; }
+    if (/[0-9]/.test(c) || (c === '.' && /[0-9]/.test(src[i + 1] || ''))) {
+      const m = /^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/.exec(src.slice(i));
+      toks.push({ t: 'num', v: Number(m[0]), at: i }); i += m[0].length; continue;
+    }
+    if (c === '"' || c === "'") {
+      let j = i + 1, out = '';
+      while (j < n && src[j] !== c) {
+        if (src[j] === '\\') {
+          const e = src[j + 1];
+          if (e === 'u') { const hex = src.slice(j + 2, j + 6); if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new RuleError('Bad \\u escape at ' + j); out += String.fromCharCode(parseInt(hex, 16)); j += 6; continue; }
+          out += ({ n: '\n', t: '\t', r: '\r', '0': '\0' })[e] !== undefined ? ({ n: '\n', t: '\t', r: '\r', '0': '\0' })[e] : e;
+          j += 2; continue;
+        }
+        out += src[j++];
+      }
+      if (j >= n) throw new RuleError('Unterminated string starting at ' + i);
+      toks.push({ t: 'str', v: out, at: i }); i = j + 1; continue;
+    }
+    if (/[A-Za-z_$]/.test(c)) {
+      const m = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(src.slice(i));
+      toks.push({ t: 'id', v: m[0], at: i }); i += m[0].length; continue;
+    }
+    const p = PUNCT.find(s => src.startsWith(s, i));
+    if (!p) throw new RuleError('Unexpected "' + c + '" at ' + i);
+    // "?." followed by a digit is a ternary and a number (a?.5:1), not chaining.
+    if (p === '?.' && /[0-9]/.test(src[i + 2] || '')) { toks.push({ t: 'p', v: '?', at: i }); i += 1; continue; }
+    toks.push({ t: 'p', v: p, at: i }); i += p.length;
+  }
+  toks.push({ t: 'eof', at: n });
+  return toks;
+}
+
+function parseRuleExpression(src) {
+  const toks = tokenizeRule(String(src == null ? '' : src));
+  let pos = 0, depth = 0;
+  const peek = (o = 0) => toks[pos + o];
+  const is = (v) => peek().t === 'p' && peek().v === v;
+  const isId = (v) => peek().t === 'id' && peek().v === v;
+  const fail = (msg) => { throw new RuleError(msg + ' at ' + peek().at); };
+  const expect = (v) => { if (!is(v)) fail('Expected "' + v + '"'); pos++; };
+  const enter = () => { if (++depth > RULE_MAX_DEPTH) fail('Expression too deeply nested'); };
+  const leave = () => { depth--; };
+
+  function expression() { enter(); const e = conditional(); leave(); return e; }
+  function conditional() {
+    // A lambda: x => ...  or  (x, i) => ...
+    if (peek().t === 'id' && peek(1).t === 'p' && peek(1).v === '=>') {
+      const name = peek().v; pos += 2; return { k: 'lambda', params: [name], body: expression() };
+    }
+    if (is('(')) {
+      let j = pos + 1; const params = [];
+      while (toks[j].t === 'id' && toks[j + 1].t === 'p' && (toks[j + 1].v === ',' || toks[j + 1].v === ')')) {
+        params.push(toks[j].v); j += 2; if (toks[j - 1].v === ')') break;
+      }
+      if (toks[j - 1] && toks[j - 1].v === ')' && toks[j].t === 'p' && toks[j].v === '=>') { pos = j + 1; return { k: 'lambda', params, body: expression() }; }
+      if (toks[pos + 1].t === 'p' && toks[pos + 1].v === ')' && toks[pos + 2].t === 'p' && toks[pos + 2].v === '=>') { pos += 3; return { k: 'lambda', params: [], body: expression() }; }
+    }
+    const test = binary(0);
+    if (is('?')) { pos++; const a = expression(); expect(':'); const b = expression(); return { k: 'cond', test, a, b }; }
+    return test;
+  }
+  const LEVELS = [['??'], ['||'], ['&&'], ['===', '!==', '==', '!='], ['<', '<=', '>', '>='], ['+', '-'], ['*', '/', '%']];
+  function binary(level) {
+    if (level >= LEVELS.length) return unary();
+    let left = binary(level + 1);
+    while (peek().t === 'p' && LEVELS[level].includes(peek().v)) {
+      const op = toks[pos++].v; const right = binary(level + 1);
+      left = { k: 'bin', op, left, right };
+    }
+    return left;
+  }
+  function unary() {
+    if (is('!') || is('-') || is('+')) { const op = toks[pos++].v; enter(); const arg = unary(); leave(); return { k: 'un', op, arg }; }
+    return postfix();
+  }
+  function args() {
+    expect('('); const list = [];
+    if (!is(')')) { do { if (is('...')) fail('Spread is not supported'); list.push(expression()); } while (is(',') && ++pos); }
+    expect(')'); return list;
+  }
+  function postfix() {
+    let node = primary();
+    // Optional chaining short-circuits the rest of the chain, as in JS.
+    for (;;) {
+      if (is('.') || is('?.')) {
+        const optional = toks[pos++].v === '?.';
+        if (peek().t !== 'id') fail('Expected a property name');
+        const name = toks[pos++].v;
+        if (is('(')) node = { k: 'call', obj: node, name, args: args(), optional };
+        else node = { k: 'get', obj: node, prop: { k: 'lit', v: name }, optional };
+      } else if (is('[') || is('?.[')) {
+        const optional = toks[pos++].v === '?.[';
+        const prop = expression(); expect(']');
+        node = { k: 'get', obj: node, prop, optional };
+      } else if (is('(') || is('?.(')) {
+        fail('Only the built-in functions and methods can be called');
+      } else break;
+    }
+    return node;
+  }
+  function primary() {
+    const tok = peek();
+    if (tok.t === 'num' || tok.t === 'str') { pos++; return { k: 'lit', v: tok.v }; }
+    if (tok.t === 'id') {
+      if (tok.v === 'true' || tok.v === 'false') { pos++; return { k: 'lit', v: tok.v === 'true' }; }
+      if (tok.v === 'null') { pos++; return { k: 'lit', v: null }; }
+      if (tok.v === 'undefined') { pos++; return { k: 'lit', v: undefined }; }
+      if (tok.v === 'new') {
+        pos++;
+        if (!isId('RegExp')) fail('Only "new RegExp(...)" is supported');
+        pos++; return { k: 'regexp', args: args() };
+      }
+      if (tok.v === 'Object' && peek(1).t === 'p' && peek(1).v === '.' && peek(2).t === 'id' && peek(3).t === 'p' && peek(3).v === '(') {
+        const name = 'Object.' + peek(2).v;
+        if (!Object.prototype.hasOwnProperty.call(RULE_FUNCTIONS, name)) fail('Only Object.keys and Object.values are supported');
+        pos += 3; return { k: 'fn', name, args: args() };
+      }
+      if (Object.prototype.hasOwnProperty.call(RULE_FUNCTIONS, tok.v) && peek(1).t === 'p' && peek(1).v === '(') {
+        pos++; return { k: 'fn', name: tok.v, args: args() };
+      }
+      pos++; return { k: 'name', name: tok.v, at: tok.at };
+    }
+    if (is('(')) { pos++; const e = expression(); expect(')'); return e; }
+    if (is('[')) {
+      pos++; const items = [];
+      if (!is(']')) { do { items.push(expression()); } while (is(',') && ++pos && !is(']')); }
+      expect(']'); return { k: 'list', items };
+    }
+    fail(tok.t === 'eof' ? 'Unexpected end of expression' : 'Unexpected "' + (tok.v != null ? tok.v : tok.t) + '"');
+  }
+  if (peek().t === 'eof') fail('Empty expression');
+  const ast = expression();
+  if (peek().t !== 'eof') fail('Unexpected "' + peek().v + '"');
+  return ast;
+}
+
+function ruleTypeOf(v) {
+  if (typeof v === 'string') return 'string';
+  if (Array.isArray(v)) return 'array';
+  if (typeof v === 'number') return 'number';
+  if (typeof v === 'boolean') return 'boolean';
+  if (v instanceof RegExp) return 'regexp';
+  return null;
+}
+function ruleGetProp(obj, key) {
+  if (typeof key !== 'string' && typeof key !== 'number') key = String(key);
+  if (RULE_BLOCKED_PROPS.has(String(key))) return undefined;
+  if (key === 'length' && (typeof obj === 'string' || Array.isArray(obj))) return obj.length;
+  if (typeof obj === 'string') return /^\d+$/.test(String(key)) ? obj[key] : undefined;
+  if (typeof obj !== 'object' || obj instanceof RegExp) return undefined;
+  return Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : undefined;
+}
+const RULE_SHORT = {}; // optional-chain short-circuit marker
+function evaluateRuleExpression(ast, env) {
+  function ev(node, scope) {
+    switch (node.k) {
+      case 'lit': return node.v;
+      case 'list': return node.items.map(i => ev(i, scope));
+      case 'name':
+        if (scope && Object.prototype.hasOwnProperty.call(scope, node.name)) return scope[node.name];
+        if (node.name === 'source') return env.source;
+        if (node.name === 'values') return env.values;
+        throw new RuleError(node.name + ' is not defined');
+      case 'fn': return RULE_FUNCTIONS[node.name](...node.args.map(a => ev(a, scope)));
+      case 'regexp': {
+        const [p, f] = node.args.map(a => ev(a, scope));
+        return new RegExp(String(p), f == null ? '' : String(f).replace(/[^gimsuy]/g, ''));
+      }
+      case 'lambda': throw new RuleError('A function can only be passed to a list method');
+      case 'un': {
+        const v = ev(node.arg, scope);
+        return node.op === '!' ? !v : node.op === '-' ? -v : +v;
+      }
+      case 'bin': {
+        if (node.op === '&&') { const l = ev(node.left, scope); return l ? ev(node.right, scope) : l; }
+        if (node.op === '||') { const l = ev(node.left, scope); return l ? l : ev(node.right, scope); }
+        if (node.op === '??') { const l = ev(node.left, scope); return l != null ? l : ev(node.right, scope); }
+        const l = ev(node.left, scope), r = ev(node.right, scope);
+        switch (node.op) {
+          case '===': return l === r; case '!==': return l !== r;
+          case '==': return l == r; case '!=': return l != r; // eslint-disable-line eqeqeq
+          case '<': return l < r; case '<=': return l <= r; case '>': return l > r; case '>=': return l >= r;
+          case '+': return (typeof l === 'object' && l !== null) || (typeof r === 'object' && r !== null) ? String(l) + String(r) : l + r;
+          case '-': return l - r; case '*': return l * r; case '/': return l / r; case '%': return l % r;
+        }
+        throw new RuleError('Unknown operator ' + node.op);
+      }
+      case 'cond': return ev(node.test, scope) ? ev(node.a, scope) : ev(node.b, scope);
+      case 'get': case 'call': {
+        const r = chain(node, scope);
+        return r === RULE_SHORT ? undefined : r;
+      }
+    }
+    throw new RuleError('Unknown expression');
+  }
+  // Evaluates a member/call chain, returning RULE_SHORT once an optional
+  // link meets null/undefined so the whole rest of the chain is skipped.
+  function chain(node, scope) {
+    if (node.k !== 'get' && node.k !== 'call') return ev(node, scope);
+    const obj = chain(node.obj, scope);
+    if (obj === RULE_SHORT) return RULE_SHORT;
+    if (obj == null) {
+      if (node.optional) return RULE_SHORT;
+      const what = node.k === 'call' ? node.name : (node.prop.k === 'lit' ? node.prop.v : '?');
+      throw new RuleError('Cannot read properties of ' + obj + " (reading '" + what + "')");
+    }
+    if (node.k === 'get') return ruleGetProp(obj, ev(node.prop, scope));
+    const type = ruleTypeOf(obj);
+    if (!type || !RULE_METHODS[type].has(node.name)) throw new RuleError((type ? type + '.' : '') + node.name + ' is not a function');
+    if (RULE_CALLBACK_METHODS.has(node.name)) {
+      const fnNode = node.args[0];
+      if (!fnNode || fnNode.k !== 'lambda') throw new RuleError(node.name + ' needs a function, like x => ...');
+      const call = (x, i) => {
+        const inner = Object.assign(Object.create(null), scope || {});
+        if (fnNode.params[0]) inner[fnNode.params[0]] = x;
+        if (fnNode.params[1]) inner[fnNode.params[1]] = i;
+        return ev(fnNode.body, inner);
+      };
+      return obj[node.name]((x, i) => call(x, i));
+    }
+    const argv = node.args.map(a => {
+      if (a.k === 'lambda') throw new RuleError(node.name + ' does not take a function');
+      return ev(a, scope);
+    });
+    if (node.name === 'replace' || node.name === 'replaceAll') argv[1] = argv[1] == null ? '' : String(argv[1]); // never a callback
+    if (node.name === 'flat') argv.length = Math.min(argv.length, 1);
+    return obj[node.name](...argv);
+  }
+  return ev(ast, null);
+}
+const RULE_AST_CACHE = new Map();
+function ruleAst(ruleStr) {
+  const key = String(ruleStr);
+  if (RULE_AST_CACHE.has(key)) return RULE_AST_CACHE.get(key);
+  const ast = parseRuleExpression(key);
+  if (RULE_AST_CACHE.size > 500) RULE_AST_CACHE.clear();
+  RULE_AST_CACHE.set(key, ast);
+  return ast;
+}
+// '' when the rule parses, otherwise why not.
+function ruleSyntaxErrorMessage(ruleStr) {
+  try { ruleAst(ruleStr); return ''; } catch (e) { return e.message; }
+}
+// Runs a rule, throwing its real error (for the rule editor's display).
+function runRuleOrThrow(ruleStr, source, values) {
+  return evaluateRuleExpression(ruleAst(ruleStr), { source, values });
+}
 function evalRule(ruleStr, source, values) {
-  try {
-    const fn = new Function('source', 'values', 'S', 'return (' + ruleStr + ');');
-    return fn(source, values, S);
-  } catch (e) { return undefined; }
+  try { return runRuleOrThrow(ruleStr, source, values); } catch (e) { return undefined; }
 }
 // Connected Sources (Phase 1): the ONLY other precedent in this codebase
 // for running user-authored JS, same new Function(...) mechanism as
@@ -6529,7 +6825,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, entrySignatureState, issueEntrySignatureState, projectEntrySignatureState, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, entrySignatureState, issueEntrySignatureState, projectEntrySignatureState, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, parseRuleExpression, evaluateRuleExpression, ruleSyntaxErrorMessage, runRuleOrThrow, RULE_FUNCTIONS, RULE_METHODS, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, compileConnectorMacro, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

@@ -427,7 +427,7 @@
                 </sc-if>
             </div>
             <div data-testid="import-project-menu-wrap" style="grid-column: 1 / -1; border-top:1px solid var(--n15); background: var(--n17); position:relative; display:flex; align-items:center;">
-              <input type="file" accept=".jsonl,.txt" data-testid="import-project-file-input" style="display:none;" sc-camel-on-change="{{ onImportProjectFileChange }}">
+              <input type="file" accept=".wigwag,.jsonl,.txt" data-testid="import-project-file-input" style="display:none;" sc-camel-on-change="{{ onImportProjectFileChange }}">
               <span style="flex:1;"></span>
               <sc-if value="{{ githubSyncAvailable }}" hint-placeholder-val="{{ false }}"><div data-testid="btn-connect-remote-appbar" sc-camel-on-click="{{ onOpenConnectRemote }}" style="padding:9px 14px; font-size:12.5px; font-weight:500; color: var(--text-secondary); cursor:pointer;" style-hover="color: var(--accent-ink);">Connect remote…</div></sc-if>
             </div>
@@ -598,7 +598,7 @@
                 </sc-if>
             </div>
             <div data-testid="import-project-menu-wrap" style="grid-column: 1 / -1; border-top:1px solid var(--n15); background: var(--n17); position:relative; display:flex; align-items:center;">
-              <input type="file" accept=".jsonl,.txt" data-testid="import-project-file-input" style="display:none;" sc-camel-on-change="{{ onImportProjectFileChange }}">
+              <input type="file" accept=".wigwag,.jsonl,.txt" data-testid="import-project-file-input" style="display:none;" sc-camel-on-change="{{ onImportProjectFileChange }}">
               <span style="flex:1;"></span>
             </div>
           </div>
@@ -4974,7 +4974,7 @@
       <button data-testid="btn-receive-first-room-project" sc-camel-on-click="{{ onToggleReceiveProject }}" style="padding:9px 18px; border-radius:7px; border:1px solid var(--border-strong); background:var(--surface); color:var(--text-primary); font:inherit; cursor:pointer;">Receive a project…</button>
     </div>
     </sc-if>
-    <input type="file" accept=".jsonl,.txt" data-testid="room-no-projects-file-input" style="display:none;" sc-camel-on-change="{{ onReceiveProjectFileChange }}">
+    <input type="file" accept=".wigwag,.jsonl,.txt" data-testid="room-no-projects-file-input" style="display:none;" sc-camel-on-change="{{ onReceiveProjectFileChange }}">
     <sc-if value="{{ receiveProjectOpen }}" hint-placeholder-val="{{ false }}">
       <div data-testid="room-no-projects-receive-overlay" sc-camel-on-mouse-down="{{ onReceiveProjectBackdrop }}" style="position:fixed; inset:0; background:var(--surface); z-index:270; display:flex;">
         <div data-testid="room-no-projects-receive-modal" style="flex:1; min-width:0; display:flex; flex-direction:column; box-sizing:border-box; text-align:left;">

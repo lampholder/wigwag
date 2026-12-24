@@ -28,7 +28,8 @@
 > source of truth" below) entirely. It's been retired (repo-root `.junk/`,
 > untracked) rather than kept around half-relevant — this file is current.
 
-A tracker is a single `.jsonl` file: one JSON object per line,
+A tracker is a single JSONL file (saved as `.wigwag`, the extension the
+desktop app opens; `.jsonl` and `.txt` are read too): one JSON object per line,
 newline-delimited. No indentation-sensitive structure, so it diffs
 predictably line-by-line in git, and travels intact as an email attachment
 or Dropbox file.

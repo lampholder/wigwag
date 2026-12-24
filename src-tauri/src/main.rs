@@ -10,6 +10,8 @@ mod identity_credentials;
 use identity_credentials::{identity_credential_delete, identity_credential_get, identity_credential_set};
 mod media_storage;
 use media_storage::{media_store_exists, media_store_list, media_store_materialize_friendly, media_store_read, media_store_reveal_path, media_store_write, read_external_file};
+mod external_files;
+use external_files::{take_pending_open_files, ExternalFiles};
 mod mcp_socket;
 use mcp_socket::{mcp_note_active_project, mcp_respond, mcp_set_enabled, mcp_sidecar_path, McpSocketState};
 use tauri::Manager;
@@ -111,6 +113,13 @@ fn open_project_window(
 
 fn main() {
     tauri::Builder::default()
+        // Opening a .wigwag file while the app is already running starts a
+        // second process on Windows and Linux; this hands that file to the
+        // running app instead, and the second process exits. Registered
+        // first, as the plugin requires.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            external_files::open_paths(app, external_files::paths_from_args(argv.into_iter().skip(1)));
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -119,6 +128,7 @@ fn main() {
         .plugin(tauri_plugin_fs::init())
         .manage(ConnectedSourcesHttp::default())
         .manage(McpSocketState::default())
+        .manage(ExternalFiles::default())
         .invoke_handler(tauri::generate_handler![
             connected_source_ping,
             connected_source_fetch,
@@ -139,14 +149,25 @@ fn main() {
             mcp_set_enabled,
             mcp_note_active_project,
             mcp_respond,
-            mcp_sidecar_path
+            mcp_sidecar_path,
+            take_pending_open_files
         ])
-        .setup(|_app| {
+        .setup(|app| {
             #[cfg(target_os = "macos")]
-            create_main_window(_app)?;
+            create_main_window(app)?;
+            // Windows/Linux: a file opened with the app arrives as an argument.
+            external_files::open_paths(app.handle(), external_files::paths_from_args(std::env::args().skip(1)));
             Ok(())
         })
         .on_window_event(|window, event| {
+            // A file dropped on a window is the user handing it over: the
+            // page may read it (read_external_file).
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                let files = window.state::<ExternalFiles>();
+                for path in paths {
+                    files.grant(path);
+                }
+            }
             // wigwag-mcp-spec.md section 7: "the backend also tears down
             // the socket itself when the main webview is destroyed...
             // without waiting to be told." Scoped to the "main" window
@@ -157,6 +178,15 @@ fn main() {
                 mcp_socket::teardown_on_window_destroyed(&window.state::<McpSocketState>());
             }
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // macOS: a file opened with the app (at launch or while running)
+            // arrives as an Opened event, not as an argument.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                let paths = urls.into_iter().filter_map(|u| u.to_file_path().ok()).collect();
+                external_files::open_paths(_app, paths);
+            }
+        });
 }

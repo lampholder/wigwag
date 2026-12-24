@@ -37,6 +37,25 @@
       "icons/icon.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "wigwag"
+        ],
+        "name": "Wigwag project",
+        "description": "Wigwag project",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/x-wigwag",
+        "exportedType": {
+          "identifier": "uk.lant.wigwag.project",
+          "conformsTo": [
+            "public.plain-text",
+            "public.data"
+          ]
+        }
+      }
     ]
   },
   "plugins": {

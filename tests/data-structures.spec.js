@@ -36,12 +36,12 @@ function fieldsMapIssueLine(id, fieldValues) {
 test.describe('JSONL export/import', () => {
   test.beforeEach(async ({ page }) => { await h.mockGithubApi(page); await h.gotoTracker(page); });
 
-  test('exporting downloads a real .jsonl file', async ({ page }) => {
+  test('exporting downloads a .wigwag project file', async ({ page }) => {
     await page.locator('[data-testid=btn-export]').click();
     const downloadPromise = page.waitForEvent('download');
     await page.locator('[data-testid=btn-export-jsonl]').click();
     const download = await downloadPromise;
-    expect(download.suggestedFilename()).toMatch(/\.jsonl$/);
+    expect(download.suggestedFilename()).toMatch(/\.wigwag$/);
   });
 
   // formatVersion is a plain integer (branchable, e.g. `if (formatVersion

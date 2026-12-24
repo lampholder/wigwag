@@ -297,8 +297,8 @@ test.describe('Multiple identities: switcher scopes, projects, breadcrumb', () =
       offset += 46 + nameLen + extraLen + commentLen;
     }
 
-    expect(Object.keys(parts)).toEqual(['Project A.jsonl']); // Project B1/B2 (Northwind's) must never appear
-    const lines = parts['Project A.jsonl'].trim().split('\n');
+    expect(Object.keys(parts)).toEqual(['Project A.wigwag']); // Project B1/B2 (Northwind's) must never appear
+    const lines = parts['Project A.wigwag'].trim().split('\n');
     expect(JSON.parse(lines[0]).type).toBe('wigwag.export');
     expect(JSON.parse(lines[1]).type).toBe('fields');
   });

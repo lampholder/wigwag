@@ -23,6 +23,12 @@ const {
 // The document a custom connector macro runs in (see runMacroInSandbox).
 // Its script is src/macro-sandbox-runner.js, embedded here by the build
 // (which also allows it by hash in the Content-Security-Policy).
+// A project file: the signed JSONL export (docs/FORMAT.md). Saved with
+// the .wigwag extension, which the desktop app is registered to open;
+// .jsonl and .txt (what earlier versions saved) are still read.
+const PROJECT_FILE_EXT = 'wigwag';
+const PROJECT_FILE_MIME = 'application/x-wigwag';
+const PROJECT_FILE_NAME_RE = /\.(wigwag|jsonl|txt)$/i;
 const MACRO_SANDBOX_SCRIPT = /*@macro-sandbox-runner*/'';
 const MACRO_SANDBOX_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>' + MACRO_SANDBOX_SCRIPT + '<\/script></body></html>';
 
@@ -3592,6 +3598,7 @@ class Component extends DCLogic {
     this.fetchAiSidecarPath();
     this.mcpSyncEnabled();
     this.setupNativeDragDrop();
+    this.setupOpenedProjectFiles();
     // file: origins can't register a service worker at all (same restriction
     // mentionNotificationsFileOrigin already surfaces for in-tab notifications)
     // -- skip quietly rather than let the rejection hit the console.
@@ -7141,7 +7148,29 @@ class Component extends DCLogic {
         return;
       }
       if (el.closest('[data-testid="notes-textarea"]')) { this.attachFilesToNotes(files()); return; }
+      // Anywhere else, a dropped project file opens, like double-clicking it.
+      p.paths.filter(path => PROJECT_FILE_NAME_RE.test(path)).forEach(path => this.openProjectFileFromPath(path));
     }).catch(e => console.error('[wigwag] failed to set up native file drop: ' + ((e && e.message) || e)));
+  }
+  // Desktop: .wigwag files the OS opened with this app (the file
+  // association -- see src-tauri/src/external_files.rs). Rust queues each
+  // one; this takes the queue at start (a file opened at launch arrives
+  // before the page is listening) and whenever it hears
+  // wigwag://open-files, then imports each file exactly as "Import
+  // project" would: a new project, or an update to one already here.
+  setupOpenedProjectFiles() {
+    if (!this.isTauriConnectorRuntime() || !window.__TAURI__.event) return;
+    const take = () => window.__TAURI__.core.invoke('take_pending_open_files')
+      .then(paths => (paths || []).forEach(path => this.openProjectFileFromPath(path)))
+      .catch(e => console.error('[wigwag] failed to take opened files: ' + ((e && e.message) || e)));
+    Promise.resolve(window.__TAURI__.event.listen('wigwag://open-files', take)).catch(() => {});
+    take();
+  }
+  openProjectFileFromPath(path) {
+    const name = (path.split(/[\\/]/).pop() || 'project').replace(/\.[^.]+$/, '');
+    return window.__TAURI__.core.invoke('read_external_file', { path })
+      .then(bytes => this.handleImportParsed(this.parseJsonl(new TextDecoder().decode(new Uint8Array(bytes))), name))
+      .catch(e => console.error('[wigwag] failed to open ' + path + ': ' + ((e && e.message) || e)));
   }
   // A real File object (from <input type=file> or a same-origin HTML5
   // drop) already has .name and .arrayBuffer() -- attachFileToComment
@@ -7317,7 +7346,7 @@ class Component extends DCLogic {
   // media attachments existed -- keep the exact existing CSV/JSONL
   // path unchanged; anything else is handled as a media candidate.
   handleReceivedFile(file) {
-    if (/\.(jsonl|txt|csv)$/i.test(file.name)) {
+    if (PROJECT_FILE_NAME_RE.test(file.name) || /\.csv$/i.test(file.name)) {
       const reader = new FileReader();
       reader.onload = () => {
         const text = String(reader.result || '');
@@ -12295,9 +12324,9 @@ class Component extends DCLogic {
         project: meta.name, tracker: 'Issues', recordsBody,
         publicKeyJwk: identity.signingPublicKeyJwk, privateKey: await this.getSigningKeyFor(identity.id, identity.signingPublicKeyJwk)
       });
-      let name = this.sanitizeFilename(meta.name || 'tracker') + '.jsonl';
+      let name = this.sanitizeFilename(meta.name || 'tracker') + '.' + PROJECT_FILE_EXT;
       let suffix = 2;
-      while (usedNames.has(name)) { name = this.sanitizeFilename(meta.name || 'tracker') + ' (' + suffix + ').jsonl'; suffix++; }
+      while (usedNames.has(name)) { name = this.sanitizeFilename(meta.name || 'tracker') + ' (' + suffix + ').' + PROJECT_FILE_EXT; suffix++; }
       usedNames.add(name);
       entries.push({ name, content: JSON.stringify(envelope) + '\n' + recordsBody });
     }
@@ -12310,7 +12339,7 @@ class Component extends DCLogic {
     const d = maxTs ? new Date(maxTs) : new Date();
     const pad = n => String(n).padStart(2, '0');
     const stamp = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + pad(d.getMinutes());
-    return name + ' ' + stamp + '.' + (ext || 'jsonl');
+    return name + ' ' + stamp + '.' + (ext || PROJECT_FILE_EXT);
   }
   // Fetches this page's own current source, strips any stale embedded
   // snapshot from a previous export, and inserts a fresh one (this
@@ -16940,7 +16969,7 @@ class Component extends DCLogic {
         }
         this.setState(st => ({ exportMenuOpen: !st.exportMenuOpen, sendCopied: false, exportMenuAnchorRightPx: anchorRightPx, exportMenuAnchorTopPx: anchorTopPx }));
       },
-      onExportJsonl: () => { this.buildSignedExportText('full').then(text => this.downloadTextFile(text, this.exportFilename(), 'application/x-jsonl')); this.setState({ exportMenuOpen: false }); },
+      onExportJsonl: () => { this.buildSignedExportText('full').then(text => this.downloadTextFile(text, this.exportFilename(), PROJECT_FILE_MIME)); this.setState({ exportMenuOpen: false }); },
       onCopyToClipboard: () => {
         clearTimeout(this._sendCopiedTimer);
         this.buildSignedExportText('full')

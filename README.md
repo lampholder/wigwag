@@ -1,7 +1,7 @@
 # wigwag
 
 A GitHub-Projects-style issue tracker that isn't siloed: the data is a
-single plain-text `.jsonl` file you can put in git, email, or drop in a
+single plain-text `.wigwag` file (JSON Lines) you can put in git, email, or drop in a
 shared folder, and the viewer is a static HTML/JS app with no server and
 no build step. History is signed and append-only, so two people editing
 offline merge back together automatically — the same trust model git
@@ -18,7 +18,8 @@ npm run serve   # http://localhost:8933/
 ```
 
 The very first open starts genuinely blank; use "+ New project" or paste
-in a `.jsonl` export to load a real dataset.
+in a `.wigwag` export to load a real dataset. The desktop app opens
+`.wigwag` files directly (double-click, or drop one on the window).
 
 ## Browser versus desktop
 

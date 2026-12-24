@@ -171,12 +171,16 @@ pub fn media_store_materialize_friendly(
 // those bytes actually reach the comment composer's existing
 // attachFileToComment -- which otherwise only ever needs a {name,
 // arrayBuffer()} shape, trivially shimmed in JS once these bytes are
-// back. No path scoping here, same trust level as the file the user
-// already has open in the native file-picker-based attach flow (both
-// are the user's own explicit, one-off choice of a file to read --
-// this isn't a capability any page content/remote data can reach).
+// back.
+//
+// Only a path the user handed over this run can be read -- one dropped on
+// a window or opened with the app (see external_files.rs) -- so script in
+// the page can never read an arbitrary file on disk.
 #[tauri::command]
-pub fn read_external_file(path: String) -> Result<Vec<u8>, String> {
+pub fn read_external_file(files: tauri::State<'_, crate::external_files::ExternalFiles>, path: String) -> Result<Vec<u8>, String> {
+    if !files.is_granted(std::path::Path::new(&path)) {
+        return Err("Only a file you dropped on Wigwag or opened with it can be read".into());
+    }
     fs::read(&path).map_err(|e| e.to_string())
 }
 

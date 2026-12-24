@@ -2,7 +2,10 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main window",
-  "windows": ["main", "win-*"],
+  "windows": [
+    "main",
+    "win-*"
+  ],
   "permissions": [
     "core:default",
     "core:app:default",
@@ -20,13 +23,13 @@
     "opener:allow-reveal-item-in-dir",
     {
       "identifier": "opener:allow-open-path",
-      "allow": [{ "path": "$APPDATA/attachments/**" }]
+      "allow": [
+        {
+          "path": "$APPDATA/attachments/**"
+        }
+      ]
     },
     "dialog:allow-save",
-    "fs:allow-write-file",
-    "fs:allow-download-write-recursive",
-    "fs:allow-home-write-recursive",
-    "fs:allow-desktop-write-recursive",
-    "fs:allow-document-write-recursive"
+    "fs:allow-write-file"
   ]
 }

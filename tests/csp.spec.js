@@ -52,20 +52,45 @@ test.describe('Content-Security-Policy (web build)', () => {
     expect(result).toEqual({ self: 'ok', github: 'ok', evil: 'blocked' });
   });
 
-  test('the built pages carry the policy; the desktop bundle does not', async () => {
+  test('the built pages carry the policy, and the desktop bundle carries its own variant', async () => {
     const root = path.join(__dirname, '..');
     const app = fs.readFileSync(path.join(root, 'wigwag.html'), 'utf8');
     const host = fs.readFileSync(path.join(root, 'bridges/wigwag-matrix-host.html'), 'utf8');
-    // The app's policy also allows the connector macro sandbox's runner script.
+    const policyOf = html => (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/) || [])[1] || '';
+    const scriptSrc = policy => (policy.split(';').map(d => d.trim()).find(d => d.startsWith('script-src')) || '');
+    // The host page isn't generated, so its policy must be exactly what a rebuild writes.
+    expect(csp.withCsp(host, csp.hostPolicy)).toBe(host);
+    // The app's policy also covers scripts that live inside the bundled
+    // template (the app factory) and the macro sandbox's runner.
     const runnerHash = csp.scriptHash(fs.readFileSync(path.join(root, 'src/macro-sandbox-runner.js'), 'utf8'));
-    const appPolicy = hashes => csp.appPolicy(hashes.concat([runnerHash]));
-    for (const [html, policyFor] of [[app, appPolicy], [host, csp.hostPolicy]]) {
-      // Up to date: rebuilding would produce exactly what's on disk.
-      expect(csp.withCsp(html, policyFor)).toBe(html);
-      expect(html).not.toContain("'unsafe-inline'; script-src");
-      expect(html).toMatch(/<meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
+    for (const [html, extra] of [[app, [runnerHash]], [host, []]]) {
+      const src = scriptSrc(policyOf(html));
+      expect(policyOf(html).startsWith("default-src 'none';")).toBe(true);
+      for (const hash of csp.inlineScriptHashes(html).concat(extra)) expect(src).toContain(hash);
+      expect(src).not.toContain("'unsafe-inline'");
+      expect(src).not.toContain("'unsafe-eval'");
     }
-    expect(csp.stripCsp(app)).not.toContain('<meta http-equiv="Content-Security-Policy"');
-    expect(fs.readFileSync(path.join(root, 'src-tauri/copy-dist.js'), 'utf8')).toContain('stripCsp');
+    // Desktop: the same script allowances; connect-src for Tauri's IPC and the GitHub API.
+    const desktop = csp.toDesktopCsp(app);
+    expect(scriptSrc(policyOf(desktop))).toBe(scriptSrc(policyOf(app)));
+    expect(policyOf(desktop)).toContain("connect-src 'self' ipc: http://ipc.localhost https://api.github.com");
+    expect(fs.readFileSync(path.join(root, 'src-tauri/copy-dist.js'), 'utf8')).toContain('toDesktopCsp');
+  });
+
+  test('nothing in the page can compile code from text', async ({ page }) => {
+    await h.gotoTracker(page);
+    // page.evaluate runs through DevTools, which skips the page's policy, so
+    // the attempt runs as a real page script (a blob: script, which the
+    // policy allows) and reports back.
+    const results = await page.evaluate(() => new Promise(resolve => {
+      const code = "var attempt = function (f) { try { f(); return 'ran'; } catch (e) { return 'blocked'; } };" +
+        "window.__evalResults = { eval: attempt(function () { return eval('1'); }), fn: attempt(function () { return new Function('return 1')(); }) };" +
+        "setTimeout('window.__timerRan = 1', 0);";
+      const s = document.createElement('script');
+      s.src = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+      s.onload = () => setTimeout(() => resolve({ ...window.__evalResults, timerRan: !!window.__timerRan }), 100);
+      document.head.appendChild(s);
+    }));
+    expect(results).toEqual({ eval: 'blocked', fn: 'blocked', timerRan: false });
   });
 });

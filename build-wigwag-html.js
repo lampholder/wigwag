@@ -58,9 +58,20 @@ function spliceIntoEmptyHole(haystack, openMarker, closeMarker, payload, label) 
   return haystack.slice(0, holeStart) + payload + haystack.slice(holeStart);
 }
 
-// 2. Splice appJs into the template's text/x-dc hole.
+// 2. The app's logic runs as a real script, never compiled from text: a
+// <script> placed before the dc-runtime's own defines
+// window.__wigwagDcFactory, which the patched runtime calls instead of
+// new Function (see patch-dc-runtime.js), and the page's policy allows it
+// by hash. The text/x-dc block keeps only a stub, since the runtime needs
+// it non-empty to mount the component.
 const DC_OPEN = '<script type="text/x-dc" data-dc-script="" data-props="{}">';
-const decodedDoc = spliceIntoEmptyHole(templateSrc, DC_OPEN, '\n</script>', appJs, 'template');
+const RUNTIME_TAG = '<script src="8af17af3-9036-4a5f-89ce-46c0ebba85f9"></script>';
+if (templateSrc.split(RUNTIME_TAG).length !== 2) throw new Error(TEMPLATE + ': expected exactly one dc-runtime script tag');
+const factoryScript = 'window.__wigwagDcFactory = function (DCLogic, StreamableLogic, React) {\n' + appJs +
+  '\n;return (typeof Component!=="undefined"&&Component)||undefined;\n};';
+if (/<\/script/i.test(factoryScript)) throw new Error(APP + ' must not contain a closing script tag');
+const withFactory = templateSrc.replace(RUNTIME_TAG, () => '<script>' + factoryScript + '</script>\n' + RUNTIME_TAG);
+const decodedDoc = spliceIntoEmptyHole(withFactory, DC_OPEN, '\n</script>', '/* The app logic is window.__wigwagDcFactory, defined above. */', 'template');
 
 // 3. Encode using the file's REAL convention: blanket < -> <.
 const encoded = JSON.stringify(decodedDoc).split('<').join('\\u003C');
@@ -81,7 +92,9 @@ if (reDecoded !== decodedDoc) throw new Error('round-trip mismatch -- refusing t
 // same for the widget host page, which isn't generated but whose inline
 // scripts need hashing too -- rewritten in place only if it changed.
 const csp = require('./web-csp.js');
-const finalHtml = csp.withCsp(outHtml, hashes => csp.appPolicy(hashes.concat([csp.scriptHash(macroRunner)])));
+// Inline scripts inside the bundled template (the app factory) and the
+// macro sandbox's runner aren't in the outer HTML, so they're added here.
+const finalHtml = csp.withCsp(outHtml, hashes => csp.appPolicy(hashes.concat([csp.scriptHash(factoryScript), csp.scriptHash(macroRunner)])));
 fs.writeFileSync(OUT, finalHtml);
 console.log('build-wigwag-html: wrote ' + OUT + ' (' + finalHtml.length + ' bytes)');
 const HOST = 'bridges/wigwag-matrix-host.html';

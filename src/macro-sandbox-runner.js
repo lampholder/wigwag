@@ -19,6 +19,29 @@
       parent.postMessage({ token: token, type: 'fetch', reqId: reqId, url: String(url), init: { method: init.method || 'GET', headers: headers, body: init.body != null ? String(init.body) : null } }, '*');
     });
   }
+  // The macro loads as a blob: script, not through eval, so the page's
+  // Content-Security-Policy (which this frame inherits) needs no
+  // 'unsafe-eval'. Its fetch is this frame's global, swapped for the
+  // stand-in above.
+  function loadMacro(source) {
+    window.fetch = sandboxFetch;
+    return new Promise(function (resolve, reject) {
+      var syntaxError = null;
+      var onError = function (e) { syntaxError = e.message || String(e.error || 'Syntax error'); };
+      window.addEventListener('error', onError);
+      var url = URL.createObjectURL(new Blob(['self.__wigwagMacro = (' + source + '\n);'], { type: 'text/javascript' }));
+      var s = document.createElement('script');
+      s.src = url;
+      s.onload = function () {
+        window.removeEventListener('error', onError);
+        URL.revokeObjectURL(url);
+        if (typeof self.__wigwagMacro === 'function') resolve(self.__wigwagMacro);
+        else reject(new Error(syntaxError || 'The macro must be a function, like async (id, credential) => ...'));
+      };
+      s.onerror = function () { window.removeEventListener('error', onError); reject(new Error('The macro could not be loaded')); };
+      document.head.appendChild(s);
+    });
+  }
   window.addEventListener('message', function (e) {
     if (e.source !== parent) return;
     var m = e.data || {};
@@ -26,8 +49,8 @@
       token = m.token;
       (async function () {
         try {
-          var factory = new Function('fetch', 'return (' + m.macroSource + ');');
-          var value = await factory(sandboxFetch)(m.id, m.credential);
+          var macro = await loadMacro(m.macroSource);
+          var value = await macro(m.id, m.credential);
           parent.postMessage({ token: token, type: 'result', value: value === undefined ? null : JSON.parse(JSON.stringify(value)) }, '*');
         } catch (err) {
           parent.postMessage({ token: token, type: 'error', message: String((err && err.message) || err) }, '*');

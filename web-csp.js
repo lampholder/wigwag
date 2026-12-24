@@ -4,8 +4,9 @@
 // written by build-wigwag-html.js into wigwag.html and into the widget
 // host page (bridges/wigwag-matrix-host.html). Inline scripts are allowed
 // by hash, never by 'unsafe-inline', so HTML injected into either page
-// can't run script. The desktop app strips this tag (src-tauri/copy-dist.js):
-// it needs its own policy, set in tauri.conf.json.
+// can't run script. The desktop bundle carries a variant of the app's
+// policy (toDesktopCsp, applied by src-tauri/copy-dist.js) whose
+// connect-src allows Tauri's IPC.
 //
 // What this does NOT stop: a page can still leak data by navigating
 // somewhere, opening a window, or posting a message to its parent
@@ -39,14 +40,15 @@ const COMMON = ["default-src 'none'", "style-src 'unsafe-inline'", "img-src 'sel
   "font-src 'self' data:", "base-uri 'none'", "form-action 'none'", "object-src 'none'"];
 
 // The app itself. blob: carries the bundler's own unpacked scripts (React
-// and its runtime, decoded from the page at load). 'unsafe-eval' is for
-// field rules and connector macros a user writes on this device, which
-// compile with new Function. connect-src: this site, plus the GitHub
+// and the dc-runtime, decoded from the page at load) and a custom
+// connector macro loaded inside its sandbox frame. No 'unsafe-eval':
+// nothing compiles code from text (field rules are interpreted, the app's
+// logic is a hash-allowed script; see patch-dc-runtime.js). connect-src: this site, plus the GitHub
 // API: public GitHub issues are the only outside data a browser build
 // fetches (no credentials, no sync, no other connectors).
 function appPolicy(hashes) {
   return COMMON.concat([
-    "script-src " + hashes.join(' ') + " blob: 'unsafe-eval'",
+    "script-src " + hashes.join(' ') + " blob:",
     "connect-src 'self' https://api.github.com",
     "frame-src 'self' blob:", "worker-src 'self'", "manifest-src 'self'"
   ]).join('; ');
@@ -65,6 +67,28 @@ function hostPolicy(hashes) {
 
 function stripCsp(html) { return html.replace(META_RE, ''); }
 
+// The desktop app's policy: the web build's, with connect-src swapped for
+// what the desktop page reaches directly -- its own files, Tauri's IPC
+// (ipc://localhost on macOS/Linux, http://ipc.localhost on Windows), and
+// the GitHub API for sync. Every connector request goes through Rust
+// (connected_source_fetch), so no connector host appears here.
+const DESKTOP_CONNECT_SRC = "connect-src 'self' ipc: http://ipc.localhost https://api.github.com";
+function desktopPolicyFrom(webPolicy) {
+  const parts = webPolicy.split(';').map(d => d.trim()).filter(Boolean);
+  if (!parts.some(d => d.startsWith('connect-src'))) throw new Error('web-csp: no connect-src to replace');
+  return parts.map(d => d.startsWith('connect-src') ? DESKTOP_CONNECT_SRC : d).join('; ');
+}
+// Rewrites a built page's policy tag for the desktop bundle.
+function toDesktopCsp(html) {
+  let found = false;
+  const out = html.replace(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/, (m, policy) => {
+    found = true;
+    return '<meta http-equiv="Content-Security-Policy" content="' + desktopPolicyFrom(policy) + '">';
+  });
+  if (!found) throw new Error('web-csp: no policy tag to convert for the desktop bundle');
+  return out;
+}
+
 // Replaces any existing policy tag with a fresh one right after <head>,
 // ahead of every script it governs.
 function withCsp(html, policyFor) {
@@ -79,4 +103,4 @@ function withCsp(html, policyFor) {
   return bare.slice(0, at) + '\n<meta http-equiv="Content-Security-Policy" content="' + policy + '">' + bare.slice(at);
 }
 
-module.exports = { scriptHash, inlineScriptHashes, appPolicy, hostPolicy, withCsp, stripCsp };
+module.exports = { scriptHash, inlineScriptHashes, appPolicy, hostPolicy, withCsp, stripCsp, desktopPolicyFrom, toDesktopCsp };

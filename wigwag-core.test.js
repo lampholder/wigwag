@@ -4361,3 +4361,32 @@ test('rule language: syntax errors are reported, and evalRule never throws', () 
   assert.equal(core.evalRule(')(', {}, {}), undefined);
   assert.throws(() => core.runRuleOrThrow('source.github.labels.contains("x")', { github: { labels: [] } }, {}), /contains is not a function/);
 });
+
+// HTML audit (hardening step 2): renderMarkdown is the one place shared
+// text (comments, notes, text fields) becomes HTML. Whatever it is given,
+// its output must carry no script, no event handler and no script URL.
+test('renderMarkdown: hostile input never produces executable markup', () => {
+  const hostile = [
+    '<script>alert(1)</script>', '<img src=x onerror=alert(1)>', '"><svg onload=alert(1)>',
+    "[x](javascript:alert(1))", '[x](JAVASCRIPT:alert(1))', '[x]( javascript:alert(1))', '[x](data:text/html,<script>alert(1)</script>)',
+    '[x](https://ok.example/" onmouseover="alert(1))', 'https://ok.example/"onmouseover="alert(1)', 'https://ok.example/<script>',
+    '[a](wigwag-media:' + 'a'.repeat(64) + ') " onclick="x', '[" onmouseover="x](wigwag-media:' + 'b'.repeat(64) + ')',
+    'wigwag:/project/x" onclick="alert(1)', 'a@b.co" onclick="x', '@evil" onclick="x:server.org', '`<b onclick=x>`',
+    '- [ ] task " onfocus="alert(1)', '# <iframe src=javascript:alert(1)>', '> <a href="javascript:x">q</a>',
+    '```\n</code></pre><script>x</script>\n```', '**<b onclick=x>bold</b>**', '<<script>script>alert(1)<</script>/script>'
+  ];
+  for (const input of hostile) {
+    for (const opts of [undefined, { tasks: 'interactive' }]) {
+      const html = core.renderMarkdown(input, opts);
+      const tags = html.match(/<[a-zA-Z][^>]*>/g) || [];
+      // (The person pill's own static <svg> icon is fine; the tag checks below still cover it.)
+      assert.ok(!/<\s*(script|iframe|object|embed|img|style|form|base|meta|link|foreignObject)\b/i.test(html), input + ' -> ' + html);
+      for (const tag of tags) {
+        // Attribute names only: quoted values are data, whatever they say.
+        assert.ok(!/\son[a-z]+\s*=/i.test(tag.replace(/"[^"]*"/g, '""')), 'event handler in ' + tag + ' from ' + input);
+        const href = (tag.match(/\shref="([^"]*)"/) || [])[1];
+        if (href !== undefined) assert.ok(/^(https?:|mailto:|#$)/i.test(href), 'bad href ' + href + ' from ' + input);
+      }
+    }
+  }
+});

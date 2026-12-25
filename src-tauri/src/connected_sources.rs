@@ -13,14 +13,15 @@
 //    restriction of its own.
 // 2. Real OS-native credential storage (macOS Keychain / Windows
 //    Credential Manager / Linux Secret Service), via the `keyring` crate.
-//    Nothing in this codebase touches a native keychain anywhere else;
-//    every other credential (GitHub token, Jira/Salesforce/GitHub proxy
-//    secrets) lives in localStorage today.
+//    Each credential is stored with the one origin it may be sent to, and
+//    GitHub, GitLab and Jira credentials never go back to the page: Rust
+//    attaches them to requests itself (FetchAuth).
 
 use std::collections::HashMap;
 
+use base64::Engine;
 use keyring::Entry;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 const KEYRING_SERVICE: &str = "wigwag-connected-sources";
 
@@ -53,10 +54,26 @@ impl Default for ConnectedSourcesHttp {
     }
 }
 
-// Deliberately no capabilities/permission scoping on the URL itself --
-// see the module comment above. The frontend's own fetch shim (wigwag.html)
-// is what a pasted macro actually calls; this command is that shim's
-// transport, not something a macro invokes directly.
+// A credential the page asks Rust to attach, by connector id, instead of
+// ever holding it: the page never sees a GitHub, GitLab or Jira token.
+//   scheme "bearer": Authorization: Bearer <secret>
+//   scheme "basic":  Authorization: Basic base64(<username>:<secret>)
+//   scheme "header": <header>: <secret>   (e.g. GitLab's PRIVATE-TOKEN)
+// It is attached only when the request's origin is the one the credential
+// was saved for, so a page can't send it anywhere else. No credential
+// saved: the request goes unauthenticated (GitHub and GitLab allow that
+// for public data).
+#[derive(Deserialize)]
+pub struct FetchAuth {
+    connector_id: String,
+    scheme: String,
+    header: Option<String>,
+    username: Option<String>,
+}
+
+// Deliberately no scoping on the URL itself -- see the module comment
+// above (custom connectors reach hosts nobody could list at build time).
+// What is scoped is the credential: see FetchAuth.
 #[tauri::command]
 pub async fn connected_source_fetch(
     state: tauri::State<'_, ConnectedSourcesHttp>,
@@ -64,6 +81,7 @@ pub async fn connected_source_fetch(
     method: Option<String>,
     headers: Option<HashMap<String, String>>,
     body: Option<String>,
+    auth: Option<FetchAuth>,
 ) -> Result<FetchResponse, String> {
     let client = &state.client;
     let method = method.unwrap_or_else(|| "GET".to_string());
@@ -73,6 +91,25 @@ pub async fn connected_source_fetch(
     if let Some(hdrs) = headers {
         for (k, v) in hdrs {
             req = req.header(k, v);
+        }
+    }
+    if let Some(auth) = auth {
+        if let Some(record) = load_credential(&auth.connector_id)? {
+            let target = origin_of(&url).ok_or("Not a valid URL")?;
+            match record.origin.as_deref() {
+                Some(o) if o == target => {}
+                _ => return Err(format!("This connector's credential is only sent to {}", record.origin.as_deref().unwrap_or("the address it was saved for (re-enter it in Settings)"))),
+            }
+            let (name, value) = match auth.scheme.as_str() {
+                "bearer" => ("Authorization".to_string(), format!("Bearer {}", record.secret)),
+                "basic" => {
+                    let user = auth.username.unwrap_or_default();
+                    ("Authorization".to_string(), format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", user, record.secret))))
+                }
+                "header" => (auth.header.ok_or("A header name is needed")?, record.secret.clone()),
+                other => return Err(format!("Unknown credential scheme {}", other)),
+            };
+            req = req.header(name, value);
         }
     }
     if let Some(b) = body {
@@ -103,20 +140,66 @@ fn credential_entry(connector_id: &str) -> Result<Entry, String> {
     Entry::new(KEYRING_SERVICE, connector_id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub fn connected_source_set_credential(connector_id: String, value: String) -> Result<(), String> {
-    credential_entry(&connector_id)?
-        .set_password(&value)
-        .map_err(|e| e.to_string())
+// What the keychain holds for a connector: the secret, the one origin it
+// may be sent to, and whether the page may read it back. Only a custom
+// connector's macro (which builds its own headers, inside its sandbox) and
+// Salesforce's SOAP login need the secret itself; GitHub, GitLab and Jira
+// credentials are never readable, only attached (FetchAuth).
+#[derive(Serialize, Deserialize)]
+struct CredentialRecord {
+    v: u8,
+    secret: String,
+    origin: Option<String>,
+    readable: bool,
 }
 
-#[tauri::command]
-pub fn connected_source_get_credential(connector_id: String) -> Result<Option<String>, String> {
-    match credential_entry(&connector_id)?.get_password() {
-        Ok(v) => Ok(Some(v)),
+// scheme://host[:port], lowercased, for an http(s) URL; None otherwise.
+fn origin_of(url: &str) -> Option<String> {
+    let u = reqwest::Url::parse(url).ok()?;
+    if u.scheme() != "https" && u.scheme() != "http" {
+        return None;
+    }
+    Some(u.origin().ascii_serialization())
+}
+
+// A value saved before records existed (a bare secret) has no origin and
+// isn't readable: it can't be attached anywhere until it's re-entered.
+fn load_credential(connector_id: &str) -> Result<Option<CredentialRecord>, String> {
+    match credential_entry(connector_id)?.get_password() {
+        Ok(raw) => Ok(Some(serde_json::from_str::<CredentialRecord>(&raw).unwrap_or(CredentialRecord {
+            v: 0,
+            secret: raw,
+            origin: None,
+            readable: false,
+        }))),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(e.to_string()),
     }
+}
+
+// origin: the address the credential may be sent to (any URL on it; only
+// its origin is kept). Empty is allowed only for a readable credential (a
+// custom connector with no root URL).
+#[tauri::command]
+pub fn connected_source_set_credential(connector_id: String, value: String, origin: String, readable: bool) -> Result<(), String> {
+    let origin = if origin.trim().is_empty() {
+        if !readable {
+            return Err("A credential that is only attached needs the address it's for".into());
+        }
+        None
+    } else {
+        Some(origin_of(origin.trim()).ok_or("Not a valid http(s) address")?)
+    };
+    let record = CredentialRecord { v: 1, secret: value, origin, readable };
+    credential_entry(&connector_id)?
+        .set_password(&serde_json::to_string(&record).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())
+}
+
+// Only a readable credential comes back (a macro's or Salesforce's).
+#[tauri::command]
+pub fn connected_source_get_credential(connector_id: String) -> Result<Option<String>, String> {
+    Ok(load_credential(&connector_id)?.filter(|r| r.readable).map(|r| r.secret))
 }
 
 #[tauri::command]

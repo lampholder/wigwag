@@ -29,6 +29,14 @@ const {
 const PROJECT_FILE_EXT = 'wigwag';
 const PROJECT_FILE_MIME = 'application/x-wigwag';
 const PROJECT_FILE_NAME_RE = /\.(wigwag|jsonl|txt)$/i;
+// Where a built-in connector's credential may be sent, and whether the page
+// may read it back (see setConnectorCredential). Salesforce's SOAP login
+// puts the secret in the request body, so the page needs it; the rest are
+// attached by Rust as headers.
+function builtinCredentialBinding(kind, rootUrl) {
+  const DEFAULT_ROOT = { github: 'https://api.github.com', gitlab: 'https://gitlab.com', salesforce: 'https://login.salesforce.com' };
+  return { origin: (rootUrl || '').trim() || DEFAULT_ROOT[kind] || '', readable: kind === 'salesforce' };
+}
 const MACRO_SANDBOX_SCRIPT = /*@macro-sandbox-runner*/'';
 const MACRO_SANDBOX_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>' + MACRO_SANDBOX_SCRIPT + '<\/script></body></html>';
 
@@ -6549,7 +6557,7 @@ class Component extends DCLogic {
     // the migration above runs inside runBootSequence, pre-mount, where
     // (per runBootSequence's own comment) this.state must be mutated
     // directly, never via setState.
-    this.setConnectorCredential('__builtin_github', legacyToken).then(() => {
+    this.setConnectorCredential('__builtin_github', legacyToken, builtinCredentialBinding('github', '')).then(() => {
       this.saveConnectedSources((this.state.connectedSources || []).map(c => c.id === '__builtin_github' ? { ...c, credentialConfigured: true } : c));
     }).catch(e => console.warn('[tracker] failed to migrate legacy credential for __builtin_github', e));
   }
@@ -6726,7 +6734,10 @@ class Component extends DCLogic {
       console.time('[diag] connector-fetch-ipc ' + url);
       const resp = await window.__TAURI__.core.invoke('connected_source_fetch', {
         url, method: options.method || 'GET', headers,
-        body: options.body != null ? String(options.body) : null
+        body: options.body != null ? String(options.body) : null,
+        // A credential Rust attaches by connector id (never handed to
+        // this page): {connectorId, scheme: 'bearer'|'basic'|'header', header?, username?}.
+        auth: options.auth || null
       });
       console.timeEnd('[diag] connector-fetch-ipc ' + url);
       return {
@@ -6806,7 +6817,11 @@ class Component extends DCLogic {
       .catch(e => { console.error('[wigwag] reading the keychain credential for connector ' + connectorId + ' failed: ' + e.message); return ''; })
       .finally(() => console.timeEnd('[diag] connector-credential-ipc ' + connectorId));
   };
-  setConnectorCredential = (connectorId, value) => {
+  // origin: the address this credential may be sent to (Rust attaches it
+  // only to requests there). readable: whether the page may read it back,
+  // true only for a custom connector's macro and Salesforce's SOAP login;
+  // GitHub, GitLab and Jira credentials are attached by Rust, never read.
+  setConnectorCredential = (connectorId, value, { origin, readable }) => {
     if (!this.isTauriConnectorRuntime()) return Promise.resolve();
     // Every caller treats this as fire-and-forget (never awaited for
     // success/failure, matching its own void return) -- a keychain
@@ -6814,7 +6829,7 @@ class Component extends DCLogic {
     // indistinguishable from succeeding: the Save button closes either
     // way, and every confirm attempt from then on would see no
     // credential at all, consistently, with zero trace of why.
-    return window.__TAURI__.core.invoke('connected_source_set_credential', { connectorId, value })
+    return window.__TAURI__.core.invoke('connected_source_set_credential', { connectorId, value, origin: origin || '', readable: !!readable })
       .catch(e => console.error('[wigwag] saving the keychain credential for connector ' + connectorId + ' failed: ' + e.message));
   };
   deleteConnectorCredential = (connectorId) => {
@@ -7564,7 +7579,7 @@ class Component extends DCLogic {
       ? { ...prev, name, rootUrl, username, credentialConfigured: credentialTyped ? true : prev.credentialConfigured, ...aliasFields }
       : { id, kind: f.kind, name, builtin: true, rootUrl, username, credentialConfigured: !!credentialTyped, enabled: true, ...aliasFields };
     let next = this.withConnectorKey(existing, record, key);
-    if (credentialTyped) await this.setConnectorCredential(id, credentialTyped);
+    if (credentialTyped) await this.setConnectorCredential(id, credentialTyped, builtinCredentialBinding(f.kind, rootUrl));
     if (credentialTyped && f.kind === 'github') next = await this.confirmGithubCredentialRepos(id, next);
     this.saveConnectedSources(next);
     this.cancelBuiltinForm();
@@ -7583,7 +7598,6 @@ class Component extends DCLogic {
   async confirmGithubCredentialRepos(connectorId, connectors) {
     if (!this.isTauriConnectorRuntime()) return connectors;
     try {
-      const credential = await this.getConnectorCredential(connectorId);
       // GitHub's edge rejects any request with no User-Agent header at
       // all (same gotcha ELEMENTSEC.md's own macro example already had
       // to work around) -- confirmed live (Tom): the identical token
@@ -7591,7 +7605,7 @@ class Component extends DCLogic {
       // (which sends its own default User-Agent) but 403s through this
       // call specifically, which never set one.
       const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'wigwag-app' };
-      if (credential) headers.Authorization = 'Bearer ' + credential;
+      const auth = { connectorId, scheme: 'bearer' };
       let url = 'https://api.github.com/user/repos?per_page=100&affiliation=owner,collaborator,organization_member';
       let repos = [];
       let tokenExpiresAt = null;
@@ -7604,7 +7618,7 @@ class Component extends DCLogic {
       // runaway fetch loop -- 50 pages is 5000 repos, comfortably past
       // any real org.
       for (let page = 0; page < GITHUB_REPO_PAGE_CAP && url; page++) {
-        const res = await this.connectorFetchShim()(url, { headers });
+        const res = await this.connectorFetchShim()(url, { headers, auth });
         if (page === 0) {
           // Real GitHub sends GitHub-Authentication-Token-Expiration on
           // any authenticated response when the PAT has an expiry --
@@ -7633,7 +7647,7 @@ class Component extends DCLogic {
             try { body = await res.text(); } catch (e) {}
             let message = body;
             try { message = JSON.parse(body).message || body; } catch (e) {}
-            console.error('[wigwag] GitHub repo-list confirmation failed for connector ' + connectorId + ': ' + res.status + (message ? ' -- ' + message : ' (empty response body)') + (credential ? '' : ' (no credential on file for this connector)'));
+            console.error('[wigwag] GitHub repo-list confirmation failed for connector ' + connectorId + ': ' + res.status + (message ? ' -- ' + message : ' (empty response body)'));
             return connectors.map(c => c.id === connectorId ? { ...c, confirmedRepos: null, confirmedReposAt: Date.now(), tokenExpiresAt: null } : c);
           }
         } else if (!res.ok) {
@@ -7767,7 +7781,7 @@ class Component extends DCLogic {
       rootUrl: (draft.rootUrl || '').trim()
     };
     const next = this.withConnectorKey(existing, record, key);
-    if (credentialTyped) await this.setConnectorCredential(id, credentialTyped);
+    if (credentialTyped) await this.setConnectorCredential(id, credentialTyped, { origin: record.rootUrl, readable: true });
     this.saveConnectedSources(next);
     // Same slide-out-then-unmount sequencing as cancelConnectorForm.
     this.setState({ connectorFormVisible: false });
@@ -7858,7 +7872,6 @@ class Component extends DCLogic {
     const rootUrl = ((cfg && cfg.rootUrl) || 'https://api.github.com').trim().replace(/\/$/, '');
     // GitHub alone allows anonymous, unauthenticated access (rate-limited,
     // not blocked) -- a credential is optional, same as it always was.
-    const credential = await this.getConnectorCredential(connectorId);
     // GitHub's edge rejects any request with no User-Agent at all --
     // confirmed live (Tom): the identical token/endpoint 200s via plain
     // curl (which sends its own default User-Agent) but 403s through
@@ -7868,9 +7881,11 @@ class Component extends DCLogic {
     // browser's real one) -- only actually matters, and is needed, via
     // connectorFetchShim's Tauri IPC path, which has no such restriction.
     const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'wigwag-app' };
-    if (credential) headers.Authorization = 'Bearer ' + credential;
-    const fetchImpl = this.isTauriConnectorRuntime() ? this.connectorFetchShim() : window.fetch.bind(window);
-    const res = await fetchImpl(rootUrl + '/repos/' + owner + '/' + repo + '/issues/' + num, { headers });
+    // Desktop: Rust attaches this connector's token, if one is saved (the
+    // page never holds it). Browser builds have no credentials at all.
+    const desktop = this.isTauriConnectorRuntime();
+    const fetchImpl = desktop ? this.connectorFetchShim() : window.fetch.bind(window);
+    const res = await fetchImpl(rootUrl + '/repos/' + owner + '/' + repo + '/issues/' + num, desktop ? { headers, auth: { connectorId, scheme: 'bearer' } } : { headers });
     if (!res.ok) {
       // GitHub's own error body (e.g. "Resource not accessible by
       // personal access token" -- the exact, documented symptom of a
@@ -7919,12 +7934,12 @@ class Component extends DCLogic {
   async fetchGitlabData(id, connectorId) {
     const cfg = (this.state.connectedSources || []).find(c => c.id === connectorId);
     const rootUrl = ((cfg && cfg.rootUrl) || 'https://gitlab.com').trim().replace(/\/$/, '');
-    const credential = await this.getConnectorCredential(connectorId);
     const headers = { Accept: 'application/json' };
-    if (credential) headers['PRIVATE-TOKEN'] = credential;
+    // Rust attaches the connector's token, if saved, as PRIVATE-TOKEN.
+    const auth = { connectorId, scheme: 'header', header: 'PRIVATE-TOKEN' };
     if (!this.contextConnectorsAvailable()) throw new Error('GitLab is only available in the desktop app');
     const fetchImpl = this.connectorFetchShim();
-    const res = await fetchImpl(rootUrl + '/api/v4/projects/' + encodeURIComponent(id.project) + '/' + id.type + '/' + id.num, { headers });
+    const res = await fetchImpl(rootUrl + '/api/v4/projects/' + encodeURIComponent(id.project) + '/' + id.type + '/' + id.num, { headers, auth });
     if (!res.ok) {
       let message = '';
       try { const body = await res.text(); try { const j = JSON.parse(body); message = j.message || j.error || body; } catch (e) { message = body; } } catch (e) {}
@@ -7965,10 +7980,11 @@ class Component extends DCLogic {
     const cfg = (this.state.connectedSources || []).find(c => c.id === connectorId);
     const rootUrl = ((cfg && cfg.rootUrl) || '').trim().replace(/\/$/, '');
     if (!rootUrl) throw Object.assign(new Error('no Jira base URL configured — see Settings'), { nonRetryable: true });
-    const credential = await this.getConnectorCredential(connectorId);
-    if (!credential) throw Object.assign(new Error('no Jira credential configured — see Settings'), { nonRetryable: true });
+    if (!(cfg && cfg.credentialConfigured)) throw Object.assign(new Error('no Jira credential configured — see Settings'), { nonRetryable: true });
     const username = ((cfg && cfg.username) || '').trim();
-    const authHeader = username ? 'Basic ' + btoa(username + ':' + credential) : 'Bearer ' + credential;
+    // Rust attaches the token (Basic with the username, else Bearer); the
+    // page never holds it.
+    const auth = username ? { connectorId, scheme: 'basic', username } : { connectorId, scheme: 'bearer' };
     const apiVersion = username ? '3' : '2';
     // Live-reported (Tom): the curated field list below never fetched a
     // genuine Jira CUSTOM field at all, extra or otherwise -- *all asks
@@ -7978,7 +7994,7 @@ class Component extends DCLogic {
     // response, no extra request.
     const fetchImpl = this.connectorFetchShim();
     const res = await fetchImpl(rootUrl + '/rest/api/' + apiVersion + '/issue/' + encodeURIComponent(key) + '?fields=*all&expand=names', {
-      headers: { Authorization: authHeader, Accept: 'application/json' }
+      headers: { Accept: 'application/json' }, auth
     });
     if (!res.ok) throw Object.assign(new Error('Jira returned ' + res.status), { status: res.status });
     const data = await res.json();

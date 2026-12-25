@@ -58,14 +58,17 @@ test.describe('GitLab built-in connector (desktop app)', () => {
     expect(fetchCall.args.headers['PRIVATE-TOKEN']).toBeUndefined();
   });
 
-  test('a configured token is sent as PRIVATE-TOKEN', async ({ page }) => {
+  test('a configured token is attached by Rust as PRIVATE-TOKEN; the page never holds it', async ({ page }) => {
     await seedGitlab(page, { credentialConfigured: true });
     await h.stubTauriConnectorRuntime(page, { responsesByUrlSubstring: { 'gitlab-org%2Fgitlab/issues/123': ISSUE_JSON }, credential: 'glpat-test123' });
     await h.gotoTracker(page);
     await pasteInto(page, 'https://gitlab.com/gitlab-org/gitlab/-/issues/123');
     await h.waitForFieldResolved(page, 3, 'linked');
-    const fetchCall = (await page.evaluate(() => window.__invokeCalls)).find(c => c.cmd === 'connected_source_fetch');
-    expect(fetchCall.args.headers['PRIVATE-TOKEN']).toBe('glpat-test123');
+    const calls = await page.evaluate(() => window.__invokeCalls);
+    const fetchCall = calls.find(c => c.cmd === 'connected_source_fetch');
+    expect(fetchCall.args.auth).toEqual({ connectorId: expect.any(String), scheme: 'header', header: 'PRIVATE-TOKEN' });
+    expect(fetchCall.args.headers['PRIVATE-TOKEN']).toBeUndefined();
+    expect(calls.some(c => c.cmd === 'connected_source_get_credential')).toBe(false);
   });
 
   test('a merge request URL fetches the merge_requests endpoint and is labelled group/project!N', async ({ page }) => {

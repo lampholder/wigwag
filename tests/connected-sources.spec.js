@@ -511,8 +511,11 @@ function seedTwoGithubInstances(page, { confirmedReposMain, confirmedReposPrivat
           return Promise.resolve(args.connectorId === 'gh_main' ? 'secret-main' : 'secret-private');
         }
         if (cmd === 'connected_source_fetch') {
-          const auth = (args.headers && args.headers.Authorization) || '';
-          if (auth !== 'Bearer secret-private') return Promise.resolve({ status: 403, headers: {}, body: JSON.stringify({ message: 'Resource not accessible by personal access token' }) });
+          // Models Rust: the page names the connector (args.auth) and Rust
+          // attaches that connector's own credential.
+          const cid = args.auth && args.auth.connectorId;
+          if (cid) window.__credCallLog.push(cid);
+          if (cid !== 'gh_private') return Promise.resolve({ status: 403, headers: {}, body: JSON.stringify({ message: 'Resource not accessible by personal access token' }) });
           const m = args.url.match(/\/repos\/([^/]+\/[^/]+\/issues\/\d+)$/);
           const fixture = m && issueFixtures[m[1]];
           return Promise.resolve(fixture ? { status: 200, headers: {}, body: JSON.stringify(fixture) } : { status: 404, headers: {}, body: JSON.stringify({ message: 'Not Found' }) });

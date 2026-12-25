@@ -50,7 +50,7 @@ test.describe('GitHub built-in linking', () => {
     expect(fetchCall.args.headers.Authorization).toBeUndefined();
   });
 
-  test('a configured credential is sent as a Bearer Authorization header', async ({ page }) => {
+  test('a configured credential is attached by Rust as Bearer: the page names the connector and never holds the token', async ({ page }) => {
     await h.seedBuiltinConfig(page, 'github', { rootUrl: 'https://api.github.com', credentialConfigured: true });
     await h.stubTauriConnectorRuntime(page, {
       responsesByUrlSubstring: { 'Hello-World/issues/1': JSON.stringify({ title: 'Private issue', labels: [] }) },
@@ -62,8 +62,11 @@ test.describe('GitHub built-in linking', () => {
     await page.keyboard.press('Tab');
     await h.waitForFieldResolved(page, 3, 'linked');
 
-    const fetchCall = (await page.evaluate(() => window.__invokeCalls)).find(c => c.cmd === 'connected_source_fetch');
-    expect(fetchCall.args.headers.Authorization).toBe('Bearer ghp_testtoken123');
+    const calls = await page.evaluate(() => window.__invokeCalls);
+    const fetchCall = calls.find(c => c.cmd === 'connected_source_fetch');
+    expect(fetchCall.args.auth).toEqual({ connectorId: '__builtin_github', scheme: 'bearer' });
+    expect(fetchCall.args.headers.Authorization).toBeUndefined();
+    expect(calls.some(c => c.cmd === 'connected_source_get_credential')).toBe(false);
   });
 });
 

@@ -862,14 +862,14 @@
 
   <sc-if value="{{ isTableView }}" hint-placeholder-val="{{ true }}">
   <div data-testid="table-region" style="position:relative; flex:{{ tableRegionFlex }}; min-height:0; display:flex; flex-direction:column; {{ tableRegionInset }}">
-  <div data-testid="table-scroll-wrap" sc-camel-on-scroll="{{ onTableScroll }}" style="overflow:auto; flex:1; min-height:0; background: {{ tableScrollWrapBg }}; {{ tableScrollWrapPad }}">
-    <div style="border-top:none; border-right: {{ tableBorderRight }}; border-bottom: {{ tableBorderBottom }}; border-left: {{ tableBorderLeftOuter }}; border-radius: {{ tableRadius }}; background:var(--surface); box-sizing:content-box; overflow:visible; min-width: {{ totalWidth }}px; margin: {{ tableCardMargin }};">
+  <div data-testid="table-scroll-wrap" sc-camel-on-scroll="{{ onTableScroll }}" style="overflow:auto; flex:1; min-height:0; background: {{ tableScrollWrapBg }}; {{ tableScrollWrapPad }} {{ tableFadeMask }}">
+    <div style="border-top:none; border-right: {{ tableBorderRight }}; border-bottom: {{ tableBorderBottom }}; border-left: {{ tableBorderLeftOuter }}; border-radius: {{ tableRadius }}; background: {{ tableCardBg }}; box-sizing:content-box; overflow:visible; min-width: {{ totalWidth }}px; margin: {{ tableCardMargin }};">
       <div style="display:flex; border-top: {{ headerRowBorderTop }}; border-bottom: {{ headerRowBorderBottom }}; background: {{ headerRowBg }}; border-radius: {{ headerRadius }}; position:sticky; top:0; z-index:45;">
         <sc-if value="{{ !isFrozenActive }}" hint-placeholder-val="{{ true }}">
-        <div aria-hidden="true" style="position:absolute; top:-1px; left:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerRowBg }};"></div>
+        <div aria-hidden="true" style="position:absolute; top:-1px; left:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerCornerFillerBg }};"></div>
         </sc-if>
         <sc-if value="{{ !isFrozenActive }}" hint-placeholder-val="{{ true }}">
-        <div aria-hidden="true" style="position:absolute; top:-1px; right:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerRowBg }};"></div>
+        <div aria-hidden="true" style="position:absolute; top:-1px; right:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerCornerFillerBg }};"></div>
         <div aria-hidden="true" style="position:absolute; top:-1px; right:-1px; width:12px; height:12px; z-index:2; box-sizing:border-box; pointer-events:none; border-top: {{ tableCornerBorder }}; border-right: {{ tableCornerBorder }}; border-top-right-radius:8px;"></div>
         </sc-if>
         <div data-testid="header-row-number-gutter" style="width: {{ gutterWidth }}px; flex-shrink:0; box-sizing:border-box; position:relative; z-index:1; border-radius: {{ headerGutterRadius }}; background: {{ headerRowBg }}; display:flex; align-items:center; justify-content:center; {{ gutterHeaderStickyStyle }}">
@@ -1623,9 +1623,6 @@
       </sc-if>
     </sc-if>
   </div>
-    <sc-if value="{{ tableOverflow }}" hint-placeholder-val="{{ false }}">
-      <div aria-hidden="true" style="position:absolute; left:0; right:0; bottom:0; height:22px; pointer-events:none; background: linear-gradient(to bottom, var(--n42), var(--surface-page) 80%);"></div>
-    </sc-if>
     <sc-if value="{{ rowsBelowVisible }}" hint-placeholder-val="{{ false }}">
       <div data-testid="more-below-pill" sc-camel-on-click="{{ onJumpToTableEnd }}" title="Jump to the last row" style="position:absolute; left:50%; bottom: {{ moreBelowBottom }}; transform:translateX(-50%); z-index:60; display:flex; align-items:center; gap:5px; padding:4px 11px 4px 12px; border:1px solid var(--border); border-radius:999px; background:var(--surface); box-shadow:0 2px 8px var(--shadow-menu); font-size:11.5px; font-weight:500; color: var(--text-secondary); cursor:pointer; user-select:none; font-variant-numeric:tabular-nums;" style-hover="background: var(--surface-hover); color: var(--text-primary);">
         <span>{{ rowsBelowLabel }}</span>
@@ -1692,7 +1689,7 @@
   <sc-if value="{{ showDesktopAddItem }}" hint-placeholder-val="{{ true }}">
   <sc-if value="{{ !bulkPaste }}" hint-placeholder-val="{{ true }}">
   <div style="padding: 16px 28px; flex-shrink:0;">
-    <div sc-camel-on-click="{{ onAddItemBoxClick }}" style="display:flex; align-items:center; border:1px solid {{ addItemBorderColor }}; box-shadow: 0 1px 3px var(--sh7); border-radius:8px; background:var(--surface-page); padding:10px 14px 10px 0; cursor: {{ addItemCursor }};">
+    <div sc-camel-on-click="{{ onAddItemBoxClick }}" style="display:flex; align-items:center; border:1px solid {{ addItemBorderColor }}; box-shadow: 0 1px 3px var(--sh7); border-radius:8px; background: {{ addItemBarBg }}; padding:10px 14px 10px 0; cursor: {{ addItemCursor }};">
       <span data-testid="add-item-plus" sc-camel-on-click="{{ onAddItemPlusClick }}" style="cursor:pointer; color: var(--text-muted); font-size:16px; line-height:1; width:56px; box-sizing:border-box; padding-left: {{ gutterCheckboxMarginLeft }}; flex-shrink:0; display:flex; align-items:center; justify-content:center;">+</span>
       <sc-if value="{{ addItemOpen }}" hint-placeholder-val="{{ false }}">
         <div style="position:relative; flex:1; min-width:0; height:18px;">

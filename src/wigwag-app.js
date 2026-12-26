@@ -46,6 +46,8 @@ function writeLandscapePref(key, on) {
 function prefersReducedMotion() {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
 }
+// The surface rows and the add-item bar sit on over the landscape.
+const LANDSCAPE_SURFACE = 'color-mix(in oklch, var(--surface) 85%, transparent)';
 const MACRO_SANDBOX_SCRIPT = /*@macro-sandbox-runner*/'';
 const MACRO_SANDBOX_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>' + MACRO_SANDBOX_SCRIPT + '<\/script></body></html>';
 
@@ -15154,13 +15156,20 @@ class Component extends DCLogic {
     const freezeIdx = freezeColId ? s.columnOrder.indexOf(freezeColId) : -1;
     const isFrozenActive = freezeIdx >= 0;
     const freezeGeom = {};
+    // Every column's left edge, and where the frozen columns end, for
+    // clipping scrolled cells at that edge over the landscape (below).
+    const cellLeft = {};
+    let frozenRight = 0;
     {
       let runningLeft = 56;
       s.columnOrder.forEach((fid, fi) => {
         const w = fid === TITLE_COL_ID ? titleWidth : fid === COMMENTS_COL_ID ? 40 : (columnsById[fid] ? columnsById[fid].width : 160);
         if (isFrozenActive && fi <= freezeIdx) freezeGeom[fid] = { left: runningLeft, isBoundary: fi === freezeIdx };
+        cellLeft[fid] = runningLeft;
         runningLeft += w;
+        if (fi === freezeIdx) frozenRight = runningLeft;
       });
+      cellLeft.__add_field__ = runningLeft;
     }
     // Border-top/bottom are scoped to just the frozen columns (accent) vs the rest
     // (normal grey) by giving EVERY header/last-row cell its own 1px border of one
@@ -15176,15 +15185,29 @@ class Component extends DCLogic {
       if (!g) return topBorder + bottomBorder;
       return 'position:sticky; left:' + g.left + 'px; z-index:50; background:var(--surface-header);' + topBorder + bottomBorder + (g.isBoundary ? ' border-right:' + darkBorder + ';' : '');
     };
+    // Over the landscape, frozen cells (and the gutter) don't paint a second
+    // translucent surface on top of the row's, which would make them
+    // visibly more opaque: they're transparent, and the scrolling cells are
+    // clipped at the frozen columns' right edge instead (scrolledCellClip),
+    // so nothing is ever drawn underneath them.
+    const stickyCellBg = rowBg => landscapeOn ? 'var(--row-hl, transparent)' : 'var(--row-hl, ' + rowBg + ')';
+    // A scrolling cell's left edge is clipped by however far it has slid
+    // under the frozen columns: the table's horizontal scroll (the
+    // --ww-scroll-left the scroll handler sets, no re-render) plus the
+    // frozen columns' width, minus the cell's own position. The other
+    // sides are left open, so a cell's popover is never cut off.
+    const scrolledCellClip = fid => (landscapeOn && isFrozenActive && cellLeft[fid] !== undefined)
+      ? ' clip-path: inset(-9999px -9999px -9999px max(-9999px, calc(var(--ww-scroll-left, 0px) + ' + frozenRight + 'px - ' + cellLeft[fid] + 'px)));'
+      : '';
     const bodyStickyStyle = (fid, rowBg, isLastRow) => {
       const g = freezeGeom[fid];
       const bottomBorder = (isFrozenActive && isLastRow) ? ' border-bottom:' + (g ? darkBorder : lightBorder) + ';' : '';
-      if (!g) return bottomBorder;
-      return 'position:sticky; left:' + g.left + 'px; z-index:5; background:var(--row-hl, ' + rowBg + ');' + bottomBorder + (g.isBoundary ? ' border-right:' + darkBorder + ';' : '');
+      if (!g) return bottomBorder + scrolledCellClip(fid);
+      return 'position:sticky; left:' + g.left + 'px; z-index:5; background:' + stickyCellBg(rowBg) + ';' + bottomBorder + (g.isBoundary ? ' border-right:' + darkBorder + ';' : '');
     };
     const gutterStickyStyle = (isHeader, rowBg, isLastRow) => {
       if (!isFrozenActive) return '';
-      return 'position:sticky; left:0px; z-index:' + (isHeader ? 50 : 5) + '; background:' + (isHeader ? 'var(--surface-header)' : 'var(--row-hl, ' + rowBg + ')') + '; border-left:' + darkBorder + ';' + (isHeader ? ' border-top:' + darkBorder + ';' : '') + ((isLastRow || (isHeader && issues.length === 0)) ? ' border-bottom:' + darkBorder + ';' : '');
+      return 'position:sticky; left:0px; z-index:' + (isHeader ? 50 : 5) + '; background:' + (isHeader ? 'var(--surface-header)' : stickyCellBg(rowBg)) + '; border-left:' + darkBorder + ';' + (isHeader ? ' border-top:' + darkBorder + ';' : '') + ((isLastRow || (isHeader && issues.length === 0)) ? ' border-bottom:' + darkBorder + ';' : '');
     };
     const headerSegments = s.columnOrder.map((id, i) => {
       const borderLeft = (i === 0 || i === freezeIdx + 1) ? 'none' : '1px solid var(--n28)';
@@ -15237,7 +15260,7 @@ class Component extends DCLogic {
       // same one hover uses, so mouse and keyboard look identical.
       // Over the landscape, rows sit on 85% of the surface so the scene
       // shows faintly through; tints (selected, hover) are unchanged.
-      const rowBg = rowIsSelected ? 'var(--c21)' : (landscapeOn ? 'color-mix(in oklch, var(--surface) 85%, transparent)' : 'var(--surface)');
+      const rowBg = rowIsSelected ? 'var(--c21)' : (landscapeOn ? LANDSCAPE_SURFACE : 'var(--surface)');
       const isLastRow = rowPos === issues.length - 1;
       const segments = s.columnOrder.map((id, i) => {
         const rowBorderLeft = (i === 0 || i === freezeIdx + 1) ? 'none' : '1px solid var(--n32)';
@@ -17200,6 +17223,8 @@ class Component extends DCLogic {
       filterSuggestPopoverStyle: 'position:fixed; left:' + s.filterSuggestAnchorLeft + 'px; top:' + s.filterSuggestAnchorTopPx + 'px;',
       onTableScroll: (e) => {
         const el = e.currentTarget;
+        // Drives scrolledCellClip (frozen columns over the landscape).
+        el.style.setProperty('--ww-scroll-left', el.scrollLeft + 'px');
         if (el._lastScrollTop === el.scrollTop) return;
         el._lastScrollTop = el.scrollTop;
         this.measureTableOverflow();
@@ -17314,6 +17339,16 @@ class Component extends DCLogic {
       tableBorderRight: ROOM_MODE_CAPABILITIES ? 'none' : '1px solid var(--n34)',
       tableCardMargin: ROOM_MODE_CAPABILITIES ? '0' : ('0 28px ' + (s.tableOverflow ? '26px' : '0px') + ' ' + (isFrozenActive ? '-1px' : '28px')),
       headerRowBg: 'var(--surface-header)',
+      // Over the landscape the card itself is transparent (rows carry their
+      // own translucent surface) and the header's corner fillers -- which
+      // hide rows peeking past its rounded corners on a plain window --
+      // would paint white squares over the sky, so they go.
+      tableCardBg: landscapeOn ? 'transparent' : 'var(--surface)',
+      headerCornerFillerBg: landscapeOn ? 'transparent' : 'var(--surface-header)',
+      addItemBarBg: landscapeOn ? LANDSCAPE_SURFACE : 'var(--surface-page)',
+      // The rows fade out at the bottom edge into whatever is behind them
+      // (the landscape, or the plain window): a mask, not a painted strip.
+      tableFadeMask: s.tableOverflow ? '-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);' : '',
       tableCornerBorder: ROOM_MODE_CAPABILITIES ? 'none' : '1px solid var(--n34)',
       tableRegionInset: isFrozenActive ? 'padding-left:28px;' : '',
       // Tracker 0ff73acf: a short table stays content-height everywhere

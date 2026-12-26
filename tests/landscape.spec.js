@@ -94,6 +94,26 @@ test.describe('Landscape background (desktop app)', () => {
     await expect(band(page).locator('.ww-cloud')).toHaveCount(0);
   });
 
+  test('with columns frozen, scrolled cells are clipped at the frozen edge, so nothing shows under the transparent frozen cells', async ({ page }) => {
+    await desktop(page, { size: { width: 1000, height: 600 } });
+    await h.openTitleMenu(page);
+    await page.getByText('Freeze up to here', { exact: true }).click();
+    const title = h.titleCell(page, 1);
+    await expect(title).toHaveCSS('position', 'sticky');
+    const frozenRight = await title.evaluate(el => el.getBoundingClientRect().right); // the frozen edge (Issue is the last frozen column)
+    await page.locator('[data-testid=table-scroll-wrap]').evaluate(el => { el.scrollLeft = 300; el.dispatchEvent(new Event('scroll')); });
+    // The first scrolling field cell now starts under the frozen columns...
+    const cell = h.row(page, 1).locator('[data-testid=field-cell]').first();
+    const left = await cell.evaluate(el => el.getBoundingClientRect().left);
+    expect(left).toBeLessThan(frozenRight);
+    // ...and is clipped from its left by exactly the part that's under them.
+    const clip = await cell.evaluate(el => getComputedStyle(el).clipPath);
+    const inset = parseFloat((clip.match(/inset\(([^)]*)\)/) || ['', ''])[1].trim().split(/\s+/).pop());
+    expect(Math.abs(inset - (frozenRight - left))).toBeLessThan(3);
+    // The frozen cells themselves paint no surface of their own.
+    expect(await title.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
+  });
+
   test('clouds pause whenever the window is unfocused or hidden', async ({ page }) => {
     await desktop(page);
     const focused = await page.evaluate(() => document.hasFocus() && !document.hidden);

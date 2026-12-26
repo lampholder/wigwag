@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, isStaleOptionId, staleOptionLabel, optionLabelHistoryFor, coerceFieldValue, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, issueEntrySignatureState, projectEntrySignatureState, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, ruleSyntaxErrorMessage, runRuleOrThrow, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, isStaleOptionId, staleOptionLabel, optionLabelHistoryFor, coerceFieldValue, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, issueEntrySignatureState, projectEntrySignatureState, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, ruleSyntaxErrorMessage, runRuleOrThrow, wigwagLandscape, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, searchMatchQuality, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -36,6 +36,15 @@ const PROJECT_FILE_NAME_RE = /\.(wigwag|jsonl|txt)$/i;
 function builtinCredentialBinding(kind, rootUrl) {
   const DEFAULT_ROOT = { github: 'https://api.github.com', gitlab: 'https://gitlab.com', salesforce: 'https://login.salesforce.com' };
   return { origin: (rootUrl || '').trim() || DEFAULT_ROOT[kind] || '', readable: kind === 'salesforce' };
+}
+function readLandscapePref(key, fallback) {
+  try { const v = localStorage.getItem(key); return v === 'on' ? true : v === 'off' ? false : fallback; } catch (e) { return fallback; }
+}
+function writeLandscapePref(key, on) {
+  try { localStorage.setItem(key, on ? 'on' : 'off'); } catch (e) {}
+}
+function prefersReducedMotion() {
+  try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
 }
 const MACRO_SANDBOX_SCRIPT = /*@macro-sandbox-runner*/'';
 const MACRO_SANDBOX_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><script>' + MACRO_SANDBOX_SCRIPT + '<\/script></body></html>';
@@ -3983,7 +3992,11 @@ class Component extends DCLogic {
     this.autoGrowTextareas();
     this.measureTableOverflow();
     this.measureStatusBarOverflow();
-    this._onWindowResize = () => { this.measureTableOverflow(); this.measureStatusBarOverflow(); this.measureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.syncTauriFullscreen(); };
+    this._onWindowResize = () => { this.measureTableOverflow(); this.measureStatusBarOverflow(); this.measureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.syncTauriFullscreen(); this.scheduleLandscapeRedraw(); };
+    this._onLandscapeFocusChange = () => this.syncLandscapePaused();
+    window.addEventListener('focus', this._onLandscapeFocusChange);
+    window.addEventListener('blur', this._onLandscapeFocusChange);
+    document.addEventListener('visibilitychange', this._onLandscapeFocusChange);
     window.addEventListener('resize', this._onWindowResize);
     this.syncTauriFullscreen();
     this.syncTitleBarChrome();
@@ -4043,6 +4056,7 @@ class Component extends DCLogic {
         opt.querySelector('[data-testid="appearance-option-check"]').style.visibility = isActive ? 'visible' : 'hidden';
         opt.style.background = isActive ? 'var(--surface-selected)' : '';
       });
+      this.ensureLandscape(); // the landscape's night version follows the theme
     };
     applyAttribute();
     updateUI();
@@ -5442,7 +5456,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -5745,6 +5759,11 @@ class Component extends DCLogic {
     connectorFormVisible: false,
     builtinFormOpen: null,
     tauriFullscreen: false,
+    // Landscape background (desktop): per-device preferences, like the
+    // theme -- never in the project file or room state. Clouds drift by
+    // default unless the OS asks for reduced motion.
+    landscapeEnabled: readLandscapePref('wigwag.landscape', true),
+    landscapeDrift: readLandscapePref('wigwag.landscapeDrift', !prefersReducedMotion()),
     addSourceTypePickerOpen: false,
     switcherOpen: false,
     switcherScopeId: null,
@@ -10831,6 +10850,58 @@ class Component extends DCLogic {
     clearTimeout(this._fullscreenRecheck);
     this._fullscreenRecheck = setTimeout(check, 700);
   }
+  // Landscape background (design_handoff_landscape_background): the
+  // windowed desktop app only -- not the browser or the widget.
+  landscapeAvailable() {
+    return this.isTauriWindowedRuntime() && !ROOM_MODE_CAPABILITIES && !this.state.isMobileViewport;
+  }
+  landscapeOn() { return this.landscapeAvailable() && !!this.state.landscapeEnabled; }
+  toggleLandscape = () => {
+    const on = !this.state.landscapeEnabled;
+    writeLandscapePref('wigwag.landscape', on);
+    this.setState({ landscapeEnabled: on });
+  };
+  toggleLandscapeDrift = () => {
+    if (!this.state.landscapeEnabled) return; // "Needs the landscape"
+    const on = !this.state.landscapeDrift;
+    writeLandscapePref('wigwag.landscapeDrift', on);
+    this.setState({ landscapeDrift: on });
+  };
+  // Draws the band at its real pixel size, for this project and theme.
+  // Runs after every render (cheap when nothing changed: the key matches),
+  // after a resize (debounced) and when the theme changes. Clouds move by
+  // CSS only; this never redraws to animate.
+  ensureLandscape() {
+    const band = document.querySelector('[data-testid="landscape-band"]');
+    if (!band) return;
+    const width = Math.round(band.clientWidth), height = Math.round(band.clientHeight);
+    if (!width || !height || !this.state.projectId) return;
+    const attr = document.documentElement.getAttribute('data-appearance');
+    const dark = attr === 'dark' || (!attr && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    const drift = !!this.state.landscapeDrift && !prefersReducedMotion();
+    const key = [this.state.projectId, width, height, dark ? 'd' : 'l', drift ? 'm' : 's'].join('|');
+    if (band.getAttribute('data-landscape-key') !== key) {
+      if (!this._landscapeCache) this._landscapeCache = new Map();
+      let svg = this._landscapeCache.get(key);
+      if (!svg) {
+        svg = wigwagLandscape({ projectId: this.state.projectId, width, height, dark, drift });
+        if (this._landscapeCache.size > 12) this._landscapeCache.clear();
+        this._landscapeCache.set(key, svg);
+      }
+      band.innerHTML = svg;
+      band.setAttribute('data-landscape-key', key);
+    }
+    this.syncLandscapePaused();
+  }
+  // Clouds pause while the window is hidden, minimised or unfocused.
+  syncLandscapePaused() {
+    const band = document.querySelector('[data-testid="landscape-band"]');
+    if (band) band.classList.toggle('ww-paused', document.hidden || !document.hasFocus());
+  }
+  scheduleLandscapeRedraw() {
+    clearTimeout(this._landscapeResizeTimer);
+    this._landscapeResizeTimer = setTimeout(() => this.ensureLandscape(), 150);
+  }
   // The windowed desktop app draws its own title bar; full-page
   // slide-overs start below it, except in fullscreen (and never in the
   // browser or the widget, which have no window to drag).
@@ -14669,6 +14740,7 @@ class Component extends DCLogic {
 
   renderVals() {
     const s = this.state;
+    const landscapeOn = this.landscapeOn();
     if (s.roomModeBootstrapping) return { bootOverlayVisible: window.parent === window && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto', roomModeBootstrapping: true, notRoomModeBootstrapping: false, roomHasNoProjects: false, hasRoomWriteRejectedMessage: false, roomWriteRejectedMessage: null, onDismissRoomWriteRejected: () => {}, onCreateFirstProject: () => {}, isRoomModerator: false, roomNoProjectsHint: '' };
     // Tracker #187, Phase 3: Local Mode's own "still loading the active
     // project's doc from IndexedDB" gate -- same boot-overlay shape as
@@ -15163,7 +15235,9 @@ class Component extends DCLogic {
       const rowIsKeyboardFocused = !!s.rowFocusVisible && s.focusAnchorId === issue.id && !s.slideOverIssueId;
       // The keyboard-focused row's highlight comes from CSS (--row-hl), the
       // same one hover uses, so mouse and keyboard look identical.
-      const rowBg = rowIsSelected ? 'var(--c21)' : 'var(--surface)';
+      // Over the landscape, rows sit on 85% of the surface so the scene
+      // shows faintly through; tints (selected, hover) are unchanged.
+      const rowBg = rowIsSelected ? 'var(--c21)' : (landscapeOn ? 'color-mix(in oklch, var(--surface) 85%, transparent)' : 'var(--surface)');
       const isLastRow = rowPos === issues.length - 1;
       const segments = s.columnOrder.map((id, i) => {
         const rowBorderLeft = (i === 0 || i === freezeIdx + 1) ? 'none' : '1px solid var(--n32)';
@@ -17200,6 +17274,27 @@ class Component extends DCLogic {
       showCustomWindowControls: this.isTauriWindowedRuntime() && !this.isTauriMacOS(),
       onWindowMinimize: this.onWindowMinimize, onWindowToggleMaximize: this.onWindowToggleMaximize, onWindowClose: this.onWindowClose,
       tier2VerticalPadding: this.isTauriWindowedRuntime() ? '8px' : '20px',
+      // Landscape background (desktop app only).
+      landscapeOn,
+      landscapeAvailable: this.landscapeAvailable(),
+      appRootBackground: landscapeOn ? 'var(--ww-sky)' : 'var(--surface-page)',
+      appRootLandscapeStyle: landscapeOn ? 'position:relative; isolation:isolate;' : '',
+      // Window chrome stays opaque over the landscape.
+      statusBarBackground: landscapeOn ? 'var(--n9)' : 'transparent',
+      appearanceMenuWidth: this.landscapeAvailable() ? '250px' : '190px',
+      appearanceFooterBorder: this.landscapeAvailable() ? 'none' : '1px solid var(--border-subtle)',
+      onToggleLandscape: this.toggleLandscape,
+      onToggleDrift: this.toggleLandscapeDrift,
+      landscapeSwitchAria: s.landscapeEnabled ? 'true' : 'false',
+      landscapeSwitchTrack: s.landscapeEnabled ? 'var(--accent-fill)' : 'var(--border-strong)',
+      landscapeSwitchKnob: s.landscapeEnabled ? '12px' : '0px',
+      driftSwitchAria: (s.landscapeEnabled && s.landscapeDrift) ? 'true' : 'false',
+      driftSwitchDisabledAria: s.landscapeEnabled ? 'false' : 'true',
+      driftSwitchTrack: (s.landscapeEnabled && s.landscapeDrift) ? 'var(--accent-fill)' : 'var(--border-strong)',
+      driftSwitchKnob: (s.landscapeEnabled && s.landscapeDrift) ? '12px' : '0px',
+      driftNeedsLandscape: !s.landscapeEnabled,
+      driftToggleOpacity: s.landscapeEnabled ? '1' : '0.5',
+      driftToggleCursor: s.landscapeEnabled ? 'pointer' : 'default',
       onStartResizeTitle: e => this.startColumnResize('title', 300, e),
       titleWrap: !!s.columnWrap.title,
       onToggleTitleWrap: () => this.toggleColumnWrap('title'),

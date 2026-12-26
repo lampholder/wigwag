@@ -4111,6 +4111,138 @@ function buildSourceText(mode, doc) {
   return lines.join('\n');
 }
 
+
+// --- Landscape background (desktop app; design_handoff_landscape_background) ---
+// A flat vector mountain landscape, generated as an SVG string, seeded
+// from the project id (32-bit FNV-1a), so the same project shows the same
+// landscape on every machine with nothing stored or synced. Deterministic
+// and pure: numbers and fixed strings only, no DOM. The generator is the
+// handoff's wigwag-landscape.js, unchanged apart from being wrapped here so
+// its helper names stay private.
+const landscapeGenerator = (function () {
+const SIZES={wide:[1600,700],land:[1200,800],square:[1000,1000],strip:[1600,400]};
+
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const lerp=(a,b,t)=>a+(b-a)*t;
+const hsl=(h,s,l)=>`hsl(${((h%360)+360)%360} ${s.toFixed(1)}% ${l.toFixed(1)}%)`;
+
+const SKY={
+  dawn:  h=>[[0,hsl(h+20,45,70)],[.55,hsl(h+60,40,84)],[1,hsl(330,70,88)]],
+  day:   h=>[[0,hsl(h-6,72,62)],[.6,hsl(h,60,80)],[1,hsl(h+4,45,92)]],
+  sunset:h=>[[0,hsl(h-8,70,64)],[.55,hsl(h+10,45,82)],[1,hsl(22,85,86)]],
+  night: h=>[[0,hsl(h+10,55,10)],[.6,hsl(h+10,45,20)],[1,hsl(h+20,35,30)]]
+};
+
+// ridge by midpoint displacement from a few control points
+function ridge(r,W,base,amp,rough,ctrl,levels){
+  let p=[];for(let i=0;i<=ctrl;i++)p.push([W*i/ctrl+(i&&i<ctrl?(r()-.5)*W/ctrl*.5:0),base-r()*amp]);
+  let a=amp*.5;
+  for(let l=0;l<levels;l++){
+    const q=[];
+    for(let i=0;i<p.length-1;i++){const[x0,y0]=p[i],[x1,y1]=p[i+1];q.push(p[i],[(x0+x1)/2+(r()-.5)*(x1-x0)*.2,(y0+y1)/2+(r()-.5)*a])}
+    q.push(p[p.length-1]);p=q;a*=rough;
+  }
+  return p;
+}
+function smoothPath(p,W,H){
+  let d=`M0 ${H} L${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}`;
+  for(let i=1;i<p.length-1;i++){const mx=(p[i][0]+p[i+1][0])/2,my=(p[i][1]+p[i+1][1])/2;d+=` Q${p[i][0].toFixed(1)} ${p[i][1].toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)}`}
+  const e=p[p.length-1];return d+` L${e[0].toFixed(1)} ${e[1].toFixed(1)} L${W} ${H} Z`;
+}
+const linePath=(p,W,H)=>`M0 ${H} `+p.map(([x,y])=>`L${x.toFixed(1)} ${y.toFixed(1)}`).join(' ')+` L${W} ${H} Z`;
+function yAt(p,x){for(let i=0;i<p.length-1;i++)if(p[i][0]<=x&&x<=p[i+1][0]){const t=(x-p[i][0])/((p[i+1][0]-p[i][0])||1);return lerp(p[i][1],p[i+1][1],t)}return p[p.length-1][1]}
+
+function scene(s,id){
+  const[W,H]=s.size||SIZES[s.aspect],r=rng(s.seed),band=!!s.band,u=band?Math.min(W,H*1.8):Math.min(W,H),night=s.time==='night';
+  const L=s.layers,rough=lerp(.28,.62,s.rugged/100),hue=s.hue;
+  const gid='g'+id;
+  let out=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Layered mountain landscape"><defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${(H*(s.aspect==='strip'?.55:.5)).toFixed(0)}">`+
+    SKY[s.time](hue+((((210-hue)%360)+540)%360-180)*.6).map(([o,c])=>`<stop offset="${o}" stop-color="${c}"/>`).join('')+`</linearGradient></defs><rect width="${W}" height="${H}" fill="url(#${gid})"/>`;
+  const top=band?H*.22:H*(s.aspect==='strip'?.34:.3);
+  if(night){for(let i=0;i<Math.round(W*H/9000);i++){const x=r()*W,y=r()*top*1.4;out+=`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(r()*1.3+.4).toFixed(1)}" fill="#fff" opacity="${(r()*.6+.2).toFixed(2)}"/>`}}
+  else r();
+  // sun / moon (rng drawn either way so scenes stay stable)
+  const sx=lerp(.2,.8,r())*W,sy=top*lerp(.55,1.05,r()),sr=u*lerp(.05,.075,r());
+  if(s.sun)out+=`<circle cx="${sx.toFixed(0)}" cy="${sy.toFixed(0)}" r="${sr.toFixed(0)}" fill="${night?'#eef1fa':s.time==='day'?'#fffaf0':'#fff0dc'}" opacity="${night?.9:.95}"/>`;
+  // clouds behind the far ridge
+  const cc=night?'hsl(230 30% 70%)':s.time==='day'?'#ffffff':s.time==='dawn'?'hsl(340 70% 94%)':'hsl(28 90% 92%)';
+  let cl='';
+  for(let i=0;i<7;i++){
+    const cx=r()*W,cy=lerp(H*.06,top*1.15,r()),cw=u*lerp(.09,.19,r()),ch=cw*.17,b1=r(),b2=r(),b3=r(),sp=lerp(.7,1.3,r());
+    if(i>=s.clouds)continue;
+    const one=dx=>`<rect x="${(cx+dx-cw/2).toFixed(1)}" y="${(cy-ch/2).toFixed(1)}" width="${cw.toFixed(1)}" height="${ch.toFixed(1)}" rx="${(ch/2).toFixed(1)}"/>`+
+      `<circle cx="${(cx+dx-cw*lerp(.05,.18,b1)).toFixed(1)}" cy="${(cy-ch*.45).toFixed(1)}" r="${(ch*lerp(.75,1,b2)).toFixed(1)}"/>`+
+      `<circle cx="${(cx+dx+cw*lerp(.08,.22,b3)).toFixed(1)}" cy="${(cy-ch*.35).toFixed(1)}" r="${(ch*lerp(.55,.8,b1)).toFixed(1)}"/>`;
+    const dur=(band?240*sp:W/(u*.004)*sp).toFixed(0); // roughly 4 minutes across at square sizes
+    cl+=`<g fill="${cc}" opacity="${night?.35:.92}">`+(s.drift==='css'?`<g class="ww-cloud" style="--ww-drift:${W}px;animation-duration:${dur}s">${one(0)}${one(-W)}</g>`:s.drift?`<g>${one(0)}${one(-W)}<animateTransform attributeName="transform" type="translate" from="0 0" to="${W} 0" dur="${dur}s" repeatCount="indefinite"/></g>`:one(0))+`</g>`;
+  }
+  out+=cl;
+  // ridges far to near
+  const nc=1+Math.floor(r()*3),clusters=[];
+  for(let k=0;k<nc;k++){const w=W*lerp(.08,.38,r()),c=r()*W;clusters.push({layer:r()<.7?L-2:L-1,x0:c-w/2,x1:c+w/2,dens:lerp(.65,.95,r()),sc:lerp(.75,1.15,r())})}
+  for(let i=0;i<L;i++){
+    const t=i/(L-1);
+    const base=band?H*lerp(.4,.98,Math.pow(t,.8)):H*lerp(s.aspect==='strip'?.5:.42,.97,Math.pow(t,.85));
+    const amp=band?H*lerp(.34,.07,t):H*(lerp(.22,.05,t))*(s.aspect==='strip'?.8:1);
+    const lum=night?lerp(38,8,Math.pow(t,.8)):lerp(74,20,Math.pow(t,.85));
+    const sat=night?lerp(28,38,t):lerp(48,52,t);
+    const col=hsl(hue+lerp(-4,26,t),sat,lum);
+    const ctrl=Math.round(lerp(4,8,t)+r()*2);
+    const lv=t<.3?2:t>.75?3:4;const p=ridge(r,W,base,amp,t>.75?rough*.7:rough,t<.3?Math.max(3,ctrl-2):ctrl,lv);
+    out+=`<path d="${t>.7?smoothPath(p,W,H):linePath(p,W,H)}" fill="${col}"/>`;
+    if(s.trees)for(const cl of clusters){
+      if(cl.layer!==i)continue;
+      const xa=Math.max(-10,cl.x0),xb=Math.min(W+10,cl.x1),hb=u*.05*cl.sc;
+      // solid base under the cluster so no sky shows between trunks
+      let base=`M${xa.toFixed(1)} ${(yAt(p,xa)+2).toFixed(1)}`;
+      for(let x=xa;x<=xb;x+=6){const e=Math.min(x-cl.x0,cl.x1-x)/(cl.x1-cl.x0),k=Math.min(1,e/.15);base+=` L${x.toFixed(1)} ${(yAt(p,x)-hb*.45*k).toFixed(1)}`}
+      base+=` L${xb.toFixed(1)} ${(yAt(p,xb)+2).toFixed(1)} Z`;
+      out+=`<path d="${base}" fill="${col}"/>`;
+      let x=xa;
+      while(x<xb){
+        const edge=Math.min(x-cl.x0,cl.x1-x)/(cl.x1-cl.x0);
+        const h=u*lerp(.035,.07,r())*cl.sc*(edge<.15?lerp(.45,1,edge/.15):1),w=h*lerp(.4,.5,r()),y=yAt(p,x)+h*.1;
+        const n=4,step=h/n;let d=`M${x.toFixed(1)} ${(y-h).toFixed(1)}`;
+        for(let k=1;k<=n;k++){const yy=y-h+step*k,ww=w*(.35+.65*k/n);d+=` L${(x+ww/2).toFixed(1)} ${yy.toFixed(1)}`;if(k<n)d+=` L${(x+ww*.36).toFixed(1)} ${(yy-step*.12).toFixed(1)}`}
+        for(let k=n;k>=1;k--){const yy=y-h+step*k,ww=w*(.35+.65*k/n);if(k<n)d+=` L${(x-ww*.36).toFixed(1)} ${(yy-step*.12).toFixed(1)}`;d+=` L${(x-ww/2).toFixed(1)} ${yy.toFixed(1)}`}
+        out+=`<path d="${d} Z" fill="${col}"/>`;
+        x+=w*lerp(.22,.42,r())*(1.6-cl.dens);
+      }
+    }
+  }
+  return out+'</svg>';
+}
+
+
+/** 32-bit FNV-1a hash of a string, used to turn a project ID into a seed. */
+function fnv1a(str){
+  let h=0x811c9dc5;
+  for(const b of new TextEncoder().encode(str)){h^=b;h=Math.imul(h,0x01000193)>>>0}
+  return h>>>0;
+}
+
+/**
+ * The landscape for the Wigwag desktop window.
+ * @param {object} o
+ * @param {string} o.projectId  seeds the scene: same project, same landscape everywhere
+ * @param {number} o.width      pixel width of the band (the window width)
+ * @param {number} o.height     pixel height of the band (a third of the window height)
+ * @param {boolean} o.dark      night version of the same scene
+ * @param {boolean} o.drift     wrap each cloud in <g class="ww-cloud"> for CSS animation
+ * @returns {string} SVG markup with a transparent sky: the window supplies the sky gradient
+ */
+function wigwagLandscape({projectId,width,height,dark=false,drift=true}){
+  const svg=scene({seed:fnv1a(projectId),hue:230,time:dark?'night':'sunset',layers:6,rugged:55,clouds:3,
+    aspect:'strip',size:[Math.round(width),Math.round(height)],band:true,trees:true,sun:false,drift:drift?'css':false},'ww');
+  return svg.replace(/<rect width="\d+" height="\d+" fill="url\(#[^"]*\)"\/>/,'');
+}
+
+
+  return { wigwagLandscape, fnv1a };
+})();
+const wigwagLandscape = landscapeGenerator.wigwagLandscape;
+const landscapeSeed = landscapeGenerator.fnv1a;
+
 // --- Merge provenance (tracker #122, a61676e0): signed export envelope
 // and per-sender TOFU trust, per the merge_provenance.zip handoff --------
 //
@@ -6737,7 +6869,7 @@ function flattenProjectTree(nodes, depth, guides) {
 }
 
 const WigwagCoreExports = {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, entrySignatureState, issueEntrySignatureState, projectEntrySignatureState, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, parseRuleExpression, evaluateRuleExpression, ruleSyntaxErrorMessage, runRuleOrThrow, RULE_FUNCTIONS, RULE_METHODS, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, entrySignatureState, issueEntrySignatureState, projectEntrySignatureState, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, parseRuleExpression, evaluateRuleExpression, ruleSyntaxErrorMessage, runRuleOrThrow, RULE_FUNCTIONS, RULE_METHODS, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, wigwagLandscape, landscapeSeed, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,

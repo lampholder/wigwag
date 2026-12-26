@@ -4390,3 +4390,19 @@ test('renderMarkdown: hostile input never produces executable markup', () => {
     }
   }
 });
+
+// Landscape background (design_handoff_landscape_background).
+test('landscape: seeded by the project id, deterministic, transparent sky, CSS-drift clouds', () => {
+  assert.equal(core.landscapeSeed('project-el-google'), 880193216); // the handoff's worked example
+  const opts = { projectId: 'demo-milestone', width: 1200, height: 260, dark: false, drift: true };
+  const a = core.wigwagLandscape(opts);
+  assert.equal(core.wigwagLandscape(opts), a);
+  assert.notEqual(core.wigwagLandscape({ ...opts, projectId: 'another-project' }), a);
+  assert.match(a, /^<svg [^>]*viewBox="0 0 1200 260"/);
+  assert.doesNotMatch(a, /fill="url\(#/); // no sky: the window draws it
+  assert.equal((a.match(/class="ww-cloud"/g) || []).length, 3);
+  assert.doesNotMatch(core.wigwagLandscape({ ...opts, drift: false }), /ww-cloud/);
+  // Night: the same scene with stars.
+  assert.match(core.wigwagLandscape({ ...opts, dark: true }), /<circle [^>]*fill="#fff"/);
+  assert.doesNotMatch(a, /<script|on[a-z]+=|href=/i);
+});

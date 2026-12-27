@@ -17311,8 +17311,11 @@ class Component extends DCLogic {
       // The gutter's own border-left and the last row's own border-bottom already
       // draw the frozen block's edges (accent) -- keeping the table's own left/
       // bottom border too would put a second, normal-coloured line right beside them.
-      tableBorderLeftOuter: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? '1px solid var(--surface)' : '1px solid var(--n34)'),
-      tableBorderBottom: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? '1px solid var(--surface)' : '1px solid var(--n34)'),
+      // Frozen mode draws its own accent borders on the frozen cells; these
+      // outer ones only fill space, in the window's colour -- transparent
+      // over the landscape, where white would show as a stray line.
+      tableBorderLeftOuter: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? (landscapeOn ? '1px solid transparent' : '1px solid var(--surface)') : '1px solid var(--n34)'),
+      tableBorderBottom: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? (landscapeOn ? '1px solid transparent' : '1px solid var(--surface)') : '1px solid var(--n34)'),
       tableBorderRight: ROOM_MODE_CAPABILITIES ? 'none' : '1px solid var(--n34)',
       tableCardMargin: ROOM_MODE_CAPABILITIES ? '0' : ('0 28px ' + ((s.tableOverflow && !landscapeOn) ? '26px' : '0px') + ' ' + (isFrozenActive ? '-1px' : '28px')),
       headerRowBg: 'var(--surface-header)',
@@ -17334,6 +17337,7 @@ class Component extends DCLogic {
       tableFadeMask: (s.tableOverflow && !landscapeOn) ? '-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 22px), transparent);' : '',
       tableTopShadow: landscapeOn && !!s.tableScrolledDown,
       tableBottomShadow: landscapeOn && !!s.tableOverflow && (s.rowsBelow || 0) > 0,
+      tableBottomShadowMargin: '-22px 28px 0 ' + (isFrozenActive ? '-1px' : '28px'),
       projectBarBg: landscapeOn ? 'var(--ww-band)' : 'var(--surface)',
       projectBarBorder: landscapeOn ? 'none' : '1px solid var(--n28)',
       headerPatternDisplay: landscapeOn ? 'none' : 'block',

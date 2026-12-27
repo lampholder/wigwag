@@ -869,10 +869,10 @@
           <div data-testid="table-scroll-shadow-top" aria-hidden="true" style="position:absolute; left:0; right:0; top:100%; height:22px; pointer-events:none; background: linear-gradient(to bottom, var(--ww-scroll-shadow), transparent);"></div>
         </sc-if>
         <sc-if value="{{ !isFrozenActive }}" hint-placeholder-val="{{ true }}">
-        <div aria-hidden="true" style="position:absolute; top:-1px; left:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerCornerFillerBg }};"></div>
+        <div aria-hidden="true" style="position:absolute; top:-1px; left:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerCornerFillerBg }}; -webkit-mask-image: radial-gradient(circle at 9px 9px, transparent 9px, #000 9.5px); mask-image: radial-gradient(circle at 9px 9px, transparent 9px, #000 9.5px);"></div>
         </sc-if>
         <sc-if value="{{ !isFrozenActive }}" hint-placeholder-val="{{ true }}">
-        <div aria-hidden="true" style="position:absolute; top:-1px; right:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerCornerFillerBg }};"></div>
+        <div aria-hidden="true" style="position:absolute; top:-1px; right:-1px; width:12px; height:12px; z-index:0; pointer-events:none; background: {{ headerCornerFillerBg }}; -webkit-mask-image: radial-gradient(circle at 3px 9px, transparent 9px, #000 9.5px); mask-image: radial-gradient(circle at 3px 9px, transparent 9px, #000 9.5px);"></div>
         <div aria-hidden="true" style="position:absolute; top:-1px; right:-1px; width:12px; height:12px; z-index:2; box-sizing:border-box; pointer-events:none; border-top: {{ tableCornerBorder }}; border-right: {{ tableCornerBorder }}; border-top-right-radius: {{ tableTopCornerRadius }};"></div>
         </sc-if>
         <div data-testid="header-row-number-gutter" style="width: {{ gutterWidth }}px; flex-shrink:0; box-sizing:border-box; position:relative; z-index:1; border-radius: {{ headerGutterRadius }}; background: {{ headerRowBg }}; display:flex; align-items:center; justify-content:center; {{ gutterHeaderStickyStyle }}">
@@ -1626,7 +1626,7 @@
       </sc-if>
     </sc-if>
     <sc-if value="{{ tableBottomShadow }}" hint-placeholder-val="{{ false }}">
-      <div data-testid="table-scroll-shadow-bottom" aria-hidden="true" style="position:sticky; bottom:0; height:22px; margin: -22px 28px 0; min-width: {{ totalWidth }}px; box-sizing:content-box; border-left:1px solid transparent; border-right:1px solid transparent; pointer-events:none; z-index:6; background: linear-gradient(to top, var(--ww-scroll-shadow), transparent);"></div>
+      <div data-testid="table-scroll-shadow-bottom" aria-hidden="true" style="position:sticky; bottom:0; height:22px; margin: {{ tableBottomShadowMargin }}; min-width: {{ totalWidth }}px; box-sizing:content-box; border-left:1px solid transparent; border-right:1px solid transparent; pointer-events:none; z-index:6; background: linear-gradient(to top, var(--ww-scroll-shadow), transparent);"></div>
     </sc-if>
   </div>
     <sc-if value="{{ rowsBelowVisible }}" hint-placeholder-val="{{ false }}">

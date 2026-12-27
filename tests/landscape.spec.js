@@ -38,10 +38,55 @@ test.describe('Landscape background (desktop app)', () => {
     expect(await band(page).innerHTML()).toBe(svg);
   });
 
-  test('rows sit on 85% of the surface over the landscape; the column header stays opaque', async ({ page }) => {
+  test('rows, the add-item bar and the project bar are opaque; the project bar is a shade of the sky with no mesh', async ({ page }) => {
     await desktop(page);
-    const rowBg = await h.row(page, 1).evaluate(el => getComputedStyle(el).backgroundColor);
-    expect(rowBg).toMatch(/0\.85\)$|\/ 0\.85\)$/);
+    expect(await h.row(page, 1).evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
+    const bar = page.locator('[data-testid=project-bar]');
+    await expect(bar).toHaveCSS('border-bottom-style', 'none');
+    expect(await bar.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgb(255, 255, 255)');
+    await expect(bar.locator('[data-testid=header-pattern-mount]')).toHaveCSS('display', 'none');
+  });
+
+  test('the calm palette: one hue, and no ridge darker than 58% lightness in light mode', async ({ page }) => {
+    await desktop(page);
+    const fills = await band(page).locator('path').evaluateAll(ps => ps.map(p => p.getAttribute('fill')));
+    const ridge = fills.filter(f => /^hsl\(/.test(f));
+    expect(ridge.length).toBeGreaterThan(5);
+    for (const f of ridge) {
+      const [hue, , l] = f.match(/[\d.]+/g).map(Number);
+      expect(hue).toBe(230);
+      expect(l).toBeGreaterThanOrEqual(58);
+    }
+  });
+
+  test('a long table: the scroll area is the card, clipped at its rounded corners; shadows inside its edges; the pill straddles the bottom edge', async ({ page }) => {
+    await desktop(page, { size: { width: 1100, height: 640 } });
+    const wrap = page.locator('[data-testid=table-scroll-wrap]');
+    // Square bottom corners while there's more below; rows are clipped at the top curve.
+    await expect(wrap).toHaveCSS('border-top-left-radius', '8px');
+    await expect(wrap).toHaveCSS('border-bottom-left-radius', '0px');
+    await expect(wrap).toHaveCSS('overflow-y', 'auto');
+    await expect(page.locator('[data-testid=table-scroll-shadow-bottom]')).toBeVisible();
+    await expect(page.locator('[data-testid=table-scroll-shadow-top]')).toHaveCount(0);
+    // No fade into the scene.
+    expect(await wrap.evaluate(el => getComputedStyle(el).webkitMaskImage || getComputedStyle(el).maskImage)).toBe('none');
+    // The pill straddles the card's bottom edge.
+    const wrapBox = await wrap.boundingBox();
+    const pill = await page.locator('[data-testid=more-below-pill]').boundingBox();
+    expect(Math.abs((pill.y + pill.height / 2) - (wrapBox.y + wrapBox.height))).toBeLessThan(3);
+    // Scrolled down: the top shadow appears; at the end the bottom one goes and the corners round off.
+    await wrap.evaluate(el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); });
+    await expect(page.locator('[data-testid=table-scroll-shadow-top]')).toHaveCount(1);
+    await expect(page.locator('[data-testid=table-scroll-shadow-bottom]')).toHaveCount(0);
+    await expect(wrap).toHaveCSS('border-bottom-left-radius', '8px');
+  });
+
+  test('with the landscape off, a long table fades out at the bottom as before, with no scroll shadows', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('wigwag.landscape', 'off'));
+    await desktop(page, { size: { width: 1100, height: 640 } });
+    const wrap = page.locator('[data-testid=table-scroll-wrap]');
+    expect(await wrap.evaluate(el => getComputedStyle(el).webkitMaskImage || getComputedStyle(el).maskImage)).toContain('linear-gradient');
+    await expect(page.locator('[data-testid=table-scroll-shadow-bottom]')).toHaveCount(0);
   });
 
   test('turning the landscape off restores the plain window and opaque rows, greys out drifting, and persists', async ({ page }) => {
@@ -92,26 +137,6 @@ test.describe('Landscape background (desktop app)', () => {
     await desktop(page);
     await expect(band(page).locator('svg')).toHaveCount(1);
     await expect(band(page).locator('.ww-cloud')).toHaveCount(0);
-  });
-
-  test('with columns frozen, scrolled cells are clipped at the frozen edge, so nothing shows under the transparent frozen cells', async ({ page }) => {
-    await desktop(page, { size: { width: 1000, height: 600 } });
-    await h.openTitleMenu(page);
-    await page.getByText('Freeze up to here', { exact: true }).click();
-    const title = h.titleCell(page, 1);
-    await expect(title).toHaveCSS('position', 'sticky');
-    const frozenRight = await title.evaluate(el => el.getBoundingClientRect().right); // the frozen edge (Issue is the last frozen column)
-    await page.locator('[data-testid=table-scroll-wrap]').evaluate(el => { el.scrollLeft = 300; el.dispatchEvent(new Event('scroll')); });
-    // The first scrolling field cell now starts under the frozen columns...
-    const cell = h.row(page, 1).locator('[data-testid=field-cell]').first();
-    const left = await cell.evaluate(el => el.getBoundingClientRect().left);
-    expect(left).toBeLessThan(frozenRight);
-    // ...and is clipped from its left by exactly the part that's under them.
-    const clip = await cell.evaluate(el => getComputedStyle(el).clipPath);
-    const inset = parseFloat((clip.match(/inset\(([^)]*)\)/) || ['', ''])[1].trim().split(/\s+/).pop());
-    expect(Math.abs(inset - (frozenRight - left))).toBeLessThan(3);
-    // The frozen cells themselves paint no surface of their own.
-    expect(await title.evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
   });
 
   test('clouds pause whenever the window is unfocused or hidden', async ({ page }) => {

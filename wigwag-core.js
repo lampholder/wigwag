@@ -4117,8 +4117,9 @@ function buildSourceText(mode, doc) {
 // from the project id (32-bit FNV-1a), so the same project shows the same
 // landscape on every machine with nothing stored or synced. Deterministic
 // and pure: numbers and fixed strings only, no DOM. The generator is the
-// handoff's wigwag-landscape.js, unchanged apart from being wrapped here so
-// its helper names stay private.
+// handoff's wigwag-landscape.js (second revision: the calm, single-hue
+// palette), unchanged apart from being wrapped here so its helper names
+// stay private.
 const landscapeGenerator = (function () {
 const SIZES={wide:[1600,700],land:[1200,800],square:[1000,1000],strip:[1600,400]};
 
@@ -4184,9 +4185,9 @@ function scene(s,id){
     const t=i/(L-1);
     const base=band?H*lerp(.4,.98,Math.pow(t,.8)):H*lerp(s.aspect==='strip'?.5:.42,.97,Math.pow(t,.85));
     const amp=band?H*lerp(.34,.07,t):H*(lerp(.22,.05,t))*(s.aspect==='strip'?.8:1);
-    const lum=night?lerp(38,8,Math.pow(t,.8)):lerp(74,20,Math.pow(t,.85));
-    const sat=night?lerp(28,38,t):lerp(48,52,t);
-    const col=hsl(hue+lerp(-4,26,t),sat,lum);
+    const lum=night?lerp(38,8,Math.pow(t,.8)):s.calm?lerp(84,58,Math.pow(t,.9)):lerp(74,20,Math.pow(t,.85));
+    const sat=night?lerp(28,38,t):s.calm?lerp(36,42,t):lerp(48,52,t);
+    const col=hsl(hue+(s.calm?0:lerp(-4,26,t)),sat,lum);
     const ctrl=Math.round(lerp(4,8,t)+r()*2);
     const lv=t<.3?2:t>.75?3:4;const p=ridge(r,W,base,amp,t>.75?rough*.7:rough,t<.3?Math.max(3,ctrl-2):ctrl,lv);
     out+=`<path d="${t>.7?smoothPath(p,W,H):linePath(p,W,H)}" fill="${col}"/>`;
@@ -4233,7 +4234,7 @@ function fnv1a(str){
  */
 function wigwagLandscape({projectId,width,height,dark=false,drift=true}){
   const svg=scene({seed:fnv1a(projectId),hue:230,time:dark?'night':'sunset',layers:6,rugged:55,clouds:3,
-    aspect:'strip',size:[Math.round(width),Math.round(height)],band:true,trees:true,sun:false,drift:drift?'css':false},'ww');
+    aspect:'strip',size:[Math.round(width),Math.round(height)],band:true,calm:true,trees:true,sun:false,drift:drift?'css':false},'ww');
   return svg.replace(/<rect width="\d+" height="\d+" fill="url\(#[^"]*\)"\/>/,'');
 }
 

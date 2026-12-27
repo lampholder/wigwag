@@ -59,13 +59,13 @@ test.describe('Landscape background (desktop app)', () => {
     }
   });
 
-  test('a long table: the scroll area is the card, clipped at its rounded corners; shadows inside its edges; the pill straddles the bottom edge', async ({ page }) => {
+  test('a long table: shadows inside the card\'s edges, sky-coloured corner fillers, the pill straddling the bottom edge', async ({ page }) => {
     await desktop(page, { size: { width: 1100, height: 640 } });
     const wrap = page.locator('[data-testid=table-scroll-wrap]');
-    // Square bottom corners while there's more below; rows are clipped at the top curve.
-    await expect(wrap).toHaveCSS('border-top-left-radius', '8px');
-    await expect(wrap).toHaveCSS('border-bottom-left-radius', '0px');
-    await expect(wrap).toHaveCSS('overflow-y', 'auto');
+    const header = page.locator('[data-testid=header-row-number-gutter]');
+    // A wide table still runs to the window's right edge (the scroll area spans the window).
+    expect(Math.round((await wrap.boundingBox()).width)).toBe(1100);
+    await expect(header).toHaveCSS('border-top-left-radius', '8px');
     await expect(page.locator('[data-testid=table-scroll-shadow-bottom]')).toBeVisible();
     await expect(page.locator('[data-testid=table-scroll-shadow-top]')).toHaveCount(0);
     // No fade into the scene.
@@ -74,11 +74,19 @@ test.describe('Landscape background (desktop app)', () => {
     const wrapBox = await wrap.boundingBox();
     const pill = await page.locator('[data-testid=more-below-pill]').boundingBox();
     expect(Math.abs((pill.y + pill.height / 2) - (wrapBox.y + wrapBox.height))).toBeLessThan(3);
-    // Scrolled down: the top shadow appears; at the end the bottom one goes and the corners round off.
+    // Scrolled down: the top shadow appears, the header keeps its rounded
+    // corners, and the squares behind them paint the sky fixed to the
+    // window, hiding rows that pass under the corners; at the end the
+    // bottom shadow goes.
     await wrap.evaluate(el => { el.scrollTop = el.scrollHeight; el.dispatchEvent(new Event('scroll')); });
     await expect(page.locator('[data-testid=table-scroll-shadow-top]')).toHaveCount(1);
+    await expect(header).toHaveCSS('border-top-left-radius', '8px');
+    const fillers = await page.evaluate(() => [...document.querySelectorAll('[aria-hidden=true]')]
+      .filter(el => el.style.width === '12px' && el.style.height === '12px' && !el.style.borderTopLeftRadius && !el.style.borderTopRightRadius)
+      .map(el => { const cs = getComputedStyle(el); return { image: cs.backgroundImage, attachment: cs.backgroundAttachment }; }));
+    expect(fillers.length).toBe(2);
+    for (const f of fillers) { expect(f.image).toContain('linear-gradient'); expect(f.attachment).toBe('fixed'); }
     await expect(page.locator('[data-testid=table-scroll-shadow-bottom]')).toHaveCount(0);
-    await expect(wrap).toHaveCSS('border-bottom-left-radius', '8px');
   });
 
   test('with the landscape off, a long table fades out at the bottom as before, with no scroll shadows', async ({ page }) => {

@@ -14741,7 +14741,6 @@ class Component extends DCLogic {
   renderVals() {
     const s = this.state;
     const landscapeOn = this.landscapeOn();
-    const landscapeCard = landscapeOn && !(s.freezeColId && s.columnOrder.indexOf(s.freezeColId) >= 0);
     if (s.roomModeBootstrapping) return { bootOverlayVisible: window.parent === window && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto', roomModeBootstrapping: true, notRoomModeBootstrapping: false, roomHasNoProjects: false, hasRoomWriteRejectedMessage: false, roomWriteRejectedMessage: null, onDismissRoomWriteRejected: () => {}, onCreateFirstProject: () => {}, isRoomModerator: false, roomNoProjectsHint: '' };
     // Tracker #187, Phase 3: Local Mode's own "still loading the active
     // project's doc from IndexedDB" gate -- same boot-overlay shape as
@@ -17315,21 +17314,20 @@ class Component extends DCLogic {
       tableBorderLeftOuter: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? '1px solid var(--surface)' : '1px solid var(--n34)'),
       tableBorderBottom: ROOM_MODE_CAPABILITIES ? 'none' : (isFrozenActive ? '1px solid var(--surface)' : '1px solid var(--n34)'),
       tableBorderRight: ROOM_MODE_CAPABILITIES ? 'none' : '1px solid var(--n34)',
-      tableCardMargin: ROOM_MODE_CAPABILITIES ? '0' : landscapeCard ? '0' : ('0 28px ' + (s.tableOverflow ? '26px' : '0px') + ' ' + (isFrozenActive ? '-1px' : '28px')),
+      tableCardMargin: ROOM_MODE_CAPABILITIES ? '0' : ('0 28px ' + ((s.tableOverflow && !landscapeOn) ? '26px' : '0px') + ' ' + (isFrozenActive ? '-1px' : '28px')),
       headerRowBg: 'var(--surface-header)',
       // Landscape (design handoff 2, frame 20b). Rows and the add-item bar
       // are opaque; nothing with text or controls sits on the scene.
-      // The scroll area itself becomes the card -- the 28px inset moves
-      // outside it and its corners round to match -- so rows scrolling
-      // under the header are clipped at its curve, and the bottom corners
-      // square off while there's more below. (Frozen columns keep their
-      // own square-cornered layout.) The header's corner fillers, which
-      // do that job on a plain window, would paint squares over the sky.
+      // The header's corner fillers (squares behind its rounded top
+      // corners, hiding rows that scroll under them) paint the sky itself,
+      // fixed to the window, so each shows exactly the colour behind it
+      // wherever the table has scrolled. (Needs no transformed ancestor
+      // between the header and the window.)
       tableCardBg: landscapeOn ? 'transparent' : 'var(--surface)',
-      headerCornerFillerBg: landscapeOn ? 'transparent' : 'var(--surface-header)',
+      headerCornerFillerBg: landscapeOn ? 'var(--ww-sky) fixed' : 'var(--surface-header)',
       addItemBarBg: 'var(--surface-page)',
-      tableRegionLandscape: !landscapeOn ? '' : (landscapeCard ? 'padding:0 28px; margin-bottom:18px;' : 'margin-bottom:18px;'),
-      tableScrollWrapClip: landscapeCard ? 'border-radius:8px 8px ' + ((s.tableOverflow && (s.rowsBelow || 0) > 0) ? '0 0' : '8px 8px') + ';' : '',
+      tableRegionLandscape: landscapeOn ? 'margin-bottom:18px;' : '',
+      tableTopCornerRadius: '8px',
       // Overflow: on a plain window the rows fade out at the bottom (a
       // mask); over the landscape, a scroll shadow inside the card's edge
       // instead, and the "more below" pill straddles that edge.

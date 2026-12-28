@@ -62,6 +62,16 @@ keyring = "4"
 # reqwest pin above) so this module can use tokio::spawn/UnixListener
 # itself rather than only indirectly.
 tokio = { version = "1", features = ["full"] }
+# Desktop Matrix client (tracker 97107a86): sign-in, sync and end-to-end
+# encryption all run here, so access tokens and encryption keys never
+# reach the page. sqlite holds the per-identity state and crypto store
+# (bundled, so no system libsqlite); sso-login brings the loopback
+# server browser-based sign-in redirects back to; qrcode is for
+# verifying and signing in with a QR code from another device.
+matrix-sdk = { version = "0.21", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding", "sqlite", "bundled-sqlite", "rustls-aws-lc-rs", "sso-login", "qrcode"] }
+getrandom = "0.3"
+url = "2"
+futures-util = "0.3"
 schemars = "1"
 wigwag-mcp-proto = { path = "wigwag-mcp-proto" }
 # Peer UID check on the MCP socket (spec section 7) -- already resolved

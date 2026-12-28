@@ -261,3 +261,24 @@ test.describe('Connected projects: header, delete wording, quitting (afb0db1c, d
     });
   });
 });
+
+test.describe('Single-commit mode survives a launch', () => {
+  test.beforeEach(async ({ page }) => { await h.stubDesktopRuntime(page); await h.mockGithubApi(page); });
+  test('turned on in the connect dialog, still on after a reload', async ({ page }) => {
+    const gh = h.mockGithubContentsApi(page, REPO);
+    gh.getResponses = [{ status: 404 }];
+    await h.gotoTracker(page);
+    await h.openProjectPanel(page);
+    await h.selectProjectPanelSection(page, 'where');
+    await page.locator('[data-testid=where-connect-github-btn]').click();
+    await page.locator('[data-testid=settings-github-repo]').fill(REPO);
+    await page.locator('[data-testid=github-connect-single-commit]').click();
+    await page.locator('[data-testid=github-connect-btn]').click();
+    await expect(page.locator('[data-testid=where-section]')).toContainText('Only the latest version is kept');
+    await page.waitForTimeout(500);
+    await page.reload({ waitUntil: 'networkidle' });
+    await h.openProjectPanel(page);
+    await h.selectProjectPanelSection(page, 'where');
+    await expect(page.locator('[data-testid=where-section]')).toContainText('Only the latest version is kept');
+  });
+});

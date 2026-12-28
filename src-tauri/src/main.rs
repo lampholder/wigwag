@@ -1,5 +1,7 @@
 // Prevents an extra console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// matrix-sdk's async types are deeply nested; the SDK documents needing this.
+#![recursion_limit = "256"]
 
 mod connected_sources;
 use connected_sources::{
@@ -13,6 +15,8 @@ use media_storage::{media_store_exists, media_store_list, media_store_materializ
 mod external_files;
 use external_files::{take_pending_open_files, ExternalFiles};
 mod mcp_socket;
+mod matrix;
+use matrix::{MatrixState, RoomHandoffs};
 use mcp_socket::{mcp_note_active_project, mcp_respond, mcp_set_enabled, mcp_sidecar_path, McpSocketState};
 use tauri::Manager;
 
@@ -129,6 +133,8 @@ fn main() {
         .manage(ConnectedSourcesHttp::default())
         .manage(McpSocketState::default())
         .manage(ExternalFiles::default())
+        .manage(MatrixState::default())
+        .manage(RoomHandoffs::default())
         .invoke_handler(tauri::generate_handler![
             connected_source_ping,
             connected_source_fetch,
@@ -150,7 +156,24 @@ fn main() {
             mcp_note_active_project,
             mcp_respond,
             mcp_sidecar_path,
-            take_pending_open_files
+            take_pending_open_files,
+            matrix::matrix_discover,
+            matrix::matrix_sign_in_password,
+            matrix::matrix_sign_in_browser,
+            matrix::matrix_sign_in_cancel,
+            matrix::matrix_sign_out,
+            matrix::matrix_status,
+            matrix::matrix_verify_start,
+            matrix::matrix_verify_accept,
+            matrix::matrix_verify_confirm,
+            matrix::matrix_verify_cancel,
+            matrix::matrix_recover,
+            matrix::matrix_restore_keys,
+            matrix::matrix_rooms,
+            matrix::matrix_room_info,
+            matrix::matrix_cs_request,
+            matrix::open_room_window,
+            matrix::take_room_handoff
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

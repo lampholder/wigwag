@@ -4,7 +4,8 @@
   "description": "Capability for the main window",
   "windows": [
     "main",
-    "win-*"
+    "win-*",
+    "room-*"
   ],
   "permissions": [
     "core:default",

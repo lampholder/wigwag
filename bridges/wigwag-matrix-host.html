@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-tX8MlLjSMa3Q9MTeqnQKZakavEKH/iVFAK1NRnd9Cn8=' 'sha256-3HjV6Wesxj0i+0aXqrbVRff3Y2fBTqW/nqcj+jGVvz0=' 'sha256-tDJfl19dBdZYKEVxldP5X/g6KA+gqcYdPWT8a1cvgrs='; connect-src 'self' https:; frame-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-tX8MlLjSMa3Q9MTeqnQKZakavEKH/iVFAK1NRnd9Cn8=' 'sha256-3HjV6Wesxj0i+0aXqrbVRff3Y2fBTqW/nqcj+jGVvz0=' 'sha256-nUQ804XGiAlWIDca01lhDQfIeQev7qopk9dD0hCcONY='; connect-src 'self' https:; frame-src 'self'">
 <title>wigwag — Matrix</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M0 0h44v44H0z' fill='%23EF4755'/%3E%3Cpath d='M14 14h16v16H14z' fill='%23fff'/%3E%3C/svg%3E">
 <script>
@@ -291,12 +291,15 @@ if (new URLSearchParams(location.search).get('widgetId')) {
 
   // Standalone (Phase 2): a personal access token, direct Client-Server
   // API calls via the wigwag-core.js helpers built in Phase 1.
-  function createDirectTransport({ homeserverUrl, accessToken, roomId }) {
+  function createDirectTransport({ homeserverUrl, accessToken, roomId, fetchImpl }) {
+    // The desktop room window passes the Rust Matrix client's fetch
+    // (createDesktopFetch below); the standalone page uses the network.
+    const doFetch = fetchImpl || fetch;
     let syncCursor = null;
     let cachedDeviceId = null; // populated by whoAmI() below, the only call that round-trips to learn it
     return {
       async probeAccess() {
-        return core.probeMatrixRoomAccess({ fetchImpl: fetch, homeserverUrl, accessToken, roomId });
+        return core.probeMatrixRoomAccess({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
       },
       // Loops backward through the room's FULL history rather than
       // returning after one page -- live-reported (Tom, tracker f6b39bf0):
@@ -321,7 +324,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         let allEvents = [];
         let cursor = undefined;
         for (let page = 0; page < MAX_PAGES; page++) {
-          const result = await core.fetchMatrixRoomEntries({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, from: cursor, dir: 'b', limit: PAGE_LIMIT });
+          const result = await core.fetchMatrixRoomEntries({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, from: cursor, dir: 'b', limit: PAGE_LIMIT });
           if (result.status !== 'ok') return page === 0 ? result : { status: 'ok', events: allEvents, end: cursor };
           allEvents = allEvents.concat(result.events);
           if (!result.events.length || !result.end) { cursor = result.end; break; }
@@ -331,13 +334,13 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         return { status: 'ok', events: allEvents, end: cursor };
       },
       async pullMore() {
-        const result = await core.fetchMatrixRoomEntries({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, from: syncCursor || undefined, dir: 'f' });
+        const result = await core.fetchMatrixRoomEntries({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, from: syncCursor || undefined, dir: 'f' });
         if (result.status === 'ok') syncCursor = result.end;
         return result;
       },
       async send(content) {
         const txnId = 'wigwag-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-        return core.sendMatrixEntry({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, content, txnId });
+        return core.sendMatrixEntry({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, content, txnId });
       },
       // Media-blob snapshot (tracker f6b39bf0's rate-limit fix, replacing
       // the old chunk-event set) -- one upload, real access token, plain
@@ -345,18 +348,18 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // choice (upload stays on /_matrix/media/v3/upload; only
       // download/config moved under MSC3916).
       async uploadSnapshotBlob(bytes) {
-        return core.uploadMatrixMedia({ fetchImpl: fetch, homeserverUrl, accessToken, bytes });
+        return core.uploadMatrixMedia({ fetchImpl: doFetch, homeserverUrl, accessToken, bytes });
       },
       async downloadSnapshotBlob(mxc) {
-        return core.downloadMatrixMedia({ fetchImpl: fetch, homeserverUrl, accessToken, mxc });
+        return core.downloadMatrixMedia({ fetchImpl: doFetch, homeserverUrl, accessToken, mxc });
       },
       async sendSnapshotManifest(manifestContent) {
         const txnId = 'wigwag-snapshot-' + manifestContent.snapshotId;
-        return core.sendMatrixSnapshotManifest({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, content: manifestContent, txnId });
+        return core.sendMatrixSnapshotManifest({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, content: manifestContent, txnId });
       },
       async getRoomName() {
         try {
-          const res = await fetch(homeserverUrl.replace(/\/$/, '') + '/_matrix/client/v3/rooms/' + encodeURIComponent(roomId) + '/state/m.room.name', { headers: { Authorization: 'Bearer ' + accessToken } });
+          const res = await doFetch(homeserverUrl.replace(/\/$/, '') + '/_matrix/client/v3/rooms/' + encodeURIComponent(roomId) + '/state/m.room.name', { headers: { Authorization: 'Bearer ' + accessToken } });
           if (!res.ok) return null;
           const data = await res.json();
           return data.name || null;
@@ -370,19 +373,19 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // paper over.
       async createProject(projectId, createdBy) {
         const content = core.matrixStateEventContentFromProjectCreation({ createdAt: new Date().toISOString(), createdBy: createdBy || null });
-        return core.sendMatrixProjectStateEvent({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, projectId, content });
+        return core.sendMatrixProjectStateEvent({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, projectId, content });
       },
       // Tracker 5adde8ac -- same state event, same moderator gate.
       async deleteProject(projectId, deletedBy) {
         const content = core.matrixStateEventContentFromProjectDeletion({ deletedAt: new Date().toISOString(), deletedBy: deletedBy || null });
-        return core.sendMatrixProjectStateEvent({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, projectId, content });
+        return core.sendMatrixProjectStateEvent({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, projectId, content });
       },
       // Current-state fetch -- always complete and instant, unlike
       // scanning the timeline, which is what makes this the reliable way
       // to discover every project at connect time (see
       // WIGWAG_MATRIX_PROJECT_STATE_TYPE's own comment in wigwag-core.js).
       async getProjectIndex() {
-        const result = await core.getMatrixRoomState({ fetchImpl: fetch, homeserverUrl, accessToken, roomId });
+        const result = await core.getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
         if (result.status !== 'ok') return result;
         const deletedProjectIds = [...core.deletedProjectIdsFromMatrixEvents(result.events)];
         const projectIds = result.events.map(core.projectIdFromMatrixStateEvent).filter(id => id && !deletedProjectIds.includes(id));
@@ -398,7 +401,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // keyed by project, same shape as getProjectIndex's own "every
       // currently-live state_key" semantics.
       async getLayoutProposals() {
-        const result = await core.getMatrixRoomState({ fetchImpl: fetch, homeserverUrl, accessToken, roomId });
+        const result = await core.getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
         if (result.status !== 'ok') return result;
         const proposalsByProjectId = {};
         for (const ev of result.events) {
@@ -414,7 +417,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // no business knowing about. Room-wide, not per-project -- Matrix
       // power levels are never scoped to a sub-part of a room.
       async getPowerLevels() {
-        const result = await core.getMatrixRoomState({ fetchImpl: fetch, homeserverUrl, accessToken, roomId });
+        const result = await core.getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
         if (result.status !== 'ok') return result;
         const ev = result.events.find(e => e && e.type === 'm.room.power_levels' && e.state_key === '');
         return { status: 'ok', content: (ev && ev.content) || null };
@@ -426,7 +429,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // version) -- see isModeratorForStateEvent's own comment in
       // wigwag-core.js for the full story.
       async getRoomCreator() {
-        const result = await core.getMatrixRoomState({ fetchImpl: fetch, homeserverUrl, accessToken, roomId });
+        const result = await core.getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
         if (result.status !== 'ok') return result;
         const ev = result.events.find(e => e && e.type === 'm.room.create' && e.state_key === '');
         return { status: 'ok', sender: (ev && ev.sender) || null };
@@ -438,13 +441,13 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // 'forbidden' result is Matrix's own power-level check doing its job
       // (same precedent as createProject below) -- never silently swallowed.
       async sendLayoutProposal(projectId, content) {
-        return core.sendMatrixLayoutProposal({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, projectId, content });
+        return core.sendMatrixLayoutProposal({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, projectId, content });
       },
       // Tracker 3bd788a4: posting the selection as a table. A signed-in
       // account needs no extra permission beyond the room's own.
       async postRoomMessage(content) {
         const txnId = 'wigwag-post-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-        return core.sendMatrixRoomMessage({ fetchImpl: fetch, homeserverUrl, accessToken, roomId, content, txnId });
+        return core.sendMatrixRoomMessage({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, content, txnId });
       },
       // A signed wigwag entry needs a non-empty identityEmail before
       // wigwag.html will commit it at all (requireIdentityEmail gates
@@ -456,7 +459,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       // edit" value, which is all identityEmail is actually used for.
       async whoAmI() {
         try {
-          const res = await fetch(homeserverUrl.replace(/\/$/, '') + '/_matrix/client/v3/account/whoami', { headers: { Authorization: 'Bearer ' + accessToken } });
+          const res = await doFetch(homeserverUrl.replace(/\/$/, '') + '/_matrix/client/v3/account/whoami', { headers: { Authorization: 'Bearer ' + accessToken } });
           if (!res.ok) return null;
           const data = await res.json();
           // /account/whoami also carries device_id for a real, non-guest
@@ -526,6 +529,45 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     'town.robin.msc3846', 'org.matrix.msc3869', 'org.matrix.msc3973', 'org.matrix.msc4039',
     'org.matrix.msc4515', 'org.matrix.msc4533'
   ];
+
+  // Desktop room windows (tracker 97107a86): every Matrix request goes to
+  // the desktop app's own Matrix client in Rust (src-tauri/src/matrix.rs,
+  // matrix_cs_request), which decrypts what it reads, encrypts what it
+  // sends, and attaches the access token itself -- this page never sees
+  // one. The homeserver URL here is a placeholder: only the path and
+  // query are sent, and Rust always uses the session's own homeserver.
+  const DESKTOP_HOMESERVER = 'https://matrix.desktop.invalid';
+  let pendingDesktopHandoff = null;
+  function createDesktopFetch(identityId) {
+    const invoke = window.__TAURI__.core.invoke;
+    async function bodyToBase64(body) {
+      if (body == null) return null;
+      let bytes;
+      if (typeof body === 'string') bytes = new TextEncoder().encode(body);
+      else if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+      else if (ArrayBuffer.isView(body)) bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+      else if (typeof Blob !== 'undefined' && body instanceof Blob) bytes = new Uint8Array(await body.arrayBuffer());
+      else bytes = new TextEncoder().encode(String(body));
+      let bin = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return btoa(bin);
+    }
+    return async function desktopFetch(url, opts) {
+      opts = opts || {};
+      const u = new URL(url, DESKTOP_HOMESERVER);
+      const headers = opts.headers || {};
+      const contentType = headers['Content-Type'] || headers['content-type'] || null;
+      const res = await invoke('matrix_cs_request', {
+        identityId,
+        request: { method: String(opts.method || 'GET').toUpperCase(), path: u.pathname + u.search, body: await bodyToBase64(opts.body), contentType }
+      });
+      const bin = atob(res.body || '');
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const noBody = [101, 204, 205, 304].includes(res.status);
+      return new Response(noBody ? null : bytes, { status: res.status, headers: { 'content-type': res.contentType || 'application/octet-stream' } });
+    };
+  }
 
   function getWidgetContext() {
     const params = new URLSearchParams(location.search);
@@ -2285,6 +2327,15 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     function onFrameMessage(e) {
       if (!e.data) return;
       if (e.data.type === 'wigwag:hello') {
+        // Desktop: a local project the user just connected to this room
+        // arrives once (see pendingDesktopHandoff) and is imported by the
+        // app like any project file, which also adds it to the room.
+        if (e.source && pendingDesktopHandoff) {
+          const handoff = pendingDesktopHandoff;
+          pendingDesktopHandoff = null;
+          const target = e.source;
+          setTimeout(() => target.postMessage({ type: 'wigwag:import-project-file', text: handoff }, '*'), 0);
+        }
         if (e.source) e.source.postMessage({
           type: 'wigwag:hello-ack',
           capabilities: { mode: 'room', multiIdentity: false, sharedProjectContext: true, postToRoom: typeof transport.postRoomMessage === 'function', roomName: resolvedRoomName },
@@ -2876,8 +2927,40 @@ if (new URLSearchParams(location.search).get('widgetId')) {
 
   // ----- Entry point ------------------------------------------------------
 
-  const widgetContext = getWidgetContext();
-  if (widgetContext) {
+  const desktopParams = new URLSearchParams(location.search);
+  const desktopIdentity = window.__TAURI__ && window.__TAURI__.core ? desktopParams.get('desktopIdentity') : null;
+  const widgetContext = desktopIdentity ? null : getWidgetContext();
+  if (desktopIdentity) {
+    // Desktop room window (tracker 97107a86): the room is given, and so is
+    // the Matrix session (the identity's, in Rust). No form, same splash
+    // as the widget.
+    document.body.classList.add('widget-mode');
+    const prehide = document.getElementById('__wigwag_prehide_setup');
+    if (prehide) prehide.remove();
+    $('setup').style.display = 'none';
+    const splash = $('widget-boot-splash');
+    if (splash) splash.style.display = 'flex';
+    setStatus('Connecting…');
+    const roomId = desktopParams.get('roomId');
+    const token = desktopParams.get('handoff');
+    (async () => {
+      try {
+        if (token) pendingDesktopHandoff = await window.__TAURI__.core.invoke('take_room_handoff', { token });
+        const transport = createDirectTransport({ homeserverUrl: DESKTOP_HOMESERVER, accessToken: 'held-by-the-desktop-app', roomId, fetchImpl: createDesktopFetch(desktopIdentity) });
+        const bridge = createMatrixBridge(transport, roomId, null);
+        const connectResult = await bridge.connect();
+        if (connectResult.status !== 'ok') {
+          setStatus('Could not connect to the room (' + connectResult.status + (connectResult.message ? ': ' + connectResult.message : '') + '). Check this identity is still signed in to Matrix (Settings, Identity) and is a member of the room.', 'error');
+          return;
+        }
+        await proceedAfterConnect(bridge, connectResult, (openResult) => {
+          setStatus('Could not open project (' + openResult.status + (openResult.message ? ': ' + openResult.message : '') + ').', 'error');
+        });
+      } catch (e) {
+        setStatus('Unexpected error: ' + (e && e.message ? e.message : e), 'error');
+      }
+    })();
+  } else if (widgetContext) {
     // No form, no user input at all: the room, the viewer, and access are
     // all already implied by being embedded. Per Tom's own call, a
     // widget-embedded instance is locked to this one room -- there's

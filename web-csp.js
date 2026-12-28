@@ -65,6 +65,18 @@ function hostPolicy(hashes) {
   ]).join('; ');
 }
 
+// A desktop room window (room.html, staged by src-tauri/copy-dist.js from
+// the widget host page). It reaches Matrix only through Tauri's IPC: the
+// Rust Matrix client (src-tauri/src/matrix.rs) makes every request, so
+// no https origin is allowed at all.
+function desktopRoomPolicy(hashes) {
+  return COMMON.concat([
+    "script-src 'self' " + hashes.join(' '),
+    "connect-src 'self' ipc: http://ipc.localhost",
+    "frame-src 'self'"
+  ]).join('; ');
+}
+
 function stripCsp(html) { return html.replace(META_RE, ''); }
 
 // The desktop app's policy: the web build's, with connect-src swapped for
@@ -103,4 +115,4 @@ function withCsp(html, policyFor) {
   return bare.slice(0, at) + '\n<meta http-equiv="Content-Security-Policy" content="' + policy + '">' + bare.slice(at);
 }
 
-module.exports = { scriptHash, inlineScriptHashes, appPolicy, hostPolicy, withCsp, stripCsp, desktopPolicyFrom, toDesktopCsp };
+module.exports = { scriptHash, inlineScriptHashes, appPolicy, hostPolicy, desktopRoomPolicy, withCsp, stripCsp, desktopPolicyFrom, toDesktopCsp };

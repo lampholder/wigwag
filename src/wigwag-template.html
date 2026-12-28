@@ -918,6 +918,15 @@
 
   <sc-if value="{{ isTableView }}" hint-placeholder-val="{{ true }}">
   <div data-testid="table-region" style="position:relative; flex:{{ tableRegionFlex }}; min-height:0; display:flex; flex-direction:column; {{ tableRegionInset }} {{ tableRegionLandscape }}">
+    <sc-if value="{{ hasMovedRoom }}" hint-placeholder-val="{{ false }}">
+      <div data-testid="moved-room-panel" style="position:absolute; inset:0; z-index:30; display:flex; align-items:flex-start; justify-content:center; padding-top:60px; background:var(--surface-page, var(--surface));">
+        <div style="max-width:460px; padding:22px 24px; border:1px solid var(--border); border-radius:12px; background:var(--surface);">
+          <div style="font-size:16px; font-weight:700;">This project now lives in {{ movedRoom.name }}</div>
+          <div style="margin-top:8px; font-size:13px; line-height:1.55; color:var(--text-secondary);">It opens in its own window, where every change is written to the room. The copy here isn’t updated any more, so it’s put aside rather than edited by mistake.</div>
+          <div style="display:flex; gap:9px; margin-top:16px;"><span data-testid="moved-room-open-btn" sc-camel-on-click="{{ movedRoom.onOpen }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Open room window</span><span data-testid="moved-room-keep-local-btn" sc-camel-on-click="{{ movedRoom.onKeepLocal }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Work on the copy here</span></div>
+        </div>
+      </div>
+    </sc-if>
   <div data-testid="table-scroll-wrap" sc-camel-on-scroll="{{ onTableScroll }}" style="overflow:auto; flex:1; min-height:0; background: {{ tableScrollWrapBg }}; {{ tableScrollWrapPad }} {{ tableFadeMask }}">
     <div style="border-top:none; border-right: {{ tableBorderRight }}; border-bottom: {{ tableBorderBottom }}; border-left: {{ tableBorderLeftOuter }}; border-radius: {{ tableRadius }}; background: {{ tableCardBg }}; box-sizing:content-box; overflow:visible; min-width: {{ totalWidth }}px; margin: {{ tableCardMargin }};">
       <div style="display:flex; border-top: {{ headerRowBorderTop }}; border-bottom: {{ headerRowBorderBottom }}; background: {{ headerRowBg }}; border-radius: {{ headerRadius }}; position:sticky; top:0; z-index:45;">
@@ -3509,6 +3518,27 @@
                       <span style="color: var(--text-secondary);">Projects</span>
                       <span style="color: var(--n13);">{{ identityDetail.projectCountLabel }}</span>
                     </div>
+                    <sc-if value="{{ matrixSettings.available }}" hint-placeholder-val="{{ false }}">
+                    <div data-testid="settings-matrix" style="max-width:420px;">
+                      <div style="border-top:1px solid var(--border-subtle); margin:20px 0 16px;"></div>
+                      <div style="font-size:11px; font-weight:600; letter-spacing:0.04em; color: var(--text-muted); margin-bottom:10px;">MATRIX</div>
+                      <sc-if value="{{ matrixSettings.signedIn }}" hint-placeholder-val="{{ false }}">
+                        <div style="display:grid; grid-template-columns:120px 1fr; gap:9px 14px; font-size:12px; align-items:baseline;">
+                          <span style="color: var(--text-secondary);">Account</span><span data-testid="settings-matrix-account" style="color: var(--n13);">{{ matrixSettings.userId }}</span>
+                          <span style="color: var(--text-secondary);">Session</span><span data-testid="settings-matrix-session" style="color: var(--n13);">{{ matrixSettings.deviceName }}</span>
+                          <span style="color: var(--text-secondary);">Status</span>
+                          <span data-testid="settings-matrix-status"><sc-if value="{{ matrixSettings.verified }}" hint-placeholder-val="{{ false }}"><span style="color:var(--c33);">✓ Verified</span></sc-if><sc-if value="{{ matrixSettings.unverified }}" hint-placeholder-val="{{ false }}"><span style="color:var(--c30);">⚠ Not verified</span> <span data-testid="settings-matrix-verify" sc-camel-on-click="{{ matrixSettings.onVerify }}" style="color:var(--accent-ink); cursor:pointer;">Verify…</span></sc-if></span>
+                          <span style="color: var(--text-secondary);">Key backup</span><span data-testid="settings-matrix-backup" style="color: var(--n13);">{{ matrixSettings.backup }}</span>
+                        </div>
+                        <sc-if value="{{ matrixSettings.notConfirmingSignOut }}" hint-placeholder-val="{{ true }}"><button data-testid="settings-matrix-sign-out" sc-camel-on-click="{{ matrixSettings.onSignOut }}" style="margin-top:14px; padding:6px 12px; border:1px solid var(--border); border-radius:7px; background:var(--surface); color:var(--text-primary); font-size:12px; cursor:pointer; font-family:inherit;">Sign out…</button></sc-if>
+                        <sc-if value="{{ matrixSettings.confirmingSignOut }}" hint-placeholder-val="{{ false }}"><div data-testid="settings-matrix-sign-out-confirm" style="margin-top:14px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; font-size:12px; line-height:1.5;">Sign this Wigwag session out of Matrix? Your other devices stay signed in. Projects connected to rooms stop being written until you sign in again.<div style="display:flex; gap:8px; margin-top:8px;"><button data-testid="settings-matrix-sign-out-confirm-btn" sc-camel-on-click="{{ matrixSettings.onConfirmSignOut }}" style="padding:5px 11px; border:none; border-radius:6px; background:var(--accent-fill); color:var(--ink-on-accent); font-size:12px; font-weight:600; cursor:pointer; font-family:inherit;">Sign out</button><button sc-camel-on-click="{{ matrixSettings.onCancelSignOut }}" style="padding:5px 11px; border:1px solid var(--border); border-radius:6px; background:var(--surface); color:var(--text-primary); font-size:12px; cursor:pointer; font-family:inherit;">Cancel</button></div></div></sc-if>
+                      </sc-if>
+                      <sc-if value="{{ matrixSettings.notSignedIn }}" hint-placeholder-val="{{ false }}">
+                        <div style="font-size:12px; color: var(--text-secondary); line-height:1.5;">Not signed in. Sign in to connect this identity's projects to Matrix rooms; Wigwag gets its own session, separate from Element.</div>
+                        <button data-testid="settings-matrix-sign-in" sc-camel-on-click="{{ matrixSettings.onSignIn }}" style="margin-top:10px; padding:6px 12px; border:1px solid var(--border); border-radius:7px; background:var(--surface); color:var(--text-primary); font-size:12px; cursor:pointer; font-family:inherit;">Sign in to Matrix…</button>
+                      </sc-if>
+                    </div>
+                    </sc-if>
                     <div style="border-top:1px solid var(--border-subtle); margin:20px 0 16px; max-width:420px;"></div>
                     <button data-testid="btn-download-identity-projects" sc-camel-on-click="{{ identityDetail.onDownloadAllProjects }}" style="display:flex; align-items:center; gap:8px; width:100%; max-width:420px; box-sizing:border-box; padding:7px 10px; border:1px solid var(--border); background:var(--surface); border-radius:6px; font-size:12.5px; font-weight:500; cursor:pointer; font-family:inherit; color:inherit;" style-hover="background: var(--surface-hover);">
                       <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0; color: var(--text-tertiary);"><path d="M2 6.5h12v7a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"></path><path d="M2 6.5l1.2-3.5a1 1 0 0 1 .95-.7h7.7a1 1 0 0 1 .95.7L14 6.5"></path><path d="M6.5 9l1.5 1.5L9.5 9"></path><path d="M8 6v4.3"></path></svg>
@@ -5039,6 +5069,133 @@
           <span data-testid="squash-history-confirm-btn" sc-camel-on-click="{{ squashHistory.onConfirm }}" style="cursor:pointer; padding:8px 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Replace history</span>
           <span data-testid="squash-history-cancel-btn" sc-camel-on-click="{{ squashHistory.onCancel }}" style="cursor:pointer; padding:8px 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span>
         </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ matrixDialog.open }}" hint-placeholder-val="{{ false }}">
+    <div data-testid="matrix-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:205; display:flex; align-items:center; justify-content:center;">
+      <div data-testid="matrix-dialog" data-step="{{ matrixDialog.step }}" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:540px; max-width:92vw; max-height:92vh; overflow:auto; box-sizing:border-box; color:var(--text-primary);">
+        <div data-testid="matrix-dialog-title" style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:17px; font-weight:700;">{{ matrixDialog.title }}</div>
+        <div style="padding:16px 22px 20px;">
+          <div data-testid="matrix-steps" style="display:{{ matrixDialog.stepsDisplay }}; align-items:center; gap:10px; margin-bottom:16px;">
+            <sc-for list="{{ matrixDialog.steps }}" as="st" hint-placeholder-count="3">
+              <span data-testid="matrix-step" data-current="{{ st.current }}" data-done="{{ st.done }}" style="display:inline-flex; align-items:center; gap:7px; white-space:nowrap; font-size:13px; font-weight:{{ st.weight }}; color:{{ st.color }};">
+                <sc-if value="{{ st.done }}" hint-placeholder-val="{{ false }}"><span style="width:20px; height:20px; border-radius:50%; background:var(--accent-fill); color:#fff; display:inline-flex; align-items:center; justify-content:center; font-size:11px;">✓</span></sc-if>
+                <sc-if value="{{ st.notDone }}" hint-placeholder-val="{{ false }}"><span style="width:18px; height:18px; border-radius:50%; border:1.5px solid {{ st.ring }}; display:inline-flex; align-items:center; justify-content:center; font-size:11px;">{{ st.n }}</span></sc-if>
+                {{ st.label }}
+              </span>
+              <sc-if value="{{ st.hasLine }}" hint-placeholder-val="{{ false }}"><span style="flex:1; min-width:14px; height:1px; background:var(--border);"></span></sc-if>
+            </sc-for>
+          </div>
+
+          <sc-if value="{{ matrixDialog.isSignIn }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:9px; background:var(--c25);">
+            <span style="width:30px; height:30px; border-radius:7px; background:{{ matrixDialog.identityColor }}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0;">{{ matrixDialog.identityInitial }}</span>
+            <div style="font-size:13px; line-height:1.45;"><div data-testid="matrix-for-identity">For your <b>{{ matrixDialog.identityLabel }}</b> identity, {{ matrixDialog.identityEmail }}</div><div style="color:var(--text-secondary);">Wigwag needs its own Matrix session to read and write rooms.</div></div>
+          </div>
+          <label for="matrix-server" style="display:block; font-size:12.5px; font-weight:600; margin:14px 0 6px;">Homeserver</label>
+          <input id="matrix-server" data-testid="matrix-server-input" value="{{ matrixDialog.server }}" sc-camel-on-change="{{ matrixDialog.onServerChange }}" sc-camel-on-blur="{{ matrixDialog.onServerBlur }}" placeholder="example.org" style="width:100%; box-sizing:border-box; height:36px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:13px; background:var(--surface); color:var(--text-primary);">
+          <div data-testid="matrix-server-hint" style="font-size:12px; color:var(--text-tertiary); margin-top:6px;">{{ matrixDialog.serverHint }}</div>
+          </sc-if>
+          <sc-if value="{{ matrixDialog.signInBrowser }}" hint-placeholder-val="{{ false }}"><div style="display:grid; grid-template-columns:110px 1fr; margin-top:14px; font-size:13px;"><span style="color:var(--text-tertiary);">Sign-in</span><span data-testid="matrix-browser-label">{{ matrixDialog.browserLabel }}</span></div></sc-if>
+          <sc-if value="{{ matrixDialog.signInPassword }}" hint-placeholder-val="{{ false }}">
+          <label for="matrix-username" style="display:block; font-size:12.5px; font-weight:600; margin:14px 0 6px;">Username</label>
+          <input id="matrix-username" data-testid="matrix-username-input" value="{{ matrixDialog.username }}" placeholder="{{ matrixDialog.usernamePlaceholder }}" sc-camel-on-change="{{ matrixDialog.onUsernameChange }}" style="width:100%; box-sizing:border-box; height:36px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:13px; background:var(--surface); color:var(--text-primary);">
+          <label for="matrix-password" style="display:block; font-size:12.5px; font-weight:600; margin:14px 0 6px;">Password</label>
+          <input id="matrix-password" data-testid="matrix-password-input" type="password" value="{{ matrixDialog.password }}" sc-camel-on-change="{{ matrixDialog.onPasswordChange }}" sc-camel-on-key-down="{{ matrixDialog.onPasswordKeyDown }}" style="width:100%; box-sizing:border-box; height:36px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:13px; background:var(--surface); color:var(--text-primary);"></sc-if>
+          <sc-if value="{{ matrixDialog.signInBrowser }}" hint-placeholder-val="{{ false }}"><div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="matrix-continue-browser-btn" sc-camel-on-click="{{ matrixDialog.onContinueBrowser }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Continue in browser</span><span data-testid="matrix-cancel-btn" sc-camel-on-click="{{ matrixDialog.onCancel }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span></div></sc-if>
+          <sc-if value="{{ matrixDialog.signInPassword }}" hint-placeholder-val="{{ false }}"><div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="matrix-sign-in-btn" sc-camel-on-click="{{ matrixDialog.onSignInPassword }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Sign in</span><span data-testid="matrix-cancel-btn" sc-camel-on-click="{{ matrixDialog.onCancel }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span></div></sc-if>
+          <sc-if value="{{ matrixDialog.signInNoMethod }}" hint-placeholder-val="{{ false }}"><div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="matrix-cancel-btn" sc-camel-on-click="{{ matrixDialog.onCancel }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isBrowser }}" hint-placeholder-val="{{ false }}"><div data-testid="matrix-browser-waiting" style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Your browser should have opened {{ matrixDialog.browserHost }}. Sign in there and approve Wigwag; this window carries on when you’re back.</div>
+          <div style="display:grid; grid-template-columns:110px 1fr; margin-top:14px; font-size:13px;"><span style="color:var(--text-tertiary);">Session name</span><span>{{ matrixDialog.deviceName }}</span></div>
+          <div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="matrix-cancel-btn" sc-camel-on-click="{{ matrixDialog.onCancel }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isVerify }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Signed in as <b style="color:var(--text-primary);">{{ matrixDialog.userId }}</b>. Now prove it’s you, so Wigwag can read the encrypted rooms your projects live in and other people trust what it writes.</div>
+          <div style="display:flex; flex-direction:column; gap:10px; margin-top:14px;">
+            <div data-testid="matrix-use-device" sc-camel-on-click="{{ matrixDialog.onUseDevice }}" style="display:flex; align-items:center; gap:14px; padding:14px 16px; border:1px solid var(--border); border-radius:10px; cursor:pointer; background:var(--surface);" style-hover="border-color: var(--accent-fill);"><span style="font-size:22px;">📱</span><div style="flex:1;"><div style="font-size:14px; font-weight:600;">Use another device <span style="font-size:11.5px; font-weight:600; padding:2px 7px; border-radius:6px; background:var(--c32); color:var(--c33); margin-left:6px;">Quickest</span></div><div style="font-size:12.5px; color:var(--text-secondary); margin-top:2px;">Approve from Element on your phone or computer. Compare emoji or scan a code.</div></div><span style="color:var(--text-tertiary);">›</span></div>
+            <div data-testid="matrix-use-recovery" sc-camel-on-click="{{ matrixDialog.onUseRecovery }}" style="display:flex; align-items:center; gap:14px; padding:14px 16px; border:1px solid var(--border); border-radius:10px; cursor:pointer; background:var(--surface);" style-hover="border-color: var(--accent-fill);"><span style="font-size:22px;">🔑</span><div style="flex:1;"><div style="font-size:14px; font-weight:600;">Use your recovery key</div><div style="font-size:12.5px; color:var(--text-secondary); margin-top:2px;">The key (or security phrase) you saved when you set up encryption.</div></div><span style="color:var(--text-tertiary);">›</span></div>
+          </div>
+          <div style="margin-top:12px;"><span data-testid="matrix-cant-verify" sc-camel-on-click="{{ matrixDialog.onCantVerify }}" style="font-size:13px; color:var(--accent-ink); cursor:pointer;">I can’t do either</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isWaitingDevice }}" hint-placeholder-val="{{ false }}"><div data-testid="matrix-waiting-device" style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Open Element on another device signed in as {{ matrixDialog.userId }} and accept the verification request. Emoji will appear here to compare.</div>
+          <div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="matrix-back-btn" sc-camel-on-click="{{ matrixDialog.onCancel }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isIncoming }}" hint-placeholder-val="{{ false }}"><div data-testid="matrix-incoming" style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Another of your devices wants to verify this one. Accept to compare emoji.</div>
+          <div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="matrix-accept-incoming-btn" sc-camel-on-click="{{ matrixDialog.onAcceptIncoming }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Accept</span><span sc-camel-on-click="{{ matrixDialog.onBackToVerify }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Not now</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isEmoji }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Element on {{ matrixDialog.otherDevice }} is showing emoji. Check they match these, in the same order.</div>
+          <div data-testid="matrix-emoji" style="display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:7px; margin-top:14px;">
+            <sc-for list="{{ matrixDialog.emoji }}" as="em" hint-placeholder-count="7"><div data-testid="matrix-emoji-item" style="display:flex; flex-direction:column; align-items:center; gap:6px; padding:10px 2px; border:1px solid var(--border); border-radius:9px;"><span style="font-size:28px; line-height:1;">{{ em.symbol }}</span><span style="font-size:11.5px; color:var(--text-secondary); text-align:center;">{{ em.name }}</span></div></sc-for>
+          </div>
+          <div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="matrix-emoji-match-btn" sc-camel-on-click="{{ matrixDialog.onEmojiMatch }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">They match</span><span data-testid="matrix-emoji-mismatch-btn" sc-camel-on-click="{{ matrixDialog.onEmojiMismatch }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">They don’t match</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isRecovery }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Enter the recovery key you saved when you set up encryption, or your security phrase. Spaces and line breaks don’t matter.</div>
+          <textarea data-testid="matrix-recovery-input" rows="3" sc-camel-on-change="{{ matrixDialog.onRecoveryKeyChange }}" style="width:100%; box-sizing:border-box; margin-top:12px; padding:9px 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:13px; background:var(--surface); color:var(--text-primary); resize:vertical;">{{ matrixDialog.recoveryKey }}</textarea>
+          <div style="display:flex; gap:9px; margin-top:14px;"><span data-testid="matrix-recovery-submit-btn" sc-camel-on-click="{{ matrixDialog.onSubmitRecovery }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent); opacity:{{ matrixDialog.recoveryOpacity }};">Verify</span><span sc-camel-on-click="{{ matrixDialog.onBackToVerify }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Back</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isCantVerify }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Without verifying, Wigwag can’t read projects that were already in your encrypted rooms, because it doesn’t have the keys. It also shows up to other people as an unverified session, so their clients may warn them.</div>
+          <div data-testid="matrix-reset-note" style="margin-top:14px; padding:12px 14px; border:1px solid var(--border); border-radius:9px; font-size:13px; line-height:1.5;"><b>Lost your recovery key and other devices?</b> You can reset your encryption identity, but do that in Element: it affects every device you use, not just Wigwag.</div>
+          <div style="display:flex; gap:9px; margin-top:16px;"><span data-testid="matrix-try-again-btn" sc-camel-on-click="{{ matrixDialog.onTryAgain }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Try again</span><span data-testid="matrix-sign-out-btn" sc-camel-on-click="{{ matrixDialog.onSignOut }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Sign out of Matrix</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isKeys }}" hint-placeholder-val="{{ false }}"><div style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Restoring message keys from your key backup, so Wigwag can read the projects already in your rooms.</div>
+          <div style="margin-top:14px; height:6px; border-radius:3px; background:var(--n22); overflow:hidden;"><div data-testid="matrix-keys-bar" style="height:100%; width:{{ matrixDialog.keysPct }}; background:var(--accent-fill);"></div></div>
+          <div data-testid="matrix-keys-label" style="margin-top:8px; font-size:12.5px; color:var(--text-secondary);">{{ matrixDialog.keysLabel }}</div>
+          <div style="display:flex; gap:9px; margin-top:16px;"><span data-testid="matrix-background-btn" sc-camel-on-click="{{ matrixDialog.onBackground }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Continue in the background</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.isReady }}" hint-placeholder-val="{{ false }}"><div data-testid="matrix-ready" style="font-size:13px; line-height:1.55; color:var(--text-secondary);">{{ matrixDialog.readyText }}</div>
+          <div style="display:flex; gap:9px; margin-top:16px;"><span data-testid="matrix-done-btn" sc-camel-on-click="{{ matrixDialog.onDone }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Done</span></div></sc-if>
+
+          <sc-if value="{{ matrixDialog.hasError }}" hint-placeholder-val="{{ false }}"><div data-testid="matrix-error" style="margin-top:12px; font-size:12.5px; color:var(--danger-ink);">{{ matrixDialog.error }}</div></sc-if>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ roomConnect.open }}" hint-placeholder-val="{{ false }}">
+    <div data-testid="room-connect-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:205; display:flex; align-items:center; justify-content:center;">
+      <div data-testid="room-connect-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:540px; max-width:92vw; max-height:92vh; overflow:auto; box-sizing:border-box; color:var(--text-primary);">
+        <sc-if value="{{ roomConnect.notRefused }}" hint-placeholder-val="{{ true }}">
+        <div style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:17px; font-weight:700;">Connect to a Matrix room</div>
+        <div style="padding:16px 22px 20px;">
+          <div data-testid="room-connect-identity" style="display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:9px; background:var(--c25);">
+            <span style="width:30px; height:30px; border-radius:7px; background:{{ roomConnect.identityColor }}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; flex-shrink:0;">{{ roomConnect.identityInitial }}</span>
+            <div style="font-size:13px; line-height:1.45;"><div>Connecting <b>{{ roomConnect.identityLabel }} / {{ roomConnect.projectName }}</b> as <b>{{ roomConnect.identityEmail }}</b></div><div style="color:var(--text-secondary);">{{ roomConnect.writesAs }}</div></div>
+          </div>
+          <label for="room-connect-query" style="display:block; font-size:12.5px; font-weight:600; margin:14px 0 6px;">Room</label>
+          <input id="room-connect-query" data-testid="room-connect-query" placeholder="Search your rooms" value="{{ roomConnect.query }}" sc-camel-on-change="{{ roomConnect.onQueryChange }}" style="width:100%; box-sizing:border-box; height:36px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-size:13px; background:var(--surface); color:var(--text-primary);">
+          <div data-testid="room-connect-list" style="margin-top:8px; max-height:200px; overflow:auto; border:1px solid var(--border-subtle); border-radius:8px;">
+            <sc-if value="{{ roomConnect.loadingRooms }}" hint-placeholder-val="{{ false }}"><div style="padding:10px 12px; font-size:12.5px; color:var(--text-tertiary);">Loading your rooms…</div></sc-if>
+            <sc-if value="{{ roomConnect.noRooms }}" hint-placeholder-val="{{ false }}"><div style="padding:10px 12px; font-size:12.5px; color:var(--text-tertiary);">No rooms match. Join the room in Element first.</div></sc-if>
+            <sc-for list="{{ roomConnect.rooms }}" as="room" hint-placeholder-count="3">
+              <div data-testid="room-connect-room" data-room-id="{{ room.roomId }}" sc-camel-on-click="{{ room.onPick }}" style="display:flex; align-items:center; gap:10px; padding:8px 12px; cursor:pointer; background:{{ room.bg }};" style-hover="background: var(--n22);">
+                <div style="flex:1; min-width:0;"><div style="font-size:13px; font-weight:550; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ room.label }}</div><div style="font-size:11.5px; color:var(--text-tertiary); font-family:ui-monospace,monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ room.sub }}</div></div>
+                <span style="font-size:11.5px; color:{{ room.lockColor }}; white-space:nowrap;">{{ room.lockLabel }}</span>
+              </div>
+            </sc-for>
+          </div>
+          <sc-if value="{{ roomConnect.infoLoading }}" hint-placeholder-val="{{ false }}"><div style="margin-top:12px; font-size:12.5px; color:var(--text-tertiary);">Checking the room…</div></sc-if>
+          <sc-if value="{{ roomConnect.hasInfo }}" hint-placeholder-val="{{ false }}">
+            <div data-testid="room-connect-info" style="display:grid; grid-template-columns:110px 1fr; row-gap:8px; margin-top:14px; font-size:13px;">
+              <span style="color:var(--text-tertiary);">Encryption</span><span style="color:var(--c33);">On ✓</span>
+              <span style="color:var(--text-tertiary);">Visible to</span><span data-testid="room-connect-visible-to">{{ roomConnect.visibleTo }}</span>
+            </div>
+          </sc-if>
+          <sc-if value="{{ roomConnect.hasError }}" hint-placeholder-val="{{ false }}"><div data-testid="room-connect-error" style="margin-top:12px; font-size:12.5px; color:var(--danger-ink);">{{ roomConnect.error }}</div></sc-if>
+          <div style="display:flex; gap:9px; margin-top:18px;">
+            <span data-testid="room-connect-btn" sc-camel-on-click="{{ roomConnect.onConnect }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent); opacity:{{ roomConnect.connectOpacity }};">{{ roomConnect.connectLabel }}</span>
+            <span data-testid="room-connect-cancel-btn" sc-camel-on-click="{{ roomConnect.onCancel }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span>
+          </div>
+        </div>
+        </sc-if>
+        <sc-if value="{{ roomConnect.refused }}" hint-placeholder-val="{{ false }}">
+        <div style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:17px; font-weight:700;">This room isn’t encrypted</div>
+        <div style="padding:16px 22px 20px;">
+          <div data-testid="room-connect-refused" style="font-size:13px; line-height:1.55; color:var(--text-secondary);">Anything Wigwag writes to <b style="color:var(--text-primary);">{{ roomConnect.refusedName }}</b> can be read by the servers in the room, not just its members. Wigwag won’t connect projects to unencrypted rooms.</div>
+          <div style="display:flex; gap:9px; margin-top:18px;"><span data-testid="room-connect-choose-another-btn" sc-camel-on-click="{{ roomConnect.onChooseAnother }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Choose another room</span><span sc-camel-on-click="{{ roomConnect.onCancel }}" style="cursor:pointer; display:inline-flex; align-items:center; height:34px; padding:0 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span></div>
+        </div>
+        </sc-if>
       </div>
     </div>
   </sc-if>

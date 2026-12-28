@@ -270,6 +270,7 @@ function buildProjectSummaryFromDoc(doc) {
     githubRepo: (doc && doc.githubRepo) || '',
     githubRepoPath: (doc && doc.githubRepoPath) || 'tracker.jsonl',
     githubRepoBranch: (doc && doc.githubRepoBranch) || '',
+    movedToRoom: (doc && doc.movedToRoom) || null,
     // resolveIssuePillLabel's own cross-project case reads this to show
     // "<code>-<issue-suffix>" for a project that's set one, the same
     // way it already does for the active project via s.projectCode.
@@ -787,6 +788,15 @@ class Component extends DCLogic {
     window.addEventListener('message', (e) => {
       if (!e.data) return;
       if (e.data.type === 'wigwag:storage-changed') { shim._applyRemote(e.data.key, e.data.newValue); return; }
+      // Desktop room window (tracker 97107a86): the host hands over a local
+      // project the user connected to this room, once, to import here --
+      // the same path as "Import project file", which also adds it to
+      // the room. Only ever from the host page that embeds this frame.
+      if (e.data.type === 'wigwag:import-project-file' && e.source === window.parent && typeof e.data.text === 'string') {
+        const parsed = this.parseJsonl(e.data.text);
+        this.handleImportParsed(parsed, e.data.name || 'Project');
+        return;
+      }
       // Moderator-gate rejection (tracker f6b39bf0, live-reported rate-
       // limit incident): the host already rolled back the optimistic
       // local write on its own side -- this only surfaces WHY to the
@@ -2312,6 +2322,7 @@ class Component extends DCLogic {
   // resolveDeepLinkFromHash() -- every other call site keeps working
   // unchanged with just an id.
   switchIdentity(id, targetProjectId, after) {
+    if (this.matrixAvailable() && !this.state.matrixStatus[id]) this.refreshMatrixStatus(id);
     if (id === this.state.activeIdentityId) { this.setState({ switcherOpen: false }); if (after) after(); return; }
     const lastByIdentity = Object.assign({}, this.state.lastActiveProjectByIdentity, { [this.state.activeIdentityId]: this.state.projectId });
     const candidates = this.state.projects.filter(p => p.identityId === id);
@@ -2528,7 +2539,7 @@ class Component extends DCLogic {
       columnOrder: reconcileColumnOrder(this.columnOrderFor(id), hydratedFieldDefs, hiddenFieldIds),
       hiddenFieldIds,
       mergeLog, pendingMerge, mergeReviewId: null, mergeReviewTimelineIssueId: null,
-      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || '') : '', githubSingleCommit: !!doc.githubSingleCommit, whereDisconnectConfirm: false,
+      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || '') : '', githubSingleCommit: !!doc.githubSingleCommit, movedToRoom: doc.movedToRoom || null, whereDisconnectConfirm: false,
       projectNotes: hydratedProjectNotes != null ? hydratedProjectNotes : (doc.projectNotes || ''), projectComments: doc.projectComments || [],
       projectCode: hydratedProjectCode,
       githubSyncStatus: 'disconnected', githubSyncError: '', githubLastSyncedAt: null,
@@ -3625,6 +3636,7 @@ class Component extends DCLogic {
     this.setupNativeDragDrop();
     this.setupOpenedProjectFiles();
     this.setupQuitGuard();
+    this.setupMatrixClient();
     // file: origins can't register a service worker at all (same restriction
     // mentionNotificationsFileOrigin already surfaces for in-tab notifications)
     // -- skip quietly rather than let the rejection hit the console.
@@ -5388,6 +5400,11 @@ class Component extends DCLogic {
         githubRepoBranch: doc.githubRepoBranch || this.state.githubRepoBranch,
         githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || this.state.githubTokenOverride) : '',
         projectComments: doc.projectComments || this.state.projectComments,
+        // Both kept with the project (tracker bf63e3c0, 97107a86) -- this
+        // first-load path and switchProject must agree, or the next save
+        // after a launch would quietly drop them.
+        githubSingleCommit: !!doc.githubSingleCommit,
+        movedToRoom: doc.movedToRoom || null,
         _shouldPersist: backfillChangedSomething || projectBackfillChanged
       };
     } catch (e) {
@@ -5442,6 +5459,7 @@ class Component extends DCLogic {
       projectHistory: s.projectHistory,
       githubRepo: s.githubRepo, githubRepoPath: s.githubRepoPath, githubRepoBranch: s.githubRepoBranch, githubTokenOverride: s.githubTokenOverride,
       githubSingleCommit: !!s.githubSingleCommit,
+      movedToRoom: s.movedToRoom || null,
       projectNotes: s.projectNotes, projectComments: s.projectComments
     };
     await docStore.putDoc(s.projectId, doc);
@@ -5838,6 +5856,13 @@ class Component extends DCLogic {
     githubSingleCommit: false,
     deleteNotice: null,
     quitWarningOpen: false,
+    // Desktop Matrix client (tracker 97107a86): per-identity session
+    // status from Rust, and the three-step sign-in dialog (22a-22j).
+    matrixStatus: {},
+    matrixDialog: null,
+    matrixSignOutConfirm: null,
+    movedToRoom: null,
+    roomConnect: null,
     squashHistoryConfirm: false,
     exportMarks: (() => { try { return JSON.parse(localStorage.getItem(EXPORT_MARKS_KEY) || '{}') || {}; } catch (e) { return {}; } })(),
     jiraProxyUrl: 'http://localhost:8934',
@@ -12831,6 +12856,11 @@ class Component extends DCLogic {
     if (ROOM_MODE_CAPABILITIES && ROOM_MODE_CAPABILITIES.mode === 'room') {
       return { kind: 'room', name: ROOM_MODE_CAPABILITIES.roomName || 'this room' };
     }
+    // Desktop: a project connected to a Matrix room lives in that room's
+    // own window from then on (tracker 97107a86); this window keeps only
+    // a pointer to it.
+    const moved = this.state.movedToRoom;
+    if (moved && moved.roomId) return { kind: 'room', name: moved.roomName || moved.roomId, roomId: moved.roomId, identityId: moved.identityId, moved: true };
     const repo = (this.state.githubRepo || '').trim();
     if (this.githubSyncAvailable() && repo.includes('/')) {
       return { kind: 'github', name: repo, path: (this.state.githubRepoPath || 'tracker.jsonl').trim(), branch: (this.state.githubRepoBranch || '').trim() };
@@ -12845,6 +12875,7 @@ class Component extends DCLogic {
     if (ROOM_MODE_CAPABILITIES) return null;
     const summary = this._projectSummaries[projectId];
     if (!summary) return null;
+    if (summary.movedToRoom && summary.movedToRoom.roomId) return { kind: 'room', name: summary.movedToRoom.roomName || summary.movedToRoom.roomId };
     if (this.githubSyncAvailable() && (summary.githubRepo || '').includes('/')) return { kind: 'github', name: summary.githubRepo };
     return { kind: 'local' };
   }
@@ -12951,7 +12982,7 @@ class Component extends DCLogic {
     if (!remote) return none;
     const isActive = projectId === this.state.projectId;
     const state = isActive ? this.remoteChipState() : 'ok';
-    const shortName = remote.kind === 'github' ? remote.name.split('/').pop() : remote.name;
+    const shortName = remote.kind === 'github' ? remote.name.split('/').pop() : (remote.kind === 'room' && /^#[^:]+:/.test(remote.name || '') ? remote.name.split(':')[0] : remote.name);
     const m = remoteChipModel({ remote: { ...remote, name: shortName }, state, waitingCount: isActive ? this.remoteWaitingCount() : 0, maxNameLength: 20 });
     const problem = m.tone === 'amber' || m.tone === 'red';
     return {
@@ -12983,12 +13014,14 @@ class Component extends DCLogic {
       rows.push({ label: 'Last written', value: s.githubLastSyncedAt ? (this.githubSyncRelativeSuffix().trim() || 'just now') : 'Not yet' });
       disconnectNote = 'Disconnecting keeps everything here as a local project. The file in the repo stays as it is.';
     } else if (remote.kind === 'room') {
-      body = 'Every change is written to this room. The room’s members see and edit it.';
+      body = remote.moved
+        ? 'This project now lives in the room and opens in its own window. Changes made there are written to the room; the room’s members see and edit it.'
+        : 'Every change is written to this room. The room’s members see and edit it.';
       rows.push({ label: 'Room', value: remote.name });
     }
     const options = [
       { id: 'github', title: 'GitHub repo', blurb: 'A file in a repo you can write to.', isRepo: true, available: canConnect, onConnect: () => this.openGithubConnectDialog() },
-      { id: 'room', title: 'Matrix room', blurb: 'The room’s members see and edit it.', isRoom: true, available: false, onConnect: () => {} },
+      { id: 'room', title: 'Matrix room', blurb: 'The room’s members see and edit it.', isRoom: true, available: this.matrixAvailable(), onConnect: () => this.openRoomConnect() },
       { id: 'webdav', title: 'WebDAV store', blurb: 'A file on a WebDAV server.', isCloud: true, available: false, onConnect: () => {} }
     ].map(o => ({ ...o, testid: 'where-connect-' + o.id, unavailable: !o.available, unavailableLabel: 'Not yet' }));
     return {
@@ -13150,6 +13183,340 @@ class Component extends DCLogic {
     if (!this._quitAfterWrite) return;
     this._quitAfterWrite = false;
     this.quitNow();
+  }
+  // ---- Desktop Matrix client (tracker 97107a86; fe12afec, a169b5b3,
+  // 4c273844, 16f2f221, 3df2d29b). The client itself lives in Rust
+  // (src-tauri/src/matrix.rs, on matrix-rust-sdk): no Matrix token or key
+  // ever reaches this page. Desktop only, like every credentialed feature.
+  matrixAvailable() {
+    return this.contextConnectorsAvailable() && !!(window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke);
+  }
+  matrixInvoke(cmd, args) {
+    return window.__TAURI__.core.invoke(cmd, args || {});
+  }
+  setupMatrixClient() {
+    if (!this.matrixAvailable()) return;
+    const ev = window.__TAURI__.event;
+    if (ev && typeof ev.listen === 'function') {
+      Promise.resolve(ev.listen('matrix://event', e => this.onMatrixEvent(e && e.payload))).catch(() => {});
+    }
+    if (this.state.activeIdentityId) this.refreshMatrixStatus(this.state.activeIdentityId);
+  }
+  async refreshMatrixStatus(identityId) {
+    if (!this.matrixAvailable() || !identityId) return null;
+    try {
+      const status = await this.matrixInvoke('matrix_status', { identityId });
+      this.setState(st => ({ matrixStatus: { ...st.matrixStatus, [identityId]: status } }));
+      return status;
+    } catch (e) {
+      this.setState(st => ({ matrixStatus: { ...st.matrixStatus, [identityId]: { signedIn: false, error: String(e) } } }));
+      return null;
+    }
+  }
+  patchMatrixDialog(patch) {
+    this.setState(st => ({ matrixDialog: st.matrixDialog && { ...st.matrixDialog, ...patch } }));
+  }
+  onMatrixEvent(ev) {
+    if (!ev || !ev.identityId) return;
+    const d = this.state.matrixDialog;
+    const forDialog = d && d.identityId === ev.identityId;
+    if (ev.type === 'status' || ev.type === 'signed-out') this.refreshMatrixStatus(ev.identityId);
+    if (!forDialog) return;
+    if (ev.type === 'sign-in' && ev.state === 'waiting-for-browser') this.patchMatrixDialog({ step: 'browser' });
+    if (ev.type === 'verification') {
+      if (ev.state === 'incoming') this.patchMatrixDialog({ step: 'incoming' });
+      else if (ev.state === 'emoji') this.patchMatrixDialog({ step: 'emoji', emoji: ev.emoji || [], otherDevice: ev.otherDevice || '' });
+      else if (ev.state === 'done') this.matrixAfterVerified();
+      else if (ev.state === 'cancelled') this.patchMatrixDialog({ step: 'verify', error: 'Verification was cancelled' + (ev.reason ? ': ' + ev.reason : '.') });
+    }
+    if (ev.type === 'keys') {
+      if (ev.state === 'restoring') this.patchMatrixDialog({ keysDone: ev.done, keysTotal: ev.total });
+      else if (ev.state === 'done') this.patchMatrixDialog({ step: 'ready', keysDone: ev.done, keysTotal: ev.total, keysFailed: ev.failed || 0 });
+    }
+  }
+  // 22a: the homeserver comes from the identity's email domain (editable).
+  openMatrixSignIn(identityId) {
+    const idy = this.state.identities.find(i => i.id === identityId) || {};
+    const email = identityId === this.state.activeIdentityId ? (this.state.identityEmail || idy.email || '') : (idy.email || '');
+    const server = email.includes('@') ? email.split('@').pop() : '';
+    this.setState({ matrixDialog: { identityId, step: 'signin', server, discovery: null, discovering: false, username: '', password: '', error: '', busy: false, emoji: [], recoveryKey: '', keysDone: 0, keysTotal: 0 } });
+    if (server) this.discoverMatrixServer(server);
+  }
+  async discoverMatrixServer(server) {
+    const target = (server || '').trim();
+    if (!target) return;
+    this.patchMatrixDialog({ discovering: true, discovery: null, error: '' });
+    try {
+      const discovery = await this.matrixInvoke('matrix_discover', { server: target });
+      if ((this.state.matrixDialog || {}).server.trim() === target) this.patchMatrixDialog({ discovering: false, discovery });
+    } catch (e) {
+      this.patchMatrixDialog({ discovering: false, discovery: null, error: 'Couldn’t find a Matrix server at ' + target + '.' });
+    }
+  }
+  async matrixSignIn(mode) {
+    const d = this.state.matrixDialog;
+    if (!d || d.busy) return;
+    const server = (d.discovery && d.discovery.server) || d.server;
+    this.patchMatrixDialog({ busy: true, error: '', step: mode === 'browser' ? 'browser' : 'signin' });
+    try {
+      const status = mode === 'browser'
+        ? await this.matrixInvoke('matrix_sign_in_browser', { identityId: d.identityId, server })
+        : await this.matrixInvoke('matrix_sign_in_password', { identityId: d.identityId, server, username: d.username, password: d.password });
+      this.setState(st => ({ matrixStatus: { ...st.matrixStatus, [d.identityId]: status } }));
+      this.patchMatrixDialog({ busy: false, password: '', step: status.verified ? 'keys' : 'verify' });
+      if (status.verified) this.matrixRestoreKeys();
+    } catch (e) {
+      this.patchMatrixDialog({ busy: false, step: 'signin', error: String(e).replace(/^Error: /, '') });
+    }
+  }
+  cancelMatrixSignIn() {
+    const d = this.state.matrixDialog;
+    if (d && d.step === 'browser') this.matrixInvoke('matrix_sign_in_cancel', { identityId: d.identityId }).catch(() => {});
+    if (d && (d.step === 'waiting-device' || d.step === 'emoji')) this.matrixInvoke('matrix_verify_cancel', { identityId: d.identityId }).catch(() => {});
+    this.setState({ matrixDialog: null });
+  }
+  async matrixVerifyWithDevice() {
+    const d = this.state.matrixDialog;
+    this.patchMatrixDialog({ step: 'waiting-device', error: '' });
+    try { await this.matrixInvoke('matrix_verify_start', { identityId: d.identityId }); }
+    catch (e) { this.patchMatrixDialog({ step: 'verify', error: String(e).replace(/^Error: /, '') }); }
+  }
+  async matrixAcceptIncoming() {
+    const d = this.state.matrixDialog;
+    this.patchMatrixDialog({ step: 'waiting-device', error: '' });
+    try { await this.matrixInvoke('matrix_verify_accept', { identityId: d.identityId }); }
+    catch (e) { this.patchMatrixDialog({ step: 'verify', error: String(e).replace(/^Error: /, '') }); }
+  }
+  async matrixConfirmEmoji(matches) {
+    const d = this.state.matrixDialog;
+    this.patchMatrixDialog({ step: matches ? 'waiting-device' : 'verify', error: matches ? '' : 'The emoji didn’t match, so this device wasn’t verified. Try again, or use your recovery key.' });
+    try { await this.matrixInvoke('matrix_verify_confirm', { identityId: d.identityId, matches }); }
+    catch (e) { this.patchMatrixDialog({ step: 'verify', error: String(e).replace(/^Error: /, '') }); }
+  }
+  async matrixUseRecoveryKey() {
+    const d = this.state.matrixDialog;
+    if (!d || d.busy || !(d.recoveryKey || '').trim()) return;
+    this.patchMatrixDialog({ busy: true, error: '' });
+    try {
+      const status = await this.matrixInvoke('matrix_recover', { identityId: d.identityId, key: d.recoveryKey });
+      this.setState(st => ({ matrixStatus: { ...st.matrixStatus, [d.identityId]: status } }));
+      this.patchMatrixDialog({ busy: false, recoveryKey: '' });
+      this.matrixAfterVerified();
+    } catch (e) {
+      this.patchMatrixDialog({ busy: false, error: String(e).replace(/^Error: /, '') });
+    }
+  }
+  matrixAfterVerified() {
+    const d = this.state.matrixDialog;
+    if (!d) return;
+    this.refreshMatrixStatus(d.identityId);
+    this.patchMatrixDialog({ step: 'keys', error: '', keysDone: 0, keysTotal: 0 });
+    this.matrixRestoreKeys();
+  }
+  matrixRestoreKeys() {
+    const d = this.state.matrixDialog;
+    if (!d) return;
+    this.matrixInvoke('matrix_restore_keys', { identityId: d.identityId }).catch(e => this.patchMatrixDialog({ step: 'ready', error: String(e) }));
+  }
+  async matrixSignOut(identityId) {
+    try { await this.matrixInvoke('matrix_sign_out', { identityId }); } catch (e) { /* the status refresh below shows what's left */ }
+    if (this.state.matrixDialog && this.state.matrixDialog.identityId === identityId) this.setState({ matrixDialog: null });
+    this.setState({ matrixSignOutConfirm: null });
+    this.refreshMatrixStatus(identityId);
+  }
+  buildMatrixDialog() {
+    const s = this.state;
+    const d = s.matrixDialog;
+    if (!d) return { open: false };
+    const idy = s.identities.find(i => i.id === d.identityId) || {};
+    const status = s.matrixStatus[d.identityId] || {};
+    const disc = d.discovery;
+    const stepIndex = { signin: 1, browser: 1, verify: 2, 'waiting-device': 2, incoming: 2, emoji: 2, recovery: 2, 'cant-verify': 2, keys: 3, ready: 3 }[d.step] || 1;
+    const steps = ['Sign in', 'Verify this device', 'Get your keys'].map((label, i) => {
+      const n = i + 1;
+      return { label, n, done: n < stepIndex, current: n === stepIndex, todo: n > stepIndex, notDone: n >= stepIndex,
+        weight: n === stepIndex ? '600' : '400', color: n > stepIndex ? 'var(--text-tertiary)' : 'var(--text-primary)',
+        ring: n === stepIndex ? 'var(--accent-fill)' : 'var(--n29)', hasLine: n < 3 };
+    });
+    const titles = { signin: 'Sign in to Matrix', browser: 'Sign in to Matrix', verify: 'Verify this device', 'waiting-device': 'Verify this device', incoming: 'Verify this device', emoji: 'Compare emoji', recovery: 'Use your recovery key', 'cant-verify': 'Can’t verify right now', keys: 'Getting your keys', ready: 'Ready' };
+    const serverLabel = disc ? disc.server.replace(/^https?:\/\//, '') : (d.server || '').trim();
+    const canPassword = !!(disc && disc.password && !disc.browser);
+    const pct = d.keysTotal ? Math.round(100 * d.keysDone / d.keysTotal) : 0;
+    const err = msg => String(msg || '');
+    return {
+      open: true, step: d.step, title: titles[d.step] || 'Matrix',
+      steps, showSteps: d.step !== 'cant-verify',
+      isSignIn: d.step === 'signin', isBrowser: d.step === 'browser', isVerify: d.step === 'verify', isWaitingDevice: d.step === 'waiting-device',
+      isIncoming: d.step === 'incoming', isEmoji: d.step === 'emoji', isRecovery: d.step === 'recovery', isCantVerify: d.step === 'cant-verify',
+      isKeys: d.step === 'keys', isReady: d.step === 'ready',
+      identityLabel: idy.label || '', identityEmail: idy.email || (d.identityId === s.activeIdentityId ? s.identityEmail : '') || '',
+      identityInitial: ((idy.label || '?').trim()[0] || '?').toUpperCase(),
+      identityColor: col(this.identityColor(d.identityId || '')).dot,
+      server: d.server,
+      onServerChange: e => this.patchMatrixDialog({ server: e.target.value, discovery: null, error: '' }),
+      onServerBlur: () => this.discoverMatrixServer(this.state.matrixDialog && this.state.matrixDialog.server),
+      serverHint: disc
+        ? (disc.browser ? 'Found from your identity’s email domain. Change it if your account is elsewhere.' : 'This server doesn’t support browser sign-in, so Wigwag asks for your password directly.')
+        : (d.discovering ? 'Looking for a Matrix server…' : 'Found from your identity’s email domain. Change it if your account is elsewhere.'),
+      showBrowser: !!(disc && disc.browser),
+      browserLabel: 'Through ' + serverLabel + '’s account page, in your browser',
+      showPassword: canPassword,
+      signInBrowser: d.step === 'signin' && !!(disc && disc.browser),
+      signInPassword: d.step === 'signin' && canPassword,
+      signInNoMethod: d.step === 'signin' && !(disc && (disc.browser || disc.password)),
+      stepsDisplay: d.step === 'cant-verify' ? 'none' : 'flex',
+      browserHost: serverLabel ? serverLabel + '\u2019s sign-in page' : 'the sign-in page',
+      username: d.username, password: d.password,
+      usernamePlaceholder: '@you:' + serverLabel,
+      onUsernameChange: e => this.patchMatrixDialog({ username: e.target.value }),
+      onPasswordChange: e => this.patchMatrixDialog({ password: e.target.value }),
+      onPasswordKeyDown: e => { if (e.key === 'Enter') this.matrixSignIn('password'); },
+      canContinue: !!disc && !d.busy,
+      continueOpacity: disc && !d.busy ? 1 : 0.5,
+      onContinueBrowser: () => this.matrixSignIn('browser'),
+      onSignInPassword: () => this.matrixSignIn('password'),
+      deviceName: (disc && disc.deviceName) || 'Wigwag',
+      userId: status.userId || '',
+      onUseDevice: () => this.matrixVerifyWithDevice(),
+      onUseRecovery: () => this.patchMatrixDialog({ step: 'recovery', error: '' }),
+      onCantVerify: () => this.patchMatrixDialog({ step: 'cant-verify', error: '' }),
+      onBackToVerify: () => this.patchMatrixDialog({ step: 'verify', error: '' }),
+      onAcceptIncoming: () => this.matrixAcceptIncoming(),
+      emoji: (d.emoji || []).map((e, i) => ({ ...e, key: i })),
+      otherDevice: d.otherDevice || 'your other device',
+      onEmojiMatch: () => this.matrixConfirmEmoji(true),
+      onEmojiMismatch: () => this.matrixConfirmEmoji(false),
+      recoveryKey: d.recoveryKey,
+      onRecoveryKeyChange: e => this.patchMatrixDialog({ recoveryKey: e.target.value }),
+      onSubmitRecovery: () => this.matrixUseRecoveryKey(),
+      recoveryOpacity: (d.recoveryKey || '').trim() && !d.busy ? 1 : 0.5,
+      keysPct: pct + '%',
+      keysLabel: d.keysTotal ? d.keysDone + ' of ' + d.keysTotal + ' encrypted room' + (d.keysTotal === 1 ? '' : 's') : 'Looking for your rooms…',
+      readyText: d.keysTotal
+        ? 'Wigwag is signed in as ' + (status.userId || 'you') + ', verified, and has the keys for ' + (d.keysTotal - (d.keysFailed || 0)) + ' of your ' + d.keysTotal + ' encrypted room' + (d.keysTotal === 1 ? '' : 's') + '. Keys that arrive later are picked up as they come.'
+        : 'Wigwag is signed in as ' + (status.userId || 'you') + ' and verified.',
+      error: err(d.error), hasError: !!d.error,
+      busy: !!d.busy,
+      onCancel: () => this.cancelMatrixSignIn(),
+      onBackground: () => this.setState({ matrixDialog: null }),
+      onDone: () => this.setState({ matrixDialog: null }),
+      onTryAgain: () => this.patchMatrixDialog({ step: 'verify', error: '' }),
+      onSignOut: () => this.matrixSignOut(d.identityId)
+    };
+  }
+  // 22k: the Matrix section in identity settings.
+  buildMatrixSettings() {
+    const s = this.state;
+    if (!this.matrixAvailable()) return { available: false };
+    const id = s.activeIdentityId;
+    const status = s.matrixStatus[id];
+    const signedIn = !!(status && status.signedIn);
+    const backup = !status ? '' : (status.backupEnabled ? 'On, up to date' : (status.backupExists ? 'On the server, not connected here' : 'Not set up'));
+    return {
+      available: true, loading: !status, signedIn, notSignedIn: !!status && !signedIn,
+      userId: signedIn ? status.userId : '', deviceName: signedIn ? (status.deviceName || status.deviceId) : '',
+      verified: signedIn && !!status.verified, unverified: signedIn && !status.verified,
+      backup,
+      onSignIn: () => { this.setState({ settingsOpen: false }); this.openMatrixSignIn(id); },
+      onVerify: () => { this.setState({ settingsOpen: false }); this.setState({ matrixDialog: { identityId: id, step: 'verify', server: '', discovery: null, username: '', password: '', error: '', busy: false, emoji: [], recoveryKey: '', keysDone: 0, keysTotal: 0 } }); },
+      confirmingSignOut: s.matrixSignOutConfirm === id,
+      notConfirmingSignOut: s.matrixSignOutConfirm !== id,
+      onSignOut: () => this.setState({ matrixSignOutConfirm: id }),
+      onCancelSignOut: () => this.setState({ matrixSignOutConfirm: null }),
+      onConfirmSignOut: () => this.matrixSignOut(id)
+    };
+  }
+  // ---- Connect a project to a Matrix room (tracker 97107a86; 21l, 21m,
+  // 21j; 880faf6b, caa26e8d). The room itself is read and written by a
+  // desktop room window: the same room bridge as the Element widget, on
+  // the Rust Matrix client.
+  async openRoomConnect() {
+    const s = this.state;
+    const identityId = s.activeIdentityId;
+    const status = s.matrixStatus[identityId] || await this.refreshMatrixStatus(identityId);
+    if (!status || !status.signedIn) { this.openMatrixSignIn(identityId); return; }
+    this.setState({ roomConnect: { identityId, rooms: null, query: '', selected: null, info: null, infoLoading: false, error: '', refused: null, busy: false } });
+    try {
+      const rooms = await this.matrixInvoke('matrix_rooms', { identityId });
+      this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, rooms } }));
+    } catch (e) {
+      this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, rooms: [], error: String(e) } }));
+    }
+  }
+  async pickRoomForConnect(room) {
+    const rc = this.state.roomConnect;
+    if (!rc) return;
+    this.setState({ roomConnect: { ...rc, selected: room, info: null, infoLoading: true, error: '', refused: null } });
+    try {
+      const info = await this.matrixInvoke('matrix_room_info', { identityId: rc.identityId, roomId: room.roomId });
+      // Unencrypted rooms are refused (tracker 880faf6b, frame 21m):
+      // anything written there is readable by every server in the room.
+      this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, info, infoLoading: false, refused: info.encrypted ? null : (info.alias || info.name || info.roomId) } }));
+    } catch (e) {
+      this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, infoLoading: false, error: String(e) } }));
+    }
+  }
+  async confirmRoomConnect() {
+    const rc = this.state.roomConnect;
+    if (!rc || !rc.info || !rc.info.encrypted || rc.busy) return;
+    this.setState({ roomConnect: { ...rc, busy: true, error: '' } });
+    const roomName = rc.info.alias || rc.info.name || rc.info.roomId;
+    try {
+      const projectFile = await this.buildSignedExportText('full');
+      await this.matrixInvoke('open_room_window', { identityId: rc.identityId, roomId: rc.info.roomId, roomName, projectFile });
+      this.clearGithubPushTimer();
+      this.setState({ roomConnect: null, movedToRoom: { identityId: rc.identityId, roomId: rc.info.roomId, roomName, at: Date.now() } });
+    } catch (e) {
+      this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, busy: false, error: String(e) } }));
+    }
+  }
+  openMovedRoomWindow() {
+    const m = this.state.movedToRoom;
+    if (!m) return;
+    this.matrixInvoke('open_room_window', { identityId: m.identityId, roomId: m.roomId, roomName: m.roomName, projectFile: null }).catch(e => window.alert('Couldn’t open the room: ' + e));
+  }
+  // The local copy stops being a pointer and becomes an ordinary local
+  // project again; the room keeps what was written there.
+  keepWorkingLocally() {
+    this.setState({ movedToRoom: null });
+  }
+  buildRoomConnect() {
+    const s = this.state;
+    const rc = s.roomConnect;
+    if (!rc) return { open: false };
+    const idy = s.identities.find(i => i.id === rc.identityId) || {};
+    const meta = s.projects.find(m => m.id === s.projectId) || {};
+    const status = s.matrixStatus[rc.identityId] || {};
+    const q = (rc.query || '').trim().toLowerCase();
+    const rooms = (rc.rooms || []).filter(r => !q || [r.name, r.alias, r.roomId].some(x => (x || '').toLowerCase().includes(q)));
+    const info = rc.info;
+    const servers = info ? info.servers || [] : [];
+    const memberCount = info ? (info.members || []).length : 0;
+    return {
+      open: true, refused: !!rc.refused, notRefused: !rc.refused, refusedName: rc.refused || '',
+      identityInitial: ((idy.label || '?').trim()[0] || '?').toUpperCase(),
+      identityColor: col(this.identityColor(rc.identityId || '')).dot,
+      identityLabel: idy.label || '', projectName: meta.name || '', identityEmail: idy.email || s.identityEmail || '',
+      writesAs: status.userId ? 'Writes as ' + status.userId : '',
+      loadingRooms: rc.rooms === null, noRooms: rc.rooms !== null && rooms.length === 0,
+      query: rc.query,
+      onQueryChange: e => this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, query: e.target.value } })),
+      rooms: rooms.slice(0, 50).map(r => ({
+        ...r, label: r.name || r.alias || r.roomId, sub: r.alias || r.roomId,
+        bg: rc.selected && rc.selected.roomId === r.roomId ? 'var(--c25)' : 'transparent',
+        lockLabel: r.encrypted ? 'Encrypted' : 'Not encrypted',
+        lockColor: r.encrypted ? 'var(--c33)' : 'var(--c30)',
+        onPick: () => this.pickRoomForConnect(r)
+      })),
+      hasInfo: !!info && !rc.refused, infoLoading: rc.infoLoading,
+      visibleTo: info ? memberCount + ' member' + (memberCount === 1 ? '' : 's') + ' on ' + servers.length + ' server' + (servers.length === 1 ? '' : 's') + (servers.length ? ': ' + servers.join(', ') : '') : '',
+      connectOpacity: info && info.encrypted && !rc.busy ? 1 : 0.5,
+      connectLabel: rc.busy ? 'Connecting…' : 'Connect',
+      error: rc.error, hasError: !!rc.error,
+      onConnect: () => this.confirmRoomConnect(),
+      onCancel: () => this.setState({ roomConnect: null }),
+      onChooseAnother: () => this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, selected: null, info: null, refused: null } }))
+    };
   }
   undoPendingRemoteWrites() {
     const snap = this._remoteWrittenSnapshot;
@@ -16285,7 +16652,10 @@ class Component extends DCLogic {
       const waiting = this.remoteWaitingCount();
       const since = remote.kind === 'local' ? this.changesSinceExport() : null;
       const pendingSeconds = s.remoteWriteDeadline ? (s.remoteWriteDeadline - (s.remoteNow || Date.now())) / 1000 : 0;
-      const m = remoteChipModel({ remote, state, waitingCount: waiting, pendingSeconds, changesSinceExport: since ? since.count : 0 });
+      // A room alias shows as its short form (#megacorp-rollout, as in 21h
+      // and 21j); the details keep the full #name:server.
+      const chipRemote = remote.kind === 'room' && /^#[^:]+:/.test(remote.name || '') ? { ...remote, name: remote.name.split(':')[0] } : remote;
+      const m = remoteChipModel({ remote: chipRemote, state, waitingCount: waiting, pendingSeconds, changesSinceExport: since ? since.count : 0 });
       const toneStyles = {
         quiet: { bg: 'color-mix(in oklch, var(--surface) 55%, transparent)', border: 'var(--border)', ink: 'var(--text-secondary)', suffixInk: 'var(--text-tertiary)' },
         amber: { bg: 'var(--c29)', border: 'var(--c31)', ink: 'var(--text-primary)', suffixInk: 'var(--c30)' },
@@ -16342,8 +16712,11 @@ class Component extends DCLogic {
         buttons.push({ id: 'open-remote', label: 'Open on GitHub ↗', primary: false, link: true, onClick: () => { close(); window.open(this.githubFileUrl(), '_blank', 'noopener'); } });
         buttons.push({ id: 'project-settings', label: 'Project settings…', primary: false, link: true, onClick: openWhere });
       } else if (remote.kind === 'room') {
-        body = 'Every change is written to this room. The room’s members see and edit it.';
+        body = remote.moved
+          ? 'This project now lives in the room and opens in its own window. The room’s members see and edit it.'
+          : 'Every change is written to this room. The room’s members see and edit it.';
         rows.push({ label: 'Room', value: remote.name });
+        if (remote.moved) buttons.push({ id: 'open-room', label: 'Open room window', primary: true, onClick: () => { close(); this.openMovedRoomWindow(); } });
       }
       return {
         icon: m.icon, isLaptop: !m.spinner && m.icon === 'laptop', isRepo: !m.spinner && m.icon === 'repo', isRoom: !m.spinner && m.icon === 'room', isCloud: !m.spinner && m.icon === 'cloud', isWarning: !m.spinner && m.icon === 'warning',
@@ -16801,6 +17174,15 @@ class Component extends DCLogic {
       switcher,
       remoteChip,
       githubConnect: this.buildGithubConnectDialog(),
+      matrixDialog: this.buildMatrixDialog(),
+      matrixSettings: this.buildMatrixSettings(),
+      roomConnect: this.buildRoomConnect(),
+      movedRoom: s.movedToRoom ? {
+        name: s.movedToRoom.roomName || s.movedToRoom.roomId,
+        onOpen: () => this.openMovedRoomWindow(),
+        onKeepLocal: () => this.keepWorkingLocally()
+      } : { name: '', onOpen: () => {}, onKeepLocal: () => {} },
+      hasMovedRoom: !!s.movedToRoom && !ROOM_MODE_CAPABILITIES,
       // Send and Receive are how a LOCAL project's changes travel; for a
       // connected one they're only for sharing outside the remote, so they
       // step back to a quieter style (tracker afb0db1c).

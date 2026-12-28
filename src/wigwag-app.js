@@ -35,6 +35,8 @@ const EXPORT_MARKS_KEY = 'wigwag.exportMarks';
 // 588e4785): the grace period local projects always had.
 const REMOTE_WRITE_DELAY_MS = 40000;
 const REMOTE_RETRY_MS = 30000;
+// The status bar's (i) button plus its margin, reserved before it exists.
+const STATUS_BAR_BUTTON_SPACE = 28;
 const PROJECT_FILE_NAME_RE = /\.(wigwag|jsonl|txt)$/i;
 // Where a built-in connector's credential may be sent, and whether the page
 // may read it back (see setConnectorCredential). Salesforce's SOAP login
@@ -2856,18 +2858,48 @@ class Component extends DCLogic {
   maybeMeasureStatusBarOverflow() {
     if (!this.isTauriWindowedRuntime()) return;
     const s = this.state;
-    const deps = [s.installedAppVersion, s.updateCheckState, s.githubRepo, s.githubSyncStatus];
+    const deps = [s.installedAppVersion, s.updateCheckState, s.githubRepo, s.githubRepoPath, s.githubSyncStatus, s.githubLastSyncedAt, s.issues, s.projectId];
     const lastDeps = this._lastMeasureStatusBarDeps;
     if (lastDeps && deps.every((v, i) => v === lastDeps[i])) return;
     this._lastMeasureStatusBarDeps = deps;
     this.measureStatusBarOverflow();
   }
+  // Items leave the row one at a time, from the right, into the (i)
+  // popover -- not all at once (Tom, 2026-12-28). A hidden item has no
+  // width to measure, so each item's width is remembered from the last
+  // time it was shown; the (i) button's own width is reserved whenever
+  // anything is hidden, since showing it narrows the row.
   measureStatusBarOverflow() {
     if (!this.isTauriWindowedRuntime()) return;
-    const el = document.querySelector('[data-testid="status-bar-info-row"]');
-    if (!el || el.offsetParent === null) return;
-    const fits = el.scrollWidth <= el.clientWidth + 1;
-    if (fits !== this.state.statusBarRowFits) this.setState({ statusBarRowFits: fits });
+    const row = document.querySelector('[data-testid="status-bar-info-row"]');
+    if (!row || row.offsetParent === null) return;
+    const items = [...row.querySelectorAll('[data-sb-item]')];
+    const widths = this._statusBarItemWidths || (this._statusBarItemWidths = {});
+    for (const it of items) {
+      const w = it.getBoundingClientRect().width;
+      if (w > 0) widths[it.getAttribute('data-sb-item')] = w;
+    }
+    const keys = items.map(it => it.getAttribute('data-sb-item'));
+    const gap = parseFloat(getComputedStyle(row).columnGap) || 0;
+    const btn = document.querySelector('[data-testid="btn-status-bar-overflow"]');
+    const btnSpace = btn ? btn.getBoundingClientRect().width + (parseFloat(getComputedStyle(btn).marginLeft) || 0) : 0;
+    const roomWithoutButton = row.clientWidth + btnSpace;
+    const widthOf = (k, i) => (widths[k] || 0) + (i ? gap : 0);
+    const total = keys.reduce((sum, k, i) => sum + widthOf(k, i), 0);
+    let visible = keys.length;
+    if (total > roomWithoutButton + 1) {
+      const room = roomWithoutButton - (btnSpace || STATUS_BAR_BUTTON_SPACE);
+      let used = 0;
+      visible = 0;
+      for (let i = 0; i < keys.length; i++) {
+        if (used + widthOf(keys[i], i) > room + 1) break;
+        used += widthOf(keys[i], i);
+        visible++;
+      }
+    }
+    const hidden = keys.slice(visible);
+    const cur = this.state.statusBarHiddenItems || [];
+    if (hidden.length !== cur.length || hidden.some((k, i) => k !== cur[i])) this.setState({ statusBarHiddenItems: hidden });
   }
   measureTableOverflow() {
     // Bottom padding only exists when the table actually scrolls, so a short
@@ -5878,7 +5910,7 @@ class Component extends DCLogic {
     pushNotificationsStatus: '',
     pushNotificationsError: '',
     statusBarOverflowOpen: false,
-    statusBarRowFits: true,
+    statusBarHiddenItems: [],
     switcherRowContextMenu: null,
     settingsOpen: false,
     settingsSection: 'identity',
@@ -18218,7 +18250,15 @@ class Component extends DCLogic {
       onGotoAiClientsSettings: () => { this.closeProjectNotes(); this.setState({ settingsOpen: true, settingsSection: 'aiClients' }); },
       statusBarOverflowOpen: s.statusBarOverflowOpen,
       onToggleStatusBarOverflow: () => this.setState(st => ({ statusBarOverflowOpen: !st.statusBarOverflowOpen })),
-      statusBarRowFits: s.statusBarRowFits, statusBarRowOpacity: s.statusBarRowFits ? 1 : 0, statusBarRowPointerEvents: s.statusBarRowFits ? 'auto' : 'none',
+      sb: (() => {
+        const hidden = s.statusBarHiddenItems || [];
+        const out = { anyHidden: hidden.length > 0 };
+        for (const k of ['github', 'source', 'updated', 'format', 'version']) {
+          out[k + 'Display'] = hidden.includes(k) ? 'none' : 'inline-flex';
+          out['pop' + k[0].toUpperCase() + k.slice(1)] = hidden.includes(k);
+        }
+        return out;
+      })(),
       viewSourceSep: !!(s.githubRepo && s.githubRepo.includes('/')),
       appVersionLabel: s.installedAppVersion ? ('App ' + s.installedAppVersion + ((!this.isTauriUpdaterRuntime() || s.updateCheckState === 'none') ? '' : (' \u00b7 ' + (s.updateCheckState === 'checking' ? 'Checking\u2026' : s.updateCheckState === 'error' ? 'Check failed' : s.updateCheckState === 'available' ? 'Update available' : 'Check for updates')))) : '',
       isTauriWindowedRuntime: this.isTauriWindowedRuntime(),

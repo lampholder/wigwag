@@ -219,7 +219,6 @@ test.describe('Tauri windowed-mode status bar', () => {
 
     await expect(page.locator('[data-testid=app-footer]')).toHaveCount(0);
     const row = page.locator('[data-testid=status-bar-info-row]');
-    await expect(row).toHaveCSS('opacity', '1');
     await expect(page.locator('[data-testid=status-bar-github-sync]')).toContainText(REPO);
     await expect(row).toContainText('View source');
     await expect(row).toContainText('Format');
@@ -235,37 +234,69 @@ test.describe('Tauri windowed-mode status bar', () => {
     await expect.poll(() => page.evaluate(() => window.__updaterCheckCalls)).toBeGreaterThan(callsBefore);
   });
 
-  // Content genuinely too wide for the available space (a long repo
-  // path) -- the row stays mounted (opacity/pointer-events toggled, so
-  // it keeps getting re-measured) but visually hidden, and the (i)
-  // button appears as the sole fallback, revealing the exact same
-  // info set (now including github sync, since nothing else is shown
-  // directly) in a popover.
-  test('Tauri windowed, content too wide to fit: only the (i) button shows; its popover has everything, still never "Up to date"', async ({ page }) => {
-    await h.stubDesktopRuntime(page); // the real desktop app always has __TAURI__.core too
+  // Too narrow for everything: items leave the row one at a time, from
+  // the right, into the (i) popover -- which holds exactly the hidden
+  // ones (Tom, 2026-12-28; it used to hide everything at once). Still
+  // never "Up to date".
+  test('Tauri windowed, narrowing the window hides status bar items one by one into the (i) popover', async ({ page }) => {
+    test.setTimeout(120000); // a sweep across widths
+    await h.stubDesktopRuntime(page);
     await stubTauriWindow(page, { version: '0.1.50' });
-    const longRepo = 'a-very-long-organization-name/an-equally-long-repository-name-here';
-    const gh = h.mockGithubContentsApi(page, longRepo);
+    const gh = h.mockGithubContentsApi(page, REPO);
     gh.getResponses = [{ status: 404 }];
-    await page.setViewportSize({ width: 900, height: 900 });
+    await page.setViewportSize({ width: 1600, height: 900 });
     await h.gotoTracker(page);
-    await h.setGithubRepoSync(page, { repo: longRepo, token: 'ghp_faketoken' });
-    await page.waitForTimeout(500);
+    await h.setGithubRepoSync(page, { repo: REPO, token: 'ghp_faketoken' });
+    await page.waitForTimeout(400);
+    const order = ['github', 'source', 'updated', 'format', 'version'];
+    const shownItems = () => page.locator('[data-testid=status-bar-info-row] [data-sb-item]').evaluateAll(els => els.filter(e => getComputedStyle(e).display !== 'none').map(e => e.getAttribute('data-sb-item')));
+    const present = await page.locator('[data-testid=status-bar-info-row] [data-sb-item]').evaluateAll(els => els.map(e => e.getAttribute('data-sb-item')));
+    expect(present).toEqual(order.filter(k => present.includes(k)));
+    expect(await shownItems()).toEqual(present);
+    await expect(page.locator('[data-testid=btn-status-bar-overflow]')).toHaveCount(0);
 
-    await expect(page.locator('[data-testid=status-bar-info-row]')).toHaveCSS('opacity', '0');
-    const overflowBtn = page.locator('[data-testid=btn-status-bar-overflow]');
-    await expect(overflowBtn).toBeVisible();
-    await expect(overflowBtn.locator('circle')).toHaveCount(1); // the info glyph's circle, not the old gear path
+    const seenCounts = new Set();
+    let last = present.length;
+    // Down to just above the mobile layout (max-width: 640px), which has
+    // no status bar.
+    for (let w = 1500; w >= 650; w -= 10) {
+      await page.setViewportSize({ width: w, height: 900 });
+      await page.waitForTimeout(60);
+      const shown = await shownItems();
+      // Always a prefix of the full row: items go from the right.
+      expect(shown).toEqual(present.slice(0, shown.length));
+      expect(shown.length).toBeLessThanOrEqual(last);
+      last = shown.length;
+      seenCounts.add(shown.length);
+      // Nothing visible spills past the row.
+      const fits = await page.locator('[data-testid=status-bar-info-row]').evaluate(el => el.scrollWidth <= el.clientWidth + 1);
+      expect(fits).toBe(true);
+      if (shown.length < present.length) {
+        await expect(page.locator('[data-testid=btn-status-bar-overflow]')).toBeVisible();
+      }
+    }
+    // One by one, not all at once: every count from all-shown down to the
+    // fewest reached, with no jumps, and at least three items gone by the end.
+    const fewest = Math.min(...seenCounts);
+    expect(fewest).toBeLessThanOrEqual(present.length - 3);
+    for (let n = fewest; n <= present.length; n++) expect(seenCounts.has(n)).toBe(true);
 
-    await overflowBtn.click();
+    // Partway: the popover holds exactly what's hidden.
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.waitForTimeout(100);
+    for (let w = 1500; w >= 650; w -= 10) {
+      await page.setViewportSize({ width: w, height: 900 });
+      await page.waitForTimeout(60);
+      if ((await shownItems()).length === present.length - 2) break;
+    }
+    await page.locator('[data-testid=btn-status-bar-overflow]').click();
     const popover = page.locator('[data-testid=status-bar-overflow-popover]');
     await expect(popover).toBeVisible();
-    await expect(popover).toContainText('View source');
-    await expect(popover).toContainText('Format');
-    await expect(popover).toContainText(longRepo);
     await expect(popover.locator('[data-testid=status-bar-popover-app-version]')).toContainText('0.1.50');
+    await expect(popover).toContainText('Format');
+    await expect(popover).not.toContainText('View source');
+    await expect(popover).not.toContainText(REPO);
     await expect(popover).not.toContainText('Up to date');
-
     await page.mouse.click(640, 400);
     await expect(popover).toHaveCount(0);
   });

@@ -4406,3 +4406,14 @@ test('landscape: seeded by the project id, deterministic, transparent sky, CSS-d
   assert.match(core.wigwagLandscape({ ...opts, dark: true }), /<circle [^>]*fill="#fff"/);
   assert.doesNotMatch(a, /<script|on[a-z]+=|href=/i);
 });
+
+test('landscape: the light and dark versions of a seed share every ridge, tree and cloud', () => {
+  const opts = { projectId: 'demo-milestone', width: 1200, height: 260, drift: true };
+  const shapes = svg => [...svg.matchAll(/<path d="([^"]+)"/g)].map(m => m[1]).join('|') + '#' +
+    [...svg.matchAll(/<rect x="([^"]+)" y="([^"]+)" width="([^"]+)"/g)].map(m => m.slice(1).join(',')).join('|');
+  const light = core.wigwagLandscape({ ...opts, dark: false });
+  const dark = core.wigwagLandscape({ ...opts, dark: true });
+  assert.equal(shapes(dark), shapes(light));
+  assert.match(dark, /fill="#fff"/); // dark still has its stars
+  assert.doesNotMatch(light, /fill="#fff"/);
+});

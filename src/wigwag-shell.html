@@ -4187,8 +4187,9 @@ function buildSourceText(mode, doc) {
 // landscape on every machine with nothing stored or synced. Deterministic
 // and pure: numbers and fixed strings only, no DOM. The generator is the
 // handoff's wigwag-landscape.js (second revision: the calm, single-hue
-// palette), unchanged apart from being wrapped here so its helper names
-// stay private.
+// palette), wrapped here so its helper names stay private. One change:
+// stars use their own random sequence, so a seed's night version has the
+// same ridges, trees and clouds as its day version.
 const landscapeGenerator = (function () {
 const SIZES={wide:[1600,700],land:[1200,800],square:[1000,1000],strip:[1600,400]};
 
@@ -4229,8 +4230,9 @@ function scene(s,id){
   let out=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Layered mountain landscape"><defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${(H*(s.aspect==='strip'?.55:.5)).toFixed(0)}">`+
     SKY[s.time](hue+((((210-hue)%360)+540)%360-180)*.6).map(([o,c])=>`<stop offset="${o}" stop-color="${c}"/>`).join('')+`</linearGradient></defs><rect width="${W}" height="${H}" fill="url(#${gid})"/>`;
   const top=band?H*.22:H*(s.aspect==='strip'?.34:.3);
-  if(night){for(let i=0;i<Math.round(W*H/9000);i++){const x=r()*W,y=r()*top*1.4;out+=`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(r()*1.3+.4).toFixed(1)}" fill="#fff" opacity="${(r()*.6+.2).toFixed(2)}"/>`}}
-  else r();
+  // Stars draw from their own generator, so the day and night versions of
+  // a seed share every ridge, tree and cloud position (wigwag change).
+  if(night){const rs=rng(s.seed^0x9e3779b9);for(let i=0;i<Math.round(W*H/9000);i++){const x=rs()*W,y=rs()*top*1.4;out+=`<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="${(rs()*1.3+.4).toFixed(1)}" fill="#fff" opacity="${(rs()*.6+.2).toFixed(2)}"/>`}}
   // sun / moon (rng drawn either way so scenes stay stable)
   const sx=lerp(.2,.8,r())*W,sy=top*lerp(.55,1.05,r()),sr=u*lerp(.05,.075,r());
   if(s.sun)out+=`<circle cx="${sx.toFixed(0)}" cy="${sy.toFixed(0)}" r="${sr.toFixed(0)}" fill="${night?'#eef1fa':s.time==='day'?'#fffaf0':'#fff0dc'}" opacity="${night?.9:.95}"/>`;

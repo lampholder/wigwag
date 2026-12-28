@@ -1380,7 +1380,7 @@ test('pullGithubFile: 200 returns raw text with the blob sha recovered from the 
   assert.deepEqual(notFound, { status: 'not-found' });
 
   const networkFail = await core.pullGithubFile({ fetchImpl: fakeFetch([{ throw: 'network down' }]), repo: 'o/r', path: 'tracker.jsonl', branch: '', token: 't' });
-  assert.deepEqual(networkFail, { status: 'error', message: 'network down' });
+  assert.deepEqual(networkFail, { status: 'error', message: 'network down', unreachable: true });
 });
 
 // Confirms the fix for the real, live bug (tracker f6b39bf0): the OLD
@@ -1515,7 +1515,7 @@ test('pushGithubFile: 409/422 on the final ref update (a real race after the con
     fetchImpl: fakeFetch([{ status: 500 }]),
     repo: 'o/r', path: 'tracker.jsonl', branch: 'main', token: 't', text: 'x', commitMessage: 'msg', authorName: 'me'
   });
-  assert.deepEqual(serverError, { status: 'error', message: 'GitHub returned 500' });
+  assert.deepEqual(serverError, { status: 'error', message: 'GitHub returned 500', unreachable: true, noAccess: false });
 });
 
 test('probeGithubRepoAccess: write only when permissions.push is true, read for a public repo with no token, refused for 401/404/network failure', async () => {
@@ -4416,4 +4416,75 @@ test('landscape: the light and dark versions of a seed share every ridge, tree a
   assert.equal(shapes(dark), shapes(light));
   assert.match(dark, /fill="#fff"/); // dark still has its stars
   assert.doesNotMatch(light, /fill="#fff"/);
+});
+
+// --- Local and connected projects (tracker bdcbd665) ---
+test('countChangeEntries counts history, comments and project entries', () => {
+  const n = core.countChangeEntries({
+    issues: [{ fields: { status: { history: [{ id: 'a' }, { id: 'b' }] }, comments: { history: [{ id: 'c' }] }, updates: { history: [] } } }, { fields: { title: { history: [{ id: 'd' }] } } }],
+    projectHistory: [{ id: 'p' }],
+    projectComments: [{ id: 'q' }, { id: 'r' }]
+  });
+  assert.strictEqual(n, 7);
+  assert.strictEqual(core.countChangeEntries({}), 0);
+});
+test('middleTruncate keeps both ends', () => {
+  assert.strictEqual(core.middleTruncate('short', 10), 'short');
+  const t = core.middleTruncate('lampholder/a-very-long-repository-name', 16);
+  assert.strictEqual(t.length, 16);
+  assert.ok(t.startsWith('lampholo'.slice(0, 7)) && t.endsWith('name') && t.includes('…'));
+});
+test('formatCountdown', () => {
+  assert.strictEqual(core.formatCountdown(40), '0:40');
+  assert.strictEqual(core.formatCountdown(65.2), '1:06');
+  assert.strictEqual(core.formatCountdown(-3), '0:00');
+});
+test('remoteChipModel covers every chip state', () => {
+  const gh = { kind: 'github', name: 'lampholder/project-state' };
+  assert.deepStrictEqual(core.remoteChipModel({ remote: { kind: 'local' } }).label, 'Local');
+  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'local' }, changesSinceExport: 4 }).suffix, '4 changes since export');
+  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'local' }, changesSinceExport: 1 }).suffix, '1 change since export');
+  assert.strictEqual(core.remoteChipModel({ remote: gh, state: 'ok' }).icon, 'repo');
+  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'room', name: '#x' } }).icon, 'room');
+  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'webdav', name: 'dav.example.org' } }).icon, 'cloud');
+  const pending = core.remoteChipModel({ remote: gh, state: 'pending', pendingSeconds: 40 });
+  assert.strictEqual(pending.suffix, 'Writing in 0:40'); assert.ok(pending.undo);
+  assert.ok(core.remoteChipModel({ remote: gh, state: 'writing' }).spinner);
+  const waiting = core.remoteChipModel({ remote: gh, state: 'unreachable', waitingCount: 3 });
+  assert.strictEqual(waiting.tone, 'amber'); assert.strictEqual(waiting.suffix, '3 waiting');
+  const lost = core.remoteChipModel({ remote: gh, state: 'no-access' });
+  assert.strictEqual(lost.tone, 'red'); assert.strictEqual(lost.suffix, 'No access');
+  assert.strictEqual(core.remoteChipModel({ remote: gh, state: 'read-only' }).suffix, 'Read-only');
+  assert.strictEqual(core.remoteChipModel({ remote: gh, state: 'waiting-keys' }).tone, 'grey');
+  assert.ok(core.remoteChipModel({ remote: { kind: 'github', name: 'x'.repeat(60) } }).label.length <= 28);
+});
+test('githubCallError separates unreachable from lost access', () => {
+  assert.ok(core.githubCallError({ networkError: 'Failed to fetch' }).unreachable);
+  assert.ok(core.githubCallError({ status: 502 }).unreachable);
+  assert.ok(core.githubCallError({ status: 404 }).noAccess);
+  assert.ok(core.githubCallError({ status: 403 }).noAccess);
+  const other = core.githubCallError({ status: 422 });
+  assert.ok(!other.unreachable && !other.noAccess);
+});
+
+test('pushGithubFile in single-commit mode makes a parentless commit and force-updates the branch', async () => {
+  const calls = [];
+  const fetchImpl = async (url, opts) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    calls.push({ url, method: opts.method, body });
+    const json = d => ({ ok: true, status: 200, json: async () => d });
+    if (url.endsWith('/commits/main')) return json({ sha: 'parent', commit: { tree: { sha: 'tree0' } } });
+    if (url.includes('/contents/')) return json({ sha: 'blob-old' });
+    if (url.endsWith('/git/blobs')) return json({ sha: 'blob-new' });
+    if (url.endsWith('/git/trees')) return json({ sha: 'tree1' });
+    if (url.endsWith('/git/commits')) return json({ sha: 'commit1' });
+    if (url.includes('/git/refs/heads/')) return json({});
+    throw new Error('unexpected ' + url);
+  };
+  const r = await core.pushGithubFile({ fetchImpl, repo: 'o/r', path: 'tracker.jsonl', branch: 'main', token: 't', text: 'x', sha: 'blob-old', commitMessage: 'm', authorName: 'a', singleCommit: true });
+  assert.strictEqual(r.status, 'ok');
+  const commit = calls.find(c => c.url.endsWith('/git/commits'));
+  assert.strictEqual(commit.body.parents, undefined);
+  const ref = calls.find(c => c.url.includes('/git/refs/heads/'));
+  assert.deepStrictEqual(ref.body, { sha: 'commit1', force: true });
 });

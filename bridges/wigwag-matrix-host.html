@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-tX8MlLjSMa3Q9MTeqnQKZakavEKH/iVFAK1NRnd9Cn8=' 'sha256-3HjV6Wesxj0i+0aXqrbVRff3Y2fBTqW/nqcj+jGVvz0=' 'sha256-NxQ/9xhugAlIBpdT7uonKOhHYeNu9dH4hHGwJCP9SdE='; connect-src 'self' https:; frame-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-tX8MlLjSMa3Q9MTeqnQKZakavEKH/iVFAK1NRnd9Cn8=' 'sha256-3HjV6Wesxj0i+0aXqrbVRff3Y2fBTqW/nqcj+jGVvz0=' 'sha256-tDJfl19dBdZYKEVxldP5X/g6KA+gqcYdPWT8a1cvgrs='; connect-src 'self' https:; frame-src 'self'">
 <title>wigwag — Matrix</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M0 0h44v44H0z' fill='%23EF4755'/%3E%3Cpath d='M14 14h16v16H14z' fill='%23fff'/%3E%3C/svg%3E">
 <script>
@@ -1374,6 +1374,9 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // IDENTITIES_KEY -- this page has no identity of its own to track any
     // more.
     let resolvedMatrixUserId = null;
+    // The room's display name, for the app's "where this project lives"
+    // chip (tracker bdcbd665) -- passed in wigwag:hello-ack's capabilities.
+    let resolvedRoomName = null;
     let resolvedDisplayName = null;
     // Tracker #169/4f07e72b follow-up: the real Matrix device id (widget:
     // MSC3819 URL template var; direct: /account/whoami's own device_id),
@@ -2284,7 +2287,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       if (e.data.type === 'wigwag:hello') {
         if (e.source) e.source.postMessage({
           type: 'wigwag:hello-ack',
-          capabilities: { mode: 'room', multiIdentity: false, sharedProjectContext: true, postToRoom: typeof transport.postRoomMessage === 'function' },
+          capabilities: { mode: 'room', multiIdentity: false, sharedProjectContext: true, postToRoom: typeof transport.postRoomMessage === 'function', roomName: resolvedRoomName },
           snapshot: localStorage.dumpAll(),
           matrixUserId: resolvedMatrixUserId,
           fallbackDisplayName: resolvedDisplayName,
@@ -2584,7 +2587,8 @@ if (new URLSearchParams(location.search).get('widgetId')) {
           if (snap.createdAt) lastSnapshotAt.set(projectId, snap.createdAt);
         }
 
-        const legacyDefaultProjectName = (await transport.getRoomName()) || ('Matrix room ' + roomId);
+        resolvedRoomName = await transport.getRoomName();
+        const legacyDefaultProjectName = resolvedRoomName || ('Matrix room ' + roomId);
         const projects = discoverProjects(remoteRawEvents, legacyDefaultProjectId, legacyDefaultProjectName, indexedProjectIds, deletedProjectIds);
 
         return { status: 'ok', projects, legacyDefaultProjectId };

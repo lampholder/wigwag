@@ -41,15 +41,15 @@ test.describe('Project switcher: folder tree', () => {
 
     const rows = page.locator('[data-testid=switcher-project-row]');
     await expect(rows).toHaveCount(7); // 2 folder headers (Acme, Doggo) + 5 selectable rows
-    await expect(rows.nth(0)).toHaveText('Acme'); // display-only header
-    await expect(rows.nth(1)).toHaveText('Doggo'); // display-only header, nested
+    await expect(rows.nth(0).locator('[data-testid=switcher-project-name]')).toHaveText('Acme'); // display-only header
+    await expect(rows.nth(1).locator('[data-testid=switcher-project-name]')).toHaveText('Doggo'); // display-only header, nested
     // toContainText -- "Source dog" is the seeded ACTIVE project
     // (projects[0]), so its row also renders a checkmark.
     await expect(rows.nth(2)).toContainText('Source dog');
-    await expect(rows.nth(3)).toHaveText('Train dog');
-    await expect(rows.nth(4)).toHaveText('Delivery tracker');
-    await expect(rows.nth(5)).toHaveText('Rules demo');
-    await expect(rows.nth(6)).toHaveText('Boring/Test'); // single-item folder, collapsed to the full path
+    await expect(rows.nth(3).locator('[data-testid=switcher-project-name]')).toHaveText('Train dog');
+    await expect(rows.nth(4).locator('[data-testid=switcher-project-name]')).toHaveText('Delivery tracker');
+    await expect(rows.nth(5).locator('[data-testid=switcher-project-name]')).toHaveText('Rules demo');
+    await expect(rows.nth(6).locator('[data-testid=switcher-project-name]')).toHaveText('Boring/Test'); // single-item folder, collapsed to the full path
 
     // Deepest nested row is still really clickable and switches projects.
     await rows.nth(2).click(); // "Source dog"
@@ -80,7 +80,7 @@ test.describe('Project switcher: folder tree', () => {
     // toContainText -- "Acme/Only" is the seeded ACTIVE project
     // (projects[0]), so its row also renders a checkmark.
     await expect(rows.nth(0)).toContainText('Acme/Only');
-    await expect(rows.nth(1)).toHaveText('Zebra');
+    await expect(rows.nth(1).locator('[data-testid=switcher-project-name]')).toHaveText('Zebra');
   });
 
   test('exact-name collision: a project named exactly "Acme" becomes the folder\'s own clickable header, selectable like any project', async ({ page }) => {
@@ -126,8 +126,8 @@ test.describe('Project switcher: folder tree', () => {
     // toContainText, not toHaveText -- "Alpha" is the seeded ACTIVE
     // project (projects[0]), so its row also renders a checkmark.
     await expect(rows.nth(0)).toContainText('Alpha');
-    await expect(rows.nth(1)).toHaveText('Beta');
-    await expect(rows.nth(2)).toHaveText('Gamma');
+    await expect(rows.nth(1).locator('[data-testid=switcher-project-name]')).toHaveText('Beta');
+    await expect(rows.nth(2).locator('[data-testid=switcher-project-name]')).toHaveText('Gamma');
   });
 
   test('the "no projects" empty state still triggers correctly in a scope with zero projects (counts real projects, not tree rows)', async ({ page }) => {

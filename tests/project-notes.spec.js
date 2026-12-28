@@ -310,7 +310,7 @@ test.describe('Project panel sections', () => {
     await page.locator('[data-testid=btn-notes]').click();
     // Tracker ad1b503d: two groups (Project, Settings), then Danger zone
     // under a divider. Media added for e16588b6; Share with AI for MCP.
-    await expect(page.locator('[data-testid=project-panel-nav-item]')).toHaveText(['Notes', 'Merge history', 'Media', 'General', 'Sync & Export', 'Share with AI', 'Danger zone']);
+    await expect(page.locator('[data-testid=project-panel-nav-item]')).toHaveText(['Notes', 'Merge history', 'Media', 'General', 'Where it lives', 'Export', 'Share with AI', 'Danger zone']);
     await expect(page.locator('[data-testid=project-panel-nav-group]')).toHaveText(['Project', 'Settings']);
     await expect(page.locator('[data-testid=project-panel-nav-item][data-section-id=notes]')).toHaveAttribute('aria-current', 'page');
     await expect(page.locator('[data-testid=project-panel-section-heading]')).toHaveText('Notes');
@@ -318,14 +318,16 @@ test.describe('Project panel sections', () => {
     await expect(page.locator('[data-testid=settings-github-repo]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-delete-project]')).toHaveCount(0);
 
-    await h.selectProjectPanelSection(page, 'sync');
+    await h.selectProjectPanelSection(page, 'where');
     await expect(page.locator('[data-testid=notes-body-wrap]')).toHaveCount(0);
-    await expect(page.locator('[data-testid=settings-github-repo]')).toBeVisible();
+    await expect(page.locator('[data-testid=where-connect-github-btn]')).toBeVisible();
+    await h.selectProjectPanelSection(page, 'sync');
+    await expect(page.locator('[data-testid=where-section]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-export-csv]')).toBeVisible();
     await expect(page.locator('[data-testid=btn-delete-project]')).toHaveCount(0);
 
     await h.selectProjectPanelSection(page, 'danger');
-    await expect(page.locator('[data-testid=settings-github-repo]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=where-section]')).toHaveCount(0);
     await expect(page.locator('[data-testid=btn-delete-project]')).toBeVisible();
   });
 

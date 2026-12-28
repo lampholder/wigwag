@@ -5741,6 +5741,100 @@ function buildGithubContentsHeaders(token, hasBody) {
   if (hasBody) headers['Content-Type'] = 'application/json';
   return headers;
 }
+// ---------------------------------------------------------------------
+// Local and connected projects (tracker bdcbd665 and its siblings; design
+// handoff design_handoff_local_connected.zip). A project is either LOCAL
+// (lives only in this app; changes travel as files) or CONNECTED to
+// exactly one remote (a GitHub repo, a Matrix room or a WebDAV store).
+// Vocabulary matters here: never "linked" (bound fields, signing devices
+// and issue links already use it) and never "sync".
+// ---------------------------------------------------------------------
+
+// Every history entry, comment and project-level entry carries a unique
+// id and is append-only (deletes and redactions are tombstones that keep
+// the id), so a plain count is a faithful "how many changes" measure:
+// the difference between two counts is the number of changes made (or
+// received) in between. Used for "N changes since export" on local
+// projects and "N waiting" on connected ones.
+function countChangeEntries({ issues, projectHistory, projectComments }) {
+  let n = 0;
+  for (const iss of issues || []) {
+    // Format v2: every field's entries (comment streams included) live in
+    // issue.fields[fieldId].history.
+    const fields = iss.fields || {};
+    for (const k of Object.keys(fields)) n += ((fields[k] && fields[k].history) || []).length;
+  }
+  n += (projectHistory || []).length;
+  n += (projectComments || []).length;
+  return n;
+}
+
+// Cut a long remote name in the middle, keeping both ends readable
+// ("lampholder/…/tracker"). The full name lives in the details popover.
+function middleTruncate(text, max) {
+  const str = String(text || '');
+  if (!max || str.length <= max) return str;
+  const keep = max - 1;
+  const head = Math.ceil(keep / 2);
+  const tail = Math.floor(keep / 2);
+  return str.slice(0, head) + '…' + str.slice(str.length - tail);
+}
+
+function formatCountdown(seconds) {
+  const s = Math.max(0, Math.ceil(seconds));
+  return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+}
+
+function pluralChanges(n) {
+  return n + ' change' + (n === 1 ? '' : 's');
+}
+
+// The chip's look, from where a project lives and how that's going. One
+// pure function so every state in the handoff's table (21a) is
+// unit-testable without a browser.
+//   remote: { kind: 'local' | 'github' | 'room' | 'webdav', name }
+//   state:  'ok' | 'writing' | 'pending' | 'unreachable' | 'no-access'
+//           | 'paused' | 'read-only' | 'waiting-keys'
+// Returns { icon, label, tone, suffix, undo, spinner }:
+//   tone: 'quiet' | 'amber' | 'red' | 'grey'
+function remoteChipModel({ remote, state, waitingCount, pendingSeconds, changesSinceExport, maxNameLength }) {
+  const kind = (remote && remote.kind) || 'local';
+  if (kind === 'local') {
+    return {
+      icon: 'laptop', label: 'Local', tone: 'quiet', undo: false, spinner: false,
+      suffix: changesSinceExport > 0 ? pluralChanges(changesSinceExport) + ' since export' : ''
+    };
+  }
+  const icon = kind === 'github' ? 'repo' : kind === 'room' ? 'room' : 'cloud';
+  const label = middleTruncate(remote.name || '', maxNameLength || 28);
+  const base = { icon, label, tone: 'quiet', suffix: '', undo: false, spinner: false };
+  const waiting = waitingCount > 0 ? waitingCount + ' waiting' : '';
+  switch (state) {
+    case 'writing': return { ...base, spinner: true };
+    case 'pending': return { ...base, suffix: 'Writing in ' + formatCountdown(pendingSeconds || 0), undo: true };
+    case 'unreachable': return { ...base, icon: 'warning', tone: 'amber', suffix: waiting || 'Can’t reach' };
+    case 'no-access': return { ...base, icon: 'warning', tone: 'red', suffix: 'No access' };
+    case 'paused': return { ...base, icon: 'warning', tone: 'amber', suffix: 'Paused · new member' };
+    case 'read-only': return { ...base, suffix: 'Read-only', lock: true };
+    case 'waiting-keys': return { ...base, tone: 'grey', suffix: 'Waiting for keys' };
+    default: return base;
+  }
+}
+
+// A failed GitHub call, classified for the "where this project lives"
+// chip (tracker bdcbd665): a network failure or a 5xx is "can't reach" --
+// retrying will fix it; a 403/404 means the repo is gone, renamed or no
+// longer writable with this token -- "lost access" (b55803cc's sibling
+// #17), where retrying never helps.
+function githubCallError(r) {
+  const status = r && r.status;
+  return {
+    status: 'error',
+    message: (r && r.networkError) || ('GitHub returned ' + status),
+    unreachable: !!(r && r.networkError) || (typeof status === 'number' && status >= 500) || status === 429,
+    noAccess: status === 403 || status === 404
+  };
+}
 function buildGithubCommitMessage(issueCount) {
   return 'Update via Git-native Tracker: ' + issueCount + ' issue' + (issueCount === 1 ? '' : 's');
 }
@@ -5768,7 +5862,7 @@ async function pullGithubFile({ fetchImpl, repo, path, branch, token, etag }) {
   try {
     res = await fetchImpl(buildGithubContentsUrl(repo, path, branch), { headers });
   } catch (e) {
-    return { status: 'error', message: e.message };
+    return { status: 'error', message: e.message, unreachable: true };
   }
   if (res.status === 304) return { status: 'not-modified' };
   if (res.status === 404) return { status: 'not-found' };
@@ -5778,7 +5872,7 @@ async function pullGithubFile({ fetchImpl, repo, path, branch, token, etag }) {
   // from a generic failure, worth its own caller-visible status rather
   // than folding into 'error'.
   if (res.status === 401) return { status: 'unauthorized' };
-  if (!res.ok) return { status: 'error', message: 'GitHub returned ' + res.status };
+  if (!res.ok) return githubCallError({ status: res.status });
   const newEtag = res.headers.get('ETag') || null;
   const sha = newEtag ? newEtag.replace(/^W\//, '').replace(/^"|"$/g, '') : null;
   let text;
@@ -5800,7 +5894,7 @@ async function pullGithubFile({ fetchImpl, repo, path, branch, token, etag }) {
 // everything else already in the tree automatically -- no need to fetch
 // or reconstruct the rest of it ourselves, even for a path nested in
 // subdirectories.
-async function pushGithubFile({ fetchImpl, repo, path, branch, token, text, sha, commitMessage, authorName, authorEmail }) {
+async function pushGithubFile({ fetchImpl, repo, path, branch, token, text, sha, commitMessage, authorName, authorEmail, singleCommit }) {
   const jsonHeaders = { Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
   if (token) jsonHeaders.Authorization = 'Bearer ' + token;
   const base = 'https://api.github.com/repos/' + repo;
@@ -5820,7 +5914,7 @@ async function pushGithubFile({ fetchImpl, repo, path, branch, token, text, sha,
   if (!resolvedBranch) {
     const repoRes = await call('GET', base);
     if (repoRes.status === 401) return { status: 'unauthorized' };
-    if (!repoRes.ok) return { status: 'error', message: repoRes.networkError || ('GitHub returned ' + repoRes.status) };
+    if (!repoRes.ok) return githubCallError(repoRes);
     resolvedBranch = repoRes.data.default_branch;
   }
 
@@ -5862,7 +5956,7 @@ async function pushGithubFile({ fetchImpl, repo, path, branch, token, text, sha,
       // rejected this token" message with "GitHub returned 401".
       return { status: 'unauthorized' };
     } else if (!fileRes.ok && fileRes.status !== 404) {
-      return { status: 'error', message: 'GitHub returned ' + fileRes.status };
+      return githubCallError(fileRes);
     }
   } else if (commitRes.status === 401) {
     // The earliest authenticated call in this whole sequence -- if the
@@ -5889,25 +5983,29 @@ async function pushGithubFile({ fetchImpl, repo, path, branch, token, text, sha,
       message: commitMessage, content: base64FromText(text),
       branch: resolvedBranch, committer: { name: authorName, email: authorEmail || 'unknown@example.invalid' }
     });
-    if (!bootstrapRes.ok) return { status: 'error', message: bootstrapRes.networkError || ('GitHub returned ' + bootstrapRes.status) };
+    if (!bootstrapRes.ok) return githubCallError(bootstrapRes);
     return { status: 'ok', sha: bootstrapRes.data.content.sha };
   } else {
-    return { status: 'error', message: commitRes.networkError || ('GitHub returned ' + commitRes.status) };
+    return githubCallError(commitRes);
   }
 
   const blobRes = await call('POST', base + '/git/blobs', { content: text, encoding: 'utf-8' });
-  if (!blobRes.ok) return { status: 'error', message: blobRes.networkError || ('GitHub returned ' + blobRes.status) };
+  if (!blobRes.ok) return githubCallError(blobRes);
   const blobSha = blobRes.data.sha;
 
   const treeBody = { tree: [{ path, mode: '100644', type: 'blob', sha: blobSha }] };
   if (baseTreeSha) treeBody.base_tree = baseTreeSha;
   const treeRes = await call('POST', base + '/git/trees', treeBody);
-  if (!treeRes.ok) return { status: 'error', message: treeRes.networkError || ('GitHub returned ' + treeRes.status) };
+  if (!treeRes.ok) return githubCallError(treeRes);
 
   const commitBody = { message: commitMessage, tree: treeRes.data.sha, author: { name: authorName, email: authorEmail || 'unknown@example.invalid' } };
-  if (parentCommitSha) commitBody.parents = [parentCommitSha];
+  // Single-commit mode (tracker bf63e3c0): the new commit has no parent
+  // and replaces the branch outright, so the branch holds one commit and
+  // old versions drop out of its history. The file-sha check above still
+  // guards against overwriting someone else's write.
+  if (parentCommitSha && !singleCommit) commitBody.parents = [parentCommitSha];
   const newCommitRes = await call('POST', base + '/git/commits', commitBody);
-  if (!newCommitRes.ok) return { status: 'error', message: newCommitRes.networkError || ('GitHub returned ' + newCommitRes.status) };
+  if (!newCommitRes.ok) return githubCallError(newCommitRes);
   const newCommitSha = newCommitRes.data.sha;
 
   // Fast-forward only (no force) when a parent already exists -- GitHub
@@ -5917,10 +6015,10 @@ async function pushGithubFile({ fetchImpl, repo, path, branch, token, text, sha,
   // instead of a single file's. A genuinely new branch/repo (no parent)
   // creates the ref outright instead of updating one that doesn't exist.
   const refRes = parentCommitSha
-    ? await call('PATCH', base + '/git/refs/heads/' + encodeURIComponent(resolvedBranch), { sha: newCommitSha })
+    ? await call('PATCH', base + '/git/refs/heads/' + encodeURIComponent(resolvedBranch), singleCommit ? { sha: newCommitSha, force: true } : { sha: newCommitSha })
     : await call('POST', base + '/git/refs', { ref: 'refs/heads/' + resolvedBranch, sha: newCommitSha });
   if (refRes.status === 409 || refRes.status === 422) return { status: 'conflict' };
-  if (!refRes.ok) return { status: 'error', message: refRes.networkError || ('GitHub returned ' + refRes.status) };
+  if (!refRes.ok) return githubCallError(refRes);
 
   return { status: 'ok', sha: blobSha };
 }
@@ -6945,7 +7043,7 @@ const WigwagCoreExports = {
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,
-  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
+  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
   parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope,

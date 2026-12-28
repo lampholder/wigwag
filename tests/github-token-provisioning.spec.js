@@ -60,14 +60,15 @@ test.describe('GitHub token provisioning: deep-link "Create a token" UI', () => 
   test('project sync\'s token-override field shows a pre-filled token-creation link scoped for write access, named after the project', async ({ page }) => {
     await h.gotoTracker(page);
     await h.openProjectPanel(page);
-    await h.selectProjectPanelSection(page, 'sync');
+    await h.selectProjectPanelSection(page, 'where');
+    await page.locator('[data-testid=where-connect-github-btn]').click();
 
     const link = page.locator('[data-testid=settings-github-sync-create-token-link]');
     await expect(link).toBeVisible();
     const href = await link.getAttribute('href');
     expect(href).toContain('https://github.com/settings/personal-access-tokens/new?');
     const params = new URL(href).searchParams;
-    expect(params.get('name')).toContain('Wigwag sync —');
+    expect(params.get('name')).toContain('Wigwag —');
     expect(params.get('contents')).toBe('write');
     expect(params.get('issues')).toBeNull();
     expect(params.get('expires_in')).toBe('90');

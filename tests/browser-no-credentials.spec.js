@@ -33,6 +33,11 @@ test.describe('Web build: no credentials, no GitHub sync', () => {
     await expect(page.locator('[data-testid=btn-export-csv]')).toBeVisible();
     await expect(page.locator('[data-testid=settings-github-repo]')).toHaveCount(0);
     await expect(page.locator('[data-testid=settings-github-token-override]')).toHaveCount(0);
+    // Where it lives: local, and nowhere to connect from a browser.
+    await h.selectProjectPanelSection(page, 'where');
+    await expect(page.locator('[data-testid=where-title]')).toHaveText('Local project');
+    await expect(page.locator('[data-testid=where-connect-github-btn]')).toHaveCount(0);
+    await expect(page.locator('[data-testid=where-cant-connect]')).toBeVisible();
     await h.closeProjectPanel(page);
 
     await page.locator('[data-testid=btn-switcher]').click();

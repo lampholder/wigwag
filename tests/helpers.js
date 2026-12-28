@@ -968,7 +968,7 @@ async function selectProjectPanelSection(page, id) {
 }
 
 // Configures the tracker's own repo-sync -- repo/path/branch/token
-// override live in the active PROJECT's own panel (Sync & Export section,
+// override live in the active PROJECT's own panel (Where it lives section,
 // per-project since a different project may sync to a different repo);
 // the identity-level default token (used by any project that doesn't set
 // its own override) still lives in Settings > GitHub access.
@@ -982,12 +982,35 @@ async function setGithubRepoSync(page, { repo, path, branch, token, tokenOverrid
     await page.waitForTimeout(150);
   }
   if (repo !== undefined || path !== undefined || branch !== undefined || tokenOverride !== undefined) {
+    // "Where this project lives" (tracker c7957f47): a project connects
+    // through the Connect dialog, and changing its remote is a disconnect
+    // followed by a connect (3b5a72da) -- anything not given here keeps
+    // its current value.
     await openProjectPanel(page);
-    await selectProjectPanelSection(page, 'sync');
-    if (repo !== undefined) await page.locator('[data-testid=settings-github-repo]').fill(repo);
-    if (path !== undefined) await page.locator('[data-testid=settings-github-repo-path]').fill(path);
-    if (branch !== undefined) await page.locator('[data-testid=settings-github-repo-branch]').fill(branch);
-    if (tokenOverride !== undefined) await page.locator('[data-testid=settings-github-token-override]').fill(tokenOverride);
+    await selectProjectPanelSection(page, 'where');
+    const current = await page.locator('[data-testid=where-section]').evaluate(el => {
+      const cells = [...el.querySelectorAll('[data-testid=where-row-value]')];
+      const out = {};
+      for (const c of cells) out[(c.previousElementSibling && c.previousElementSibling.textContent || '').trim()] = c.textContent.trim();
+      return out;
+    });
+    if (await page.locator('[data-testid=where-disconnect-btn]').count()) {
+      await page.locator('[data-testid=where-disconnect-btn]').click();
+      await page.locator('[data-testid=where-disconnect-confirm-btn]').click();
+    }
+    await page.locator('[data-testid=where-connect-github-btn]').click();
+    const want = {
+      repo: repo !== undefined ? repo : (current.Repo || ''),
+      path: path !== undefined ? path : (current.File || ''),
+      branch: branch !== undefined ? branch : (current.Branch || ''),
+      tokenOverride: tokenOverride !== undefined ? tokenOverride : ''
+    };
+    if (want.path) await page.locator('[data-testid=settings-github-repo-path]').fill(want.path);
+    if (want.branch) await page.locator('[data-testid=settings-github-repo-branch]').fill(want.branch);
+    if (want.tokenOverride) await page.locator('[data-testid=settings-github-token-override]').fill(want.tokenOverride);
+    await page.locator('[data-testid=settings-github-repo]').fill(want.repo);
+    if (want.repo) await page.locator('[data-testid=github-connect-btn]').click();
+    else await page.locator('[data-testid=github-connect-cancel-btn]').click();
     await page.waitForTimeout(150);
     await closeProjectPanel(page);
   }

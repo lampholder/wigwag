@@ -441,7 +441,15 @@
                     <sc-if value="{{ proj.isHeaderType }}" hint-placeholder-val="{{ false }}">
                       <svg width="12" height="10" viewBox="0 0 16 13" fill="none" style="position:relative; z-index:1; flex-shrink:0; opacity:{{ proj.iconOpacity }}; color:{{ proj.color }}; pointer-events:none;"><path d="M1 2.2C1 1.5 1.5 1 2.2 1H6l1.6 1.8h6.2c.7 0 1.2.5 1.2 1.2v6.8c0 .7-.5 1.2-1.2 1.2H2.2C1.5 12 1 11.5 1 10.8V2.2z" fill="currentColor"></path></svg>
                     </sc-if>
-                    <span style="position:relative; z-index:1; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none;">{{ proj.name }}</span>
+                    <span data-testid="switcher-project-name" style="position:relative; z-index:1; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none;">{{ proj.name }}</span>
+                    <span data-testid="switcher-project-remote" data-has-remote="{{ proj.hasRemote }}" style="position:relative; z-index:1; display:{{ proj.remoteDisplay }}; align-items:center; gap:5px; flex-shrink:0; max-width:55%; font-size:11.5px; color:{{ proj.remoteColor }}; pointer-events:none;">
+                      <sc-if value="{{ proj.remoteIsLaptop }}" hint-placeholder-val="{{ false }}"><svg width="12" height="10" viewBox="0 0 16 13" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><rect x="2.5" y="1.5" width="11" height="7.5" rx="1"></rect><path d="M1 11.5h14" stroke-linecap="round"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsRepo }}" hint-placeholder-val="{{ false }}"><svg width="10" height="11" viewBox="0 0 14 16" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2.5 13.5V2.2c0-.4.3-.7.7-.7h8.3v10.5H3.6a1.1 1.1 0 0 0 0 2.2h7.9" stroke-linejoin="round"></path><path d="M5 4.5h4"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsRoom }}" hint-placeholder-val="{{ false }}"><svg width="11" height="10" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2 2.2c0-.4.3-.7.7-.7h10.6c.4 0 .7.3.7.7v7c0 .4-.3.7-.7.7H6.5L3.5 12.5V9.9h-.8a.7.7 0 0 1-.7-.7z" stroke-linejoin="round"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsCloud }}" hint-placeholder-val="{{ false }}"><svg width="12" height="9" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M4.5 10.5h7.2a3 3 0 0 0 .4-6 4 4 0 0 0-7.6-.9A3.3 3.3 0 0 0 4.5 10.5z" stroke-linejoin="round"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsWarning }}" hint-placeholder-val="{{ false }}"><svg width="11" height="10" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.4" style="flex-shrink:0;"><path d="M8 1.5 15 13H1z" stroke-linejoin="round"></path><path d="M8 5.5v3.5M8 10.8v.4" stroke-linecap="round"></path></svg></sc-if>
+                      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ proj.remoteText }}</span>
+                    </span>
                     <sc-if value="{{ proj.isActive }}" hint-placeholder-val="{{ false }}"><span style="position:relative; z-index:1; color:var(--accent-ink); font-size:12px; flex-shrink:0; pointer-events:none;">✓</span></sc-if>
                   </div>
                 </sc-for>
@@ -461,6 +469,46 @@
         </sc-if>
       </div>
       </div>
+      <div data-testid="remote-chip-wrap" style="position:relative; display:flex; align-items:center;">
+        <div data-testid="remote-chip" data-state="{{ remoteChip.state }}" data-kind="{{ remoteChip.kind }}" sc-camel-on-click="{{ remoteChip.onToggle }}" title="{{ remoteChip.fullName }}" style="display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:7px; border:1px solid {{ remoteChip.border }}; background:{{ remoteChip.bg }}; color:{{ remoteChip.ink }}; font-size:12.5px; white-space:nowrap; cursor:pointer; user-select:none; box-sizing:border-box;">
+          <sc-if value="{{ remoteChip.spinner }}" hint-placeholder-val="{{ false }}"><svg data-testid="remote-chip-spinner" width="12" height="12" viewBox="0 0 24 24" style="animation: spin 0.8s linear infinite; flex-shrink:0;"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-dasharray="40 20" stroke-linecap="round"></circle></svg></sc-if>
+          <sc-if value="{{ remoteChip.isLaptop }}" hint-placeholder-val="{{ true }}"><svg width="14" height="12" viewBox="0 0 16 13" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0; opacity:0.8;"><rect x="2.5" y="1.5" width="11" height="7.5" rx="1"></rect><path d="M1 11.5h14" stroke-linecap="round"></path></svg></sc-if>
+          <sc-if value="{{ remoteChip.isRepo }}" hint-placeholder-val="{{ false }}"><svg width="12" height="13" viewBox="0 0 14 16" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0; opacity:0.8;"><path d="M2.5 13.5V2.2c0-.4.3-.7.7-.7h8.3v10.5H3.6a1.1 1.1 0 0 0 0 2.2h7.9" stroke-linejoin="round"></path><path d="M5 4.5h4"></path></svg></sc-if>
+          <sc-if value="{{ remoteChip.isRoom }}" hint-placeholder-val="{{ false }}"><svg width="13" height="12" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0; opacity:0.8;"><path d="M2 2.2c0-.4.3-.7.7-.7h10.6c.4 0 .7.3.7.7v7c0 .4-.3.7-.7.7H6.5L3.5 12.5V9.9h-.8a.7.7 0 0 1-.7-.7z" stroke-linejoin="round"></path><path d="M5 5h6M5 7h4" stroke-linecap="round"></path></svg></sc-if>
+          <sc-if value="{{ remoteChip.isCloud }}" hint-placeholder-val="{{ false }}"><svg width="14" height="11" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0; opacity:0.8;"><path d="M4.5 10.5h7.2a3 3 0 0 0 .4-6 4 4 0 0 0-7.6-.9A3.3 3.3 0 0 0 4.5 10.5z" stroke-linejoin="round"></path></svg></sc-if>
+          <sc-if value="{{ remoteChip.isWarning }}" hint-placeholder-val="{{ false }}"><svg width="13" height="12" viewBox="0 0 16 14" fill="none" stroke="{{ remoteChip.suffixInk }}" stroke-width="1.4" style="flex-shrink:0;"><path d="M8 1.5 15 13H1z" stroke-linejoin="round"></path><path d="M8 5.5v3.5M8 10.8v.4" stroke-linecap="round"></path></svg></sc-if>
+          <span data-testid="remote-chip-label" style="color:{{ remoteChip.ink }};">{{ remoteChip.label }}</span>
+          <sc-if value="{{ remoteChip.lock }}" hint-placeholder-val="{{ false }}"><svg width="10" height="11" viewBox="0 0 12 14" fill="none" stroke="{{ remoteChip.suffixInk }}" stroke-width="1.3" style="flex-shrink:0;"><rect x="1.5" y="6" width="9" height="6.5" rx="1"></rect><path d="M3.5 6V4a2.5 2.5 0 0 1 5 0v2"></path></svg></sc-if>
+          <sc-if value="{{ remoteChip.hasSuffix }}" hint-placeholder-val="{{ false }}"><span data-testid="remote-chip-suffix" style="color:{{ remoteChip.suffixInk }};">{{ remoteChip.suffixText }}</span></sc-if>
+          <sc-if value="{{ remoteChip.undo }}" hint-placeholder-val="{{ false }}"><span data-testid="remote-chip-undo" sc-camel-on-click="{{ remoteChip.onUndo }}" style="color:var(--accent-ink); font-weight:600; margin-left:2px;">Undo</span></sc-if>
+        </div>
+        <sc-if value="{{ remoteChip.open }}" hint-placeholder-val="{{ false }}">
+          <div data-testid="remote-chip-popover" style="position:absolute; top:calc(100% + 8px); left:0; width:380px; box-sizing:border-box; padding:16px 18px; background:var(--surface); border:1px solid var(--n15); border-radius:11px; box-shadow:0 14px 38px var(--sh1); z-index:80; color:var(--text-primary); white-space:normal; cursor:default;">
+            <div style="display:flex; align-items:center; gap:8px; font-size:14px; font-weight:600; line-height:1.35;">
+              <sc-if value="{{ remoteChip.titleIsWarning }}" hint-placeholder-val="{{ false }}"><svg width="15" height="13" viewBox="0 0 16 14" fill="none" stroke="{{ remoteChip.titleWarnColor }}" stroke-width="1.5" style="flex-shrink:0;"><path d="M8 1.5 15 13H1z" stroke-linejoin="round"></path><path d="M8 5.5v3.5M8 10.8v.4" stroke-linecap="round"></path></svg></sc-if>
+              <span data-testid="remote-chip-popover-title" style="min-width:0; overflow-wrap:anywhere;">{{ remoteChip.title }}</span>
+            </div>
+            <div data-testid="remote-chip-popover-body" style="margin-top:6px; font-size:12.5px; line-height:1.5; color:var(--text-secondary);">{{ remoteChip.body }}</div>
+            <sc-if value="{{ remoteChip.hasRows }}" hint-placeholder-val="{{ false }}">
+              <div style="margin-top:12px; display:grid; grid-template-columns:auto 1fr; column-gap:18px; row-gap:6px; font-size:12.5px;">
+                <sc-for list="{{ remoteChip.rows }}" as="row" hint-placeholder-count="2">
+                  <span style="color:var(--text-tertiary);">{{ row.label }}</span>
+                  <span data-testid="remote-chip-row-value" style="color:var(--text-primary); min-width:0; overflow-wrap:anywhere;">{{ row.value }}</span>
+                </sc-for>
+              </div>
+            </sc-if>
+            <sc-if value="{{ remoteChip.hasButtons }}" hint-placeholder-val="{{ false }}">
+              <div style="margin-top:14px; display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px;">
+                <sc-for list="{{ remoteChip.buttons }}" as="btn" hint-placeholder-count="2">
+                  <sc-if value="{{ btn.isPrimary }}" hint-placeholder-val="{{ true }}"><button data-testid="{{ btn.testid }}" sc-camel-on-click="{{ btn.onClick }}" style="height:30px; padding:0 13px; border-radius:7px; border:1px solid var(--accent-fill); background:var(--accent-fill); color:#fff; font-size:12.5px; font-weight:600; cursor:pointer;">{{ btn.label }}</button></sc-if>
+                  <sc-if value="{{ btn.isSecondary }}" hint-placeholder-val="{{ false }}"><button data-testid="{{ btn.testid }}" sc-camel-on-click="{{ btn.onClick }}" style="height:30px; padding:0 13px; border-radius:7px; border:1px solid var(--border); background:var(--surface); color:var(--text-primary); font-size:12.5px; cursor:pointer;">{{ btn.label }}</button></sc-if>
+                  <sc-if value="{{ btn.isLink }}" hint-placeholder-val="{{ false }}"><span data-testid="{{ btn.testid }}" sc-camel-on-click="{{ btn.onClick }}" style="font-size:12.5px; color:var(--accent-ink); cursor:pointer;">{{ btn.label }}</span></sc-if>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+      </div>
     </div>
     <div style="position:relative; z-index:72; display:flex; align-items:center; gap:10px;">
       <sc-if value="{{ aiProjectPill }}" hint-placeholder-val="{{ false }}">
@@ -476,7 +524,7 @@
         Project
       </button>
       <div data-testid="export-menu-wrap" style="position:relative; margin-left:10px;">
-        <button data-testid="btn-export" sc-camel-on-click="{{ toggleExportMenu }}" style="display:flex; align-items:center; gap:6px; padding:7px 13px; border:1px solid var(--border); background:color-mix(in oklch, var(--surface) 80%, transparent); color: var(--text-strong); border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit;" style-hover="background: var(--surface-hover);">
+        <button data-testid="btn-export" data-emphasis="{{ sendReceive.emphasis }}" sc-camel-on-click="{{ toggleExportMenu }}" style="display:flex; align-items:center; gap:6px; padding:7px 13px; border:1px solid {{ sendReceive.border }}; background:{{ sendReceive.bg }}; color: {{ sendReceive.color }}; border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit;" style-hover="background: var(--surface-hover);">
           <svg width="12" height="12" viewBox="0 0 14 14" fill="none" style="flex-shrink:0;">
             <path d="M7 9.2V2M7 2L4.3 4.7M7 2l2.7 2.7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
             <path d="M2.6 8.6v3h8.8v-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path>
@@ -521,7 +569,7 @@
           </div>
         </sc-if>
       </div>      <div data-testid="apply-update-menu-wrap" style="position:relative;">
-        <button data-testid="btn-import-merge" sc-camel-on-click="{{ onTogglePasteMerge }}" style="display:flex; align-items:center; gap:6px; padding:7px 13px; border:1px solid var(--border); background:color-mix(in oklch, var(--surface) 80%, transparent); color: var(--text-strong); border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit;" style-hover="background: var(--surface-hover);">
+        <button data-testid="btn-import-merge" data-emphasis="{{ sendReceive.emphasis }}" sc-camel-on-click="{{ onTogglePasteMerge }}" style="display:flex; align-items:center; gap:6px; padding:7px 13px; border:1px solid {{ sendReceive.border }}; background:{{ sendReceive.bg }}; color: {{ sendReceive.color }}; border-radius:6px; font-size:13px; font-weight:500; cursor:pointer; font-family:inherit;" style-hover="background: var(--surface-hover);">
           <svg width="12" height="12" viewBox="0 0 14 14" fill="none" style="flex-shrink:0;">
             <path d="M7 2V9.2M7 9.2L4.3 6.5M7 9.2L9.7 6.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"></path>
             <path d="M2.6 8.6v3h8.8v-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path>
@@ -612,7 +660,15 @@
                     <sc-if value="{{ proj.isHeaderType }}" hint-placeholder-val="{{ false }}">
                       <svg width="12" height="10" viewBox="0 0 16 13" fill="none" style="position:relative; z-index:1; flex-shrink:0; opacity:{{ proj.iconOpacity }}; color:{{ proj.color }}; pointer-events:none;"><path d="M1 2.2C1 1.5 1.5 1 2.2 1H6l1.6 1.8h6.2c.7 0 1.2.5 1.2 1.2v6.8c0 .7-.5 1.2-1.2 1.2H2.2C1.5 12 1 11.5 1 10.8V2.2z" fill="currentColor"></path></svg>
                     </sc-if>
-                    <span style="position:relative; z-index:1; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none;">{{ proj.name }}</span>
+                    <span data-testid="switcher-project-name" style="position:relative; z-index:1; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; pointer-events:none;">{{ proj.name }}</span>
+                    <span data-testid="switcher-project-remote" data-has-remote="{{ proj.hasRemote }}" style="position:relative; z-index:1; display:{{ proj.remoteDisplay }}; align-items:center; gap:5px; flex-shrink:0; max-width:55%; font-size:11.5px; color:{{ proj.remoteColor }}; pointer-events:none;">
+                      <sc-if value="{{ proj.remoteIsLaptop }}" hint-placeholder-val="{{ false }}"><svg width="12" height="10" viewBox="0 0 16 13" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><rect x="2.5" y="1.5" width="11" height="7.5" rx="1"></rect><path d="M1 11.5h14" stroke-linecap="round"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsRepo }}" hint-placeholder-val="{{ false }}"><svg width="10" height="11" viewBox="0 0 14 16" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2.5 13.5V2.2c0-.4.3-.7.7-.7h8.3v10.5H3.6a1.1 1.1 0 0 0 0 2.2h7.9" stroke-linejoin="round"></path><path d="M5 4.5h4"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsRoom }}" hint-placeholder-val="{{ false }}"><svg width="11" height="10" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2 2.2c0-.4.3-.7.7-.7h10.6c.4 0 .7.3.7.7v7c0 .4-.3.7-.7.7H6.5L3.5 12.5V9.9h-.8a.7.7 0 0 1-.7-.7z" stroke-linejoin="round"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsCloud }}" hint-placeholder-val="{{ false }}"><svg width="12" height="9" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M4.5 10.5h7.2a3 3 0 0 0 .4-6 4 4 0 0 0-7.6-.9A3.3 3.3 0 0 0 4.5 10.5z" stroke-linejoin="round"></path></svg></sc-if>
+                      <sc-if value="{{ proj.remoteIsWarning }}" hint-placeholder-val="{{ false }}"><svg width="11" height="10" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.4" style="flex-shrink:0;"><path d="M8 1.5 15 13H1z" stroke-linejoin="round"></path><path d="M8 5.5v3.5M8 10.8v.4" stroke-linecap="round"></path></svg></sc-if>
+                      <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ proj.remoteText }}</span>
+                    </span>
                     <sc-if value="{{ proj.isActive }}" hint-placeholder-val="{{ false }}"><span style="position:relative; z-index:1; color:var(--accent-ink); font-size:12px; flex-shrink:0; pointer-events:none;">✓</span></sc-if>
                   </div>
                 </sc-for>
@@ -2929,6 +2985,66 @@
       </div>
       </sc-if>
 
+      <sc-if value="{{ note.isWhere }}" hint-placeholder-val="{{ false }}">
+      <div data-testid="where-section" style="max-width:560px;">
+        <div style="display:flex; align-items:center; gap:10px; font-size:15px; font-weight:650; color:var(--text-primary);">
+          <sc-if value="{{ note.where.isLaptop }}" hint-placeholder-val="{{ true }}"><svg width="17" height="14" viewBox="0 0 16 13" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><rect x="2.5" y="1.5" width="11" height="7.5" rx="1"></rect><path d="M1 11.5h14" stroke-linecap="round"></path></svg></sc-if>
+          <sc-if value="{{ note.where.isRepo }}" hint-placeholder-val="{{ false }}"><svg width="14" height="15" viewBox="0 0 14 16" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2.5 13.5V2.2c0-.4.3-.7.7-.7h8.3v10.5H3.6a1.1 1.1 0 0 0 0 2.2h7.9" stroke-linejoin="round"></path><path d="M5 4.5h4"></path></svg></sc-if>
+          <sc-if value="{{ note.where.isRoom }}" hint-placeholder-val="{{ false }}"><svg width="15" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2 2.2c0-.4.3-.7.7-.7h10.6c.4 0 .7.3.7.7v7c0 .4-.3.7-.7.7H6.5L3.5 12.5V9.9h-.8a.7.7 0 0 1-.7-.7z" stroke-linejoin="round"></path><path d="M5 5h6M5 7h4" stroke-linecap="round"></path></svg></sc-if>
+          <sc-if value="{{ note.where.isCloud }}" hint-placeholder-val="{{ false }}"><svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M4.5 10.5h7.2a3 3 0 0 0 .4-6 4 4 0 0 0-7.6-.9A3.3 3.3 0 0 0 4.5 10.5z" stroke-linejoin="round"></path></svg></sc-if>
+          <span data-testid="where-title">{{ note.where.kindTitle }}</span>
+        </div>
+        <div data-testid="where-body" style="margin-top:6px; font-size:13px; line-height:1.5; color:var(--text-secondary);">{{ note.where.body }}</div>
+        <sc-if value="{{ note.where.hasRows }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top:16px; display:grid; grid-template-columns:120px minmax(0,1fr); row-gap:8px; font-size:13px;">
+            <sc-for list="{{ note.where.rows }}" as="row" hint-placeholder-count="3">
+              <span style="color:var(--text-tertiary);">{{ row.label }}</span>
+              <span data-testid="where-row-value" style="color:var(--text-primary); min-width:0; overflow-wrap:anywhere;">{{ row.value }}</span>
+            </sc-for>
+          </div>
+        </sc-if>
+        <sc-if value="{{ note.where.isLocal }}" hint-placeholder-val="{{ true }}">
+          <div style="margin-top:18px; font-size:12.5px; font-weight:600; color:var(--text-secondary);">Connect to</div>
+          <div style="margin-top:8px; display:flex; flex-direction:column; gap:8px;">
+            <sc-for list="{{ note.where.options }}" as="opt" hint-placeholder-count="3">
+              <div data-testid="{{ opt.testid }}" style="display:flex; align-items:center; gap:12px; padding:11px 14px; border:1px solid var(--border); border-radius:9px; background:var(--surface);">
+                <span style="display:flex; width:18px; justify-content:center; color:var(--text-secondary);">
+                  <sc-if value="{{ opt.isRepo }}" hint-placeholder-val="{{ true }}"><svg width="14" height="15" viewBox="0 0 14 16" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2.5 13.5V2.2c0-.4.3-.7.7-.7h8.3v10.5H3.6a1.1 1.1 0 0 0 0 2.2h7.9" stroke-linejoin="round"></path><path d="M5 4.5h4"></path></svg></sc-if>
+                  <sc-if value="{{ opt.isRoom }}" hint-placeholder-val="{{ false }}"><svg width="15" height="14" viewBox="0 0 16 14" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M2 2.2c0-.4.3-.7.7-.7h10.6c.4 0 .7.3.7.7v7c0 .4-.3.7-.7.7H6.5L3.5 12.5V9.9h-.8a.7.7 0 0 1-.7-.7z" stroke-linejoin="round"></path><path d="M5 5h6M5 7h4" stroke-linecap="round"></path></svg></sc-if>
+                  <sc-if value="{{ opt.isCloud }}" hint-placeholder-val="{{ false }}"><svg width="16" height="12" viewBox="0 0 16 12" fill="none" stroke="currentColor" stroke-width="1.3" style="flex-shrink:0;"><path d="M4.5 10.5h7.2a3 3 0 0 0 .4-6 4 4 0 0 0-7.6-.9A3.3 3.3 0 0 0 4.5 10.5z" stroke-linejoin="round"></path></svg></sc-if>
+                </span>
+                <div style="flex:1; min-width:0;">
+                  <div style="font-size:13.5px; font-weight:600; color:var(--text-primary);">{{ opt.title }}</div>
+                  <div style="font-size:12.5px; color:var(--text-secondary); margin-top:1px;">{{ opt.blurb }}</div>
+                </div>
+                <sc-if value="{{ opt.available }}" hint-placeholder-val="{{ true }}"><span data-testid="{{ opt.testid }}-btn" sc-camel-on-click="{{ opt.onConnect }}" style="font-size:13px; color:var(--accent-ink); cursor:pointer; white-space:nowrap;">Connect…</span></sc-if>
+                <sc-if value="{{ opt.unavailable }}" hint-placeholder-val="{{ false }}"><span style="font-size:12px; color:var(--text-tertiary); white-space:nowrap;">{{ opt.unavailableLabel }}</span></sc-if>
+              </div>
+            </sc-for>
+          </div>
+          <div style="margin-top:10px; font-size:12.5px; color:var(--text-tertiary);">A project connects to one remote at a time.</div>
+          <sc-if value="{{ note.where.cantConnect }}" hint-placeholder-val="{{ false }}"><div data-testid="where-cant-connect" style="margin-top:6px; font-size:12.5px; color:var(--text-tertiary);">{{ note.where.cantConnectNote }}</div></sc-if>
+        </sc-if>
+        <sc-if value="{{ note.where.canDisconnect }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top:18px;">
+            <sc-if value="{{ note.where.notConfirmingDisconnect }}" hint-placeholder-val="{{ true }}">
+              <span data-testid="where-disconnect-btn" sc-camel-on-click="{{ note.where.onDisconnect }}" style="display:inline-flex; align-items:center; height:32px; padding:0 14px; border:1px solid var(--border); border-radius:7px; font-size:13px; color:var(--text-primary); background:var(--surface); cursor:pointer;">Disconnect…</span>
+              <div style="margin-top:8px; font-size:12.5px; line-height:1.5; color:var(--text-tertiary);">{{ note.where.disconnectNote }}</div>
+            </sc-if>
+            <sc-if value="{{ note.where.confirmingDisconnect }}" hint-placeholder-val="{{ false }}">
+              <div data-testid="where-disconnect-confirm" style="padding:12px 14px; border:1px solid var(--border); border-radius:9px; background:var(--n17);">
+                <div style="font-size:13px; line-height:1.5; color:var(--text-primary);">{{ note.where.disconnectConfirmText }}</div>
+                <div style="margin-top:10px; display:flex; gap:8px;">
+                  <span data-testid="where-disconnect-confirm-btn" sc-camel-on-click="{{ note.where.onConfirmDisconnect }}" style="display:inline-flex; align-items:center; height:30px; padding:0 13px; border-radius:7px; background:var(--accent-fill); color:var(--ink-on-accent); font-size:12.5px; font-weight:600; cursor:pointer;">Disconnect</span>
+                  <span data-testid="where-disconnect-cancel-btn" sc-camel-on-click="{{ note.where.onCancelDisconnect }}" style="display:inline-flex; align-items:center; height:30px; padding:0 13px; border:1px solid var(--border); border-radius:7px; font-size:12.5px; color:var(--text-primary); cursor:pointer;">Cancel</span>
+                </div>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+      </div>
+      </sc-if>
+
       <sc-if value="{{ note.isSync }}" hint-placeholder-val="{{ false }}">
       <div data-testid="project-sync-section">
         <div data-testid="project-panel-row" style="display:grid; grid-template-columns:140px minmax(0,1fr); gap:16px; padding:14px 0; border-bottom:1px solid var(--border-subtle);">
@@ -2941,35 +3057,6 @@
             <div style="font-size:12px; color:var(--text-tertiary); line-height:1.45; margin-top:6px;">CSV is a flat snapshot for spreadsheets. XLSX adds dropdowns for single-select fields, matching colours and clickable links. Neither can be applied back as an update.</div>
           </div>
         </div>
-        <sc-if value="{{ note.showGithubSyncSection }}" hint-placeholder-val="{{ true }}">
-        <div data-testid="project-panel-row" style="display:grid; grid-template-columns:140px minmax(0,1fr); gap:16px; padding:14px 0; border-bottom:1px solid var(--border-subtle);">
-          <label for="project-sync-repo" style="font-size:13px; font-weight:550; color:var(--text-primary); padding-top:6px;">GitHub repo</label>
-          <div style="min-width:0;">
-            <input id="project-sync-repo" data-testid="settings-github-repo" placeholder="owner/repo" value="{{ githubRepo }}" sc-camel-on-change="{{ onGithubRepoChange }}" style="height:32px; box-sizing:border-box; padding:0 10px; border:1px solid var(--border); border-radius:7px; font-size:13.5px; font-family:inherit; color:var(--text-primary); background:var(--surface); outline:none; width:100%;">
-            <div style="font-size:12px; color:var(--text-tertiary); line-height:1.45; margin-top:6px;">Once set, this project's own data pushes and pulls here, and the repo becomes the primary copy with real commit history. Leave blank to stay local-only.</div>
-          </div>
-        </div>
-        <div data-testid="project-panel-row" style="display:grid; grid-template-columns:140px minmax(0,1fr); gap:16px; padding:14px 0; border-bottom:1px solid var(--border-subtle);">
-          <label for="project-sync-path" style="font-size:13px; font-weight:550; color:var(--text-primary); padding-top:6px;">File path</label>
-          <div style="min-width:0;">
-            <input id="project-sync-path" data-testid="settings-github-repo-path" placeholder="tracker.jsonl" value="{{ githubRepoPath }}" sc-camel-on-change="{{ onGithubRepoPathChange }}" style="height:32px; box-sizing:border-box; padding:0 10px; border:1px solid var(--border); border-radius:7px; font-size:13.5px; font-family:inherit; color:var(--text-primary); background:var(--surface); outline:none; width:100%; font-family:ui-monospace,monospace; font-size:12.5px;">
-          </div>
-        </div>
-        <div data-testid="project-panel-row" style="display:grid; grid-template-columns:140px minmax(0,1fr); gap:16px; padding:14px 0; border-bottom:1px solid var(--border-subtle);">
-          <label for="project-sync-branch" style="font-size:13px; font-weight:550; color:var(--text-primary); padding-top:6px;">Branch</label>
-          <div style="min-width:0;">
-            <input id="project-sync-branch" data-testid="settings-github-repo-branch" placeholder="blank = repo default" value="{{ githubRepoBranch }}" sc-camel-on-change="{{ onGithubRepoBranchChange }}" style="height:32px; box-sizing:border-box; padding:0 10px; border:1px solid var(--border); border-radius:7px; font-size:13.5px; font-family:inherit; color:var(--text-primary); background:var(--surface); outline:none; width:100%; font-family:ui-monospace,monospace; font-size:12.5px;">
-          </div>
-        </div>
-        <div data-testid="project-panel-row" style="display:grid; grid-template-columns:140px minmax(0,1fr); gap:16px; padding:14px 0;">
-          <label for="project-sync-token" style="font-size:13px; font-weight:550; color:var(--text-primary); padding-top:6px;">Token</label>
-          <div style="min-width:0;">
-            <input id="project-sync-token" data-testid="settings-github-token-override" type="password" placeholder="Blank = your identity's default token" value="{{ githubTokenOverride }}" sc-camel-on-change="{{ onGithubTokenOverrideChange }}" style="height:32px; box-sizing:border-box; padding:0 10px; border:1px solid var(--border); border-radius:7px; font-size:13.5px; font-family:inherit; color:var(--text-primary); background:var(--surface); outline:none; width:100%;">
-            <div style="font-size:12px; color:var(--text-tertiary); line-height:1.45; margin-top:6px;">Optional: a fine-grained token with only this repo selected, instead of your identity's default (Settings → GitHub access). Needs write access to push.</div>
-            <a data-testid="settings-github-sync-create-token-link" href="{{ githubSyncTokenCreateUrl }}" target="_blank" style="display:inline-block; font-size:12px; color: var(--accent-ink); margin-top:6px; text-decoration:none;">Create a token on GitHub →</a>
-          </div>
-        </div>
-        </sc-if>
       </div>
       </sc-if>
 
@@ -4916,6 +5003,80 @@
         <div style="margin-top:14px; padding:14px 24px; border-top:1px solid var(--border-subtle); display:flex; align-items:center; justify-content:space-between; gap:16px; flex-shrink:0;">
           <span data-testid="bulk-paste-modal-cancel" sc-camel-on-click="{{ bulkPaste.onCancel }}" style="font-size:12px; color:var(--text-muted); cursor:pointer;">Cancel</span>
           <button data-testid="bulk-paste-modal-confirm" sc-camel-on-click="{{ bulkPaste.onConfirm }}" style="border:none; border-radius:6px; background:var(--accent-fill); color:var(--ink-on-accent); font-size:12.5px; font-weight:600; padding:7px 15px; cursor:pointer;">{{ bulkPaste.confirmLabel }}</button>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ hasDeleteNotice }}" hint-placeholder-val="{{ false }}">
+    <div data-testid="delete-notice" style="position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:210; max-width:min(640px, 92vw); display:flex; align-items:center; gap:18px; padding:13px 18px; border-radius:10px; background:#1f2328; color:#f2f4f7; font-size:13.5px; line-height:1.45; box-shadow:0 10px 30px rgba(0,0,0,0.3);">
+      <span data-testid="delete-notice-text" style="min-width:0;">{{ deleteNotice.text }}</span>
+      <sc-if value="{{ deleteNotice.hasAction }}" hint-placeholder-val="{{ false }}"><span data-testid="delete-notice-action" sc-camel-on-click="{{ deleteNotice.onAction }}" style="color:#7cb7ff; font-weight:600; white-space:nowrap; cursor:pointer;">{{ deleteNotice.actionLabel }}</span></sc-if>
+      <span data-testid="delete-notice-dismiss" sc-camel-on-click="{{ deleteNotice.onDismiss }}" title="Dismiss" style="color:#9aa4b2; cursor:pointer; font-size:16px; line-height:1;">×</span>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ quitWarning.open }}" hint-placeholder-val="{{ false }}">
+    <div data-testid="quit-warning-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:220; display:flex; align-items:center; justify-content:center;">
+      <div data-testid="quit-warning-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:480px; max-width:92vw; box-sizing:border-box; color:var(--text-primary);">
+        <div data-testid="quit-warning-title" style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:16px; font-weight:700;">{{ quitWarning.title }}</div>
+        <div style="padding:16px 22px 0; font-size:13px; line-height:1.55; color:var(--text-secondary);">They’re waiting to be written to <b style="color:var(--text-primary);">{{ quitWarning.remoteName }}</b>. If you quit now they stay on this computer and are written next time you open Wigwag, but nobody sees them until then.</div>
+        <div style="display:flex; gap:9px; padding:16px 22px 20px;">
+          <span data-testid="quit-warning-wait-btn" sc-camel-on-click="{{ quitWarning.onWait }}" style="cursor:pointer; padding:8px 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Wait and quit</span>
+          <span data-testid="quit-warning-quit-btn" sc-camel-on-click="{{ quitWarning.onQuit }}" style="cursor:pointer; padding:8px 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Quit now</span>
+          <span data-testid="quit-warning-cancel-btn" sc-camel-on-click="{{ quitWarning.onCancel }}" style="cursor:pointer; padding:8px 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ squashHistory.open }}" hint-placeholder-val="{{ false }}">
+    <div data-testid="squash-history-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:200; display:flex; align-items:center; justify-content:center;">
+      <div data-testid="squash-history-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:460px; max-width:92vw; box-sizing:border-box; padding:18px 22px 20px; color:var(--text-primary);">
+        <div style="font-size:16px; font-weight:700;">Remove from history</div>
+        <div style="margin-top:8px; font-size:13px; line-height:1.5; color:var(--text-secondary);">{{ squashHistory.text }}</div>
+        <div style="display:flex; gap:9px; margin-top:16px;">
+          <span data-testid="squash-history-confirm-btn" sc-camel-on-click="{{ squashHistory.onConfirm }}" style="cursor:pointer; padding:8px 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Replace history</span>
+          <span data-testid="squash-history-cancel-btn" sc-camel-on-click="{{ squashHistory.onCancel }}" style="cursor:pointer; padding:8px 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ githubConnect.open }}" hint-placeholder-val="{{ false }}">
+    <div data-testid="github-connect-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:200; display:flex; align-items:center; justify-content:center;">
+      <div data-testid="github-connect-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:500px; max-width:92vw; max-height:92vh; overflow:auto; box-sizing:border-box; color:var(--text-primary);">
+        <div style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:16px; font-weight:700;">Connect to a GitHub repo</div>
+        <div style="padding:16px 22px 4px;">
+          <div data-testid="github-connect-identity" style="display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:9px; background:var(--c25);">
+            <span style="width:30px; height:30px; border-radius:7px; background:{{ githubConnect.identityColor }}; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:14px; flex-shrink:0;">{{ githubConnect.identityInitial }}</span>
+            <div style="min-width:0; font-size:13px; line-height:1.45;">
+              <div>Connecting <b>{{ githubConnect.identityLabel }} / {{ githubConnect.projectName }}</b> as <b>{{ githubConnect.identityEmail }}</b></div>
+              <div data-testid="github-connect-writes-as" style="color:var(--text-secondary);">{{ githubConnect.writesAs }}</div>
+            </div>
+          </div>
+          <label for="github-connect-repo" style="display:block; font-size:12.5px; font-weight:600; color:var(--text-primary); margin:14px 0 6px;">Repository</label>
+          <input id="github-connect-repo" data-testid="settings-github-repo" sc-camel-auto-focus="{{ true }}" placeholder="owner/repo" value="{{ githubConnect.repo }}" sc-camel-on-change="{{ githubConnect.onRepoChange }}" style="width:100%; box-sizing:border-box; height:34px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:12.5px; background:var(--surface); color:var(--text-primary);">
+          <label for="github-connect-path" style="display:block; font-size:12.5px; font-weight:600; color:var(--text-primary); margin:14px 0 6px;">File</label>
+          <input id="github-connect-path" data-testid="settings-github-repo-path" placeholder="tracker.jsonl" value="{{ githubConnect.path }}" sc-camel-on-change="{{ githubConnect.onPathChange }}" style="width:100%; box-sizing:border-box; height:34px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:12.5px; background:var(--surface); color:var(--text-primary);">
+          <label for="github-connect-branch" style="display:block; font-size:12.5px; font-weight:600; color:var(--text-primary); margin:14px 0 6px;">Branch <span style="font-weight:400; color:var(--text-tertiary);">(optional)</span></label>
+          <input id="github-connect-branch" data-testid="settings-github-repo-branch" placeholder="blank = the repo's default branch" value="{{ githubConnect.branch }}" sc-camel-on-change="{{ githubConnect.onBranchChange }}" style="width:100%; box-sizing:border-box; height:34px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:12.5px; background:var(--surface); color:var(--text-primary);">
+          <label for="github-connect-token" style="display:block; font-size:12.5px; font-weight:600; color:var(--text-primary); margin:14px 0 6px;">Token for this project <span style="font-weight:400; color:var(--text-tertiary);">(optional)</span></label>
+          <input id="github-connect-token" data-testid="settings-github-token-override" type="password" placeholder="blank = this identity's GitHub token" value="{{ githubConnect.tokenOverride }}" sc-camel-on-change="{{ githubConnect.onTokenChange }}" style="width:100%; box-sizing:border-box; height:34px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-family:ui-monospace,monospace; font-size:12.5px; background:var(--surface); color:var(--text-primary);">
+          <div style="font-size:12px; color:var(--text-tertiary); line-height:1.45; margin-top:6px;">A fine-grained token with only this repo selected, if you'd rather not use this identity's own. Needs write access. <a data-testid="settings-github-sync-create-token-link" href="{{ githubConnect.tokenCreateUrl }}" target="_blank" style="color:var(--accent-ink); text-decoration:none;">Create one on GitHub →</a></div>
+          <div data-testid="github-connect-history-note" style="margin-top:16px; padding:12px 14px; border:1px solid var(--border); border-radius:9px; font-size:13px; line-height:1.5;"><b>The repo's history keeps everything ever written.</b> Deleting an issue later removes it from the current file, not from earlier commits.</div>
+          <div style="margin-top:14px; display:flex; gap:12px; align-items:flex-start;">
+            <span data-testid="github-connect-single-commit" data-on="{{ githubConnect.singleCommit }}" sc-camel-on-click="{{ githubConnect.onToggleSingleCommit }}" role="switch" aria-checked="{{ githubConnect.singleCommit }}" style="position:relative; width:34px; height:18px; border-radius:9px; background:{{ githubConnect.toggleBg }}; flex-shrink:0; cursor:pointer; margin-top:2px;"><span style="position:absolute; top:2px; left:{{ githubConnect.knobLeft }}; width:14px; height:14px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,0.3);"></span></span>
+            <div style="font-size:13px; line-height:1.45;">
+              <div style="font-weight:550;">Keep only the latest version</div>
+              <div style="color:var(--text-secondary); font-size:12.5px;">Each write replaces the previous commit, so the branch holds one commit. Reduces what history keeps; clones and forks may still have old versions, and GitHub can keep replaced commits reachable for a while.</div>
+            </div>
+          </div>
+          <sc-if value="{{ githubConnect.hasError }}" hint-placeholder-val="{{ false }}"><div data-testid="github-connect-error" style="margin-top:12px; font-size:12.5px; color:var(--danger-ink);">{{ githubConnect.error }}</div></sc-if>
+        </div>
+        <div style="display:flex; gap:9px; padding:16px 22px 20px;">
+          <span data-testid="github-connect-btn" sc-camel-on-click="{{ githubConnect.onConnect }}" style="cursor:pointer; padding:8px 16px; border-radius:8px; font-size:13px; font-weight:600; background:var(--accent-fill); color:var(--ink-on-accent);">Connect</span>
+          <span data-testid="github-connect-cancel-btn" sc-camel-on-click="{{ githubConnect.onCancel }}" style="cursor:pointer; padding:8px 14px; border:1px solid var(--n15); border-radius:8px; font-size:13px; font-weight:600; color:var(--n13);">Cancel</span>
         </div>
       </div>
     </div>

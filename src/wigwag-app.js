@@ -15,7 +15,7 @@ const {
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
   CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
-  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
+  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, countChangeEntries, remoteChipModel, middleTruncate, formatCountdown, pluralChanges, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, mergeFieldRowEditCount, resolveFieldValueView,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope, EXPORT_TRUST_KEY, lookupSenderTrust, classifySenderTrust, rememberSenderTrust, classifyExportProvenance
@@ -28,6 +28,13 @@ const {
 // .jsonl and .txt (what earlier versions saved) are still read.
 const PROJECT_FILE_EXT = 'wigwag';
 const PROJECT_FILE_MIME = 'application/x-wigwag';
+// Per-browser record of when each project was last exported, for "N
+// changes since export" (tracker c189d17d). Never part of the file.
+const EXPORT_MARKS_KEY = 'wigwag.exportMarks';
+// How long a connected project waits before writing a change (tracker
+// 588e4785): the grace period local projects always had.
+const REMOTE_WRITE_DELAY_MS = 40000;
+const REMOTE_RETRY_MS = 30000;
 const PROJECT_FILE_NAME_RE = /\.(wigwag|jsonl|txt)$/i;
 // Where a built-in connector's credential may be sent, and whether the page
 // may read it back (see setConnectorCredential). Salesforce's SOAP login
@@ -2490,7 +2497,8 @@ class Component extends DCLogic {
     // Cancel bookkeeping tied to the OLD project's GitHub connection --
     // otherwise a debounce timer armed against the old project could fire
     // a push using the NEW project's content and a stale sha.
-    if (this._githubPushTimer) { clearTimeout(this._githubPushTimer); this._githubPushTimer = null; }
+    this.clearGithubPushTimer();
+    this.resetRemoteWritten();
     this._githubFileSha = null;
     this._githubEtag = null;
     this._githubLastSyncedText = null;
@@ -2520,7 +2528,7 @@ class Component extends DCLogic {
       columnOrder: reconcileColumnOrder(this.columnOrderFor(id), hydratedFieldDefs, hiddenFieldIds),
       hiddenFieldIds,
       mergeLog, pendingMerge, mergeReviewId: null, mergeReviewTimelineIssueId: null,
-      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || '') : '',
+      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || '') : '', githubSingleCommit: !!doc.githubSingleCommit, whereDisconnectConfirm: false,
       projectNotes: hydratedProjectNotes != null ? hydratedProjectNotes : (doc.projectNotes || ''), projectComments: doc.projectComments || [],
       projectCode: hydratedProjectCode,
       githubSyncStatus: 'disconnected', githubSyncError: '', githubLastSyncedAt: null,
@@ -3616,6 +3624,7 @@ class Component extends DCLogic {
     this.mcpSyncEnabled();
     this.setupNativeDragDrop();
     this.setupOpenedProjectFiles();
+    this.setupQuitGuard();
     // file: origins can't register a service worker at all (same restriction
     // mentionNotificationsFileOrigin already surfaces for in-tab notifications)
     // -- skip quietly rather than let the rejection hit the console.
@@ -3651,6 +3660,9 @@ class Component extends DCLogic {
       }
       if (s.switcherOpen && !e.target.closest('[data-testid="switcher-wrap"]')) {
         patch = Object.assign(patch || {}, { switcherOpen: false });
+      }
+      if (s.remoteChipOpen && !e.target.closest('[data-testid="remote-chip-wrap"]')) {
+        patch = Object.assign(patch || {}, { remoteChipOpen: false });
       }
       if (s.statusBarOverflowOpen && !e.target.closest('[data-testid="app-status-bar"]')) {
         patch = Object.assign(patch || {}, { statusBarOverflowOpen: false });
@@ -5429,6 +5441,7 @@ class Component extends DCLogic {
       issues: outgoingIssues,
       projectHistory: s.projectHistory,
       githubRepo: s.githubRepo, githubRepoPath: s.githubRepoPath, githubRepoBranch: s.githubRepoBranch, githubTokenOverride: s.githubTokenOverride,
+      githubSingleCommit: !!s.githubSingleCommit,
       projectNotes: s.projectNotes, projectComments: s.projectComments
     };
     await docStore.putDoc(s.projectId, doc);
@@ -5456,7 +5469,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.maybeScheduleGithubRetry(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -5813,6 +5826,20 @@ class Component extends DCLogic {
     githubSyncStatus: 'disconnected',
     githubSyncError: '',
     githubLastSyncedAt: null,
+    githubSyncErrorKind: '',
+    // Local and connected projects (tracker bdcbd665): the chip's popover,
+    // the write countdown, the delayed spinner and export marks.
+    remoteChipOpen: false,
+    remoteWriteDeadline: null,
+    remoteNow: 0,
+    remoteWritingVisible: false,
+    githubConnectDialog: null,
+    whereDisconnectConfirm: false,
+    githubSingleCommit: false,
+    deleteNotice: null,
+    quitWarningOpen: false,
+    squashHistoryConfirm: false,
+    exportMarks: (() => { try { return JSON.parse(localStorage.getItem(EXPORT_MARKS_KEY) || '{}') || {}; } catch (e) { return {}; } })(),
     jiraProxyUrl: 'http://localhost:8934',
     jiraProxySecret: '',
     salesforceProxyUrl: 'http://localhost:8936',
@@ -10199,6 +10226,7 @@ class Component extends DCLogic {
       this.appendSignedHistory(issueId, { text: 'Deleted issue', field: ISSUE_DELETED_FIELD_ID, value: true });
       this.redactDeletedIssues([issueId]);
       if (wasOpen) this.setState({ slideOverIssueId: null });
+      this.noteConnectedDelete(issueId);
     });
     if (wasOpen) {
       this._issueOpenedViaPush = false;
@@ -12726,14 +12754,16 @@ class Component extends DCLogic {
   // fs.writeFile always wants bytes, so a string input is encoded here
   // rather than needing two separate write calls.
   isTauriDownloadRuntime = () => !!(window.__TAURI__ && window.__TAURI__.dialog && window.__TAURI__.fs);
+  // Resolves true once the file is really saved (false if the desktop
+  // save dialog was cancelled or the write failed) -- "changes since
+  // export" only resets on a real save.
   downloadTextFile(text, filename, mimeType) {
     if (this.isTauriDownloadRuntime()) {
       const bytes = typeof text === 'string' ? new TextEncoder().encode(text) : text;
-      window.__TAURI__.dialog.save({ defaultPath: filename }).then(path => {
-        if (!path) return; // user cancelled the save dialog
-        return window.__TAURI__.fs.writeFile(path, bytes);
-      }).catch(err => window.alert('Could not save the file: ' + err.message));
-      return;
+      return window.__TAURI__.dialog.save({ defaultPath: filename }).then(path => {
+        if (!path) return false; // user cancelled the save dialog
+        return window.__TAURI__.fs.writeFile(path, bytes).then(() => true);
+      }).catch(err => { window.alert('Could not save the file: ' + err.message); return false; });
     }
     const blob = new Blob([text], { type: mimeType || 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
@@ -12743,6 +12773,7 @@ class Component extends DCLogic {
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return Promise.resolve(true);
   }
   lastChangeTimestamp() {
     let maxTs = 0;
@@ -12790,6 +12821,367 @@ class Component extends DCLogic {
     if (status === 'error' && this.state.githubSyncTokenExpired) window.open(GITHUB_TOKEN_LIST_URL, '_blank', 'noopener');
     else if (status === 'error') this.connectGithubRepo();
     else window.open(this.githubFileUrl(), '_blank', 'noopener');
+  }
+  // ---- Local and connected projects (tracker bdcbd665; design handoff
+  // design_handoff_local_connected.zip) ----
+  // Where the ACTIVE project lives. One remote per project (b55803cc):
+  // a GitHub repo (desktop only -- the browser builds never hold
+  // credentials), the Matrix room the widget runs in, or nothing (Local).
+  projectRemote() {
+    if (ROOM_MODE_CAPABILITIES && ROOM_MODE_CAPABILITIES.mode === 'room') {
+      return { kind: 'room', name: ROOM_MODE_CAPABILITIES.roomName || 'this room' };
+    }
+    const repo = (this.state.githubRepo || '').trim();
+    if (this.githubSyncAvailable() && repo.includes('/')) {
+      return { kind: 'github', name: repo, path: (this.state.githubRepoPath || 'tracker.jsonl').trim(), branch: (this.state.githubRepoBranch || '').trim() };
+    }
+    return { kind: 'local' };
+  }
+  // The same, for any project in the switcher, from its cached summary
+  // (no doc load). Room Mode shows no per-project label: every project
+  // there lives in the same room, which the header already says.
+  projectRemoteForSummary(projectId) {
+    if (projectId === this.state.projectId) return this.projectRemote();
+    if (ROOM_MODE_CAPABILITIES) return null;
+    const summary = this._projectSummaries[projectId];
+    if (!summary) return null;
+    if (this.githubSyncAvailable() && (summary.githubRepo || '').includes('/')) return { kind: 'github', name: summary.githubRepo };
+    return { kind: 'local' };
+  }
+  // Changes made (or received) since the remote last had this project's
+  // full content -- see countChangeEntries for why a count is enough.
+  remoteWaitingCount() {
+    if (this._remoteWrittenCount == null) return 0;
+    return Math.max(0, countChangeEntries(this.state) - this._remoteWrittenCount);
+  }
+  remoteChipState() {
+    const remote = this.projectRemote();
+    if (remote.kind !== 'github') return 'ok';
+    const s = this.state;
+    if (s.githubSyncStatus === 'error') return (s.githubSyncTokenExpired || s.githubSyncErrorKind === 'no-access') ? 'no-access' : 'unreachable';
+    if (s.githubSyncStatus === 'syncing') return s.remoteWritingVisible ? 'writing' : 'ok';
+    if (s.remoteWriteDeadline) return 'pending';
+    return 'ok';
+  }
+  // A failed pull/push, as state: lost access (403/404/401) and can't
+  // reach (network, 5xx) are different situations with different fixes
+  // (tracker 747e6820), so they're kept apart from here on.
+  githubErrorPatch(result, fallbackMessage) {
+    return {
+      githubSyncStatus: 'error', githubSyncTokenExpired: false,
+      githubSyncError: (result && result.message) || fallbackMessage || 'GitHub sync failed',
+      githubSyncErrorKind: result && result.noAccess ? 'no-access' : (result && result.unreachable ? 'unreachable' : 'other')
+    };
+  }
+  // What the remote last held, so "Undo all" (tracker 588e4785) can put
+  // the project back exactly there, and "N waiting" can count from it.
+  captureRemoteWritten(snapshot) {
+    const s = snapshot || this.state;
+    this._remoteWrittenSnapshot = {
+      projectId: s.projectId, fieldDefs: s.fieldDefs, projectHistory: s.projectHistory, issues: s.issues,
+      projectNotes: s.projectNotes, projectComments: s.projectComments, projectCode: s.projectCode
+    };
+    this._remoteWrittenCount = countChangeEntries(s);
+  }
+  resetRemoteWritten() {
+    this._remoteWrittenSnapshot = null;
+    this._remoteWrittenCount = null;
+  }
+  clearGithubPushTimer() {
+    if (this._githubPushTimer) { clearTimeout(this._githubPushTimer); this._githubPushTimer = null; }
+    this._githubScheduledText = null;
+    this.setRemoteWriteDeadline(null);
+  }
+  // The countdown the chip shows ("Writing in 0:40"). A once-a-second
+  // tick re-renders only while a write is actually pending.
+  setRemoteWriteDeadline(deadline) {
+    if (this._remoteTick) { clearInterval(this._remoteTick); this._remoteTick = null; }
+    if (deadline) this._remoteTick = setInterval(() => this.setState({ remoteNow: Date.now() }), 1000);
+    if ((this.state.remoteWriteDeadline || null) !== (deadline || null)) this.setState({ remoteWriteDeadline: deadline || null, remoteNow: Date.now() });
+  }
+  // A write only shows its spinner once it has taken ~0.5 s, so a fast
+  // write never flickers (tracker b4b8a51b).
+  syncRemoteWritingIndicator() {
+    const syncing = this.state.githubSyncStatus === 'syncing';
+    if (syncing && !this.state.remoteWritingVisible && !this._remoteWritingTimer) {
+      this._remoteWritingTimer = setTimeout(() => {
+        this._remoteWritingTimer = null;
+        if (this.state.githubSyncStatus === 'syncing') this.setState({ remoteWritingVisible: true });
+      }, 500);
+    } else if (!syncing) {
+      if (this._remoteWritingTimer) { clearTimeout(this._remoteWritingTimer); this._remoteWritingTimer = null; }
+      if (this.state.remoteWritingVisible) this.setState({ remoteWritingVisible: false });
+    }
+  }
+  // Can't reach the remote: try again every 30 s on our own ("Retrying
+  // every 30 seconds" in the details), and straight away on "Retry now".
+  // Lost access never retries by itself -- retrying can't fix it.
+  maybeScheduleGithubRetry() {
+    const s = this.state;
+    const want = s.githubSyncStatus === 'error' && s.githubSyncErrorKind === 'unreachable' && !s.githubSyncTokenExpired && this.projectRemote().kind === 'github';
+    if (want && !this._githubRetryTimer) {
+      this._githubRetryTimer = setTimeout(() => {
+        this._githubRetryTimer = null;
+        if (!document.hidden && this.state.githubSyncStatus === 'error') this.connectGithubRepo();
+      }, REMOTE_RETRY_MS);
+    } else if (!want && this._githubRetryTimer) {
+      clearTimeout(this._githubRetryTimer); this._githubRetryTimer = null;
+    }
+  }
+  // The project panel, opened at a given section (e.g. 'where').
+  openProjectPanelSection(section) {
+    if (this.state.projectNotesOpen) { this.setState({ projectPanelSection: section }); return; }
+    this.setState(s => ({ projectNotesOpen: true, projectNotesVisible: false, projectNoteEditing: false, projectNoteDraft: s.projectNotes, projectPanelSection: section, switcherOpen: false, activeCell: null, activityTab: 'comments' }));
+    setTimeout(() => this.setState({ projectNotesVisible: true }), 20);
+  }
+  // Disconnect (tracker c7957f47, 3b5a72da): the project keeps everything
+  // it had, as a local project; the remote keeps its last state and isn't
+  // touched.
+  disconnectProjectRemote() {
+    this.clearGithubPushTimer();
+    this.resetRemoteWritten();
+    this._githubFileSha = null;
+    this._githubEtag = null;
+    this._githubLastSyncedText = null;
+    this.setState({ githubRepo: '', githubRepoPath: 'tracker.jsonl', githubRepoBranch: '', githubTokenOverride: '', githubSingleCommit: false, githubSyncStatus: 'disconnected', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: null });
+  }
+  switcherRemoteLabel(projectId) {
+    const none = { hasRemote: false, remoteDisplay: 'none', remoteText: '', remoteColor: '', remoteIsLaptop: false, remoteIsRepo: false, remoteIsRoom: false, remoteIsCloud: false, remoteIsWarning: false };
+    const remote = projectId ? this.projectRemoteForSummary(projectId) : null;
+    if (!remote) return none;
+    const isActive = projectId === this.state.projectId;
+    const state = isActive ? this.remoteChipState() : 'ok';
+    const shortName = remote.kind === 'github' ? remote.name.split('/').pop() : remote.name;
+    const m = remoteChipModel({ remote: { ...remote, name: shortName }, state, waitingCount: isActive ? this.remoteWaitingCount() : 0, maxNameLength: 20 });
+    const problem = m.tone === 'amber' || m.tone === 'red';
+    return {
+      hasRemote: true, remoteDisplay: 'inline-flex',
+      remoteText: m.label + (problem && m.suffix ? ' \u00b7 ' + m.suffix : ''),
+      remoteColor: m.tone === 'amber' ? 'var(--c30)' : m.tone === 'red' ? 'var(--c27)' : 'var(--text-tertiary)',
+      remoteIsLaptop: m.icon === 'laptop', remoteIsRepo: m.icon === 'repo', remoteIsRoom: m.icon === 'room', remoteIsCloud: m.icon === 'cloud', remoteIsWarning: m.icon === 'warning'
+    };
+  }
+  // The project panel's "Where this project lives" section (tracker
+  // c7957f47, b55803cc, 3b5a72da; frame 21f).
+  buildWherePanel() {
+    const s = this.state;
+    const remote = this.projectRemote();
+    const canConnect = this.githubSyncAvailable();
+    const kindTitle = { local: 'Local project', github: 'Connected to a GitHub repo', room: 'Connected to a Matrix room', webdav: 'Connected to a WebDAV store' }[remote.kind];
+    const rows = [];
+    let body = '';
+    let disconnectNote = '';
+    if (remote.kind === 'local') {
+      body = 'Only on this computer. You share it by sending the project file.' + (canConnect ? ' Connect it to a remote and every change is written there shortly after you make it.' : '');
+    } else if (remote.kind === 'github') {
+      body = 'Every change is written to the repo shortly after you make it. Anyone with access to the repo sees it.';
+      rows.push({ label: 'Repo', value: remote.name });
+      rows.push({ label: 'File', value: remote.path });
+      if (remote.branch) rows.push({ label: 'Branch', value: remote.branch });
+      rows.push({ label: 'Access', value: this.remoteChipState() === 'no-access' ? 'No access' : 'Read and write' });
+      rows.push({ label: 'History', value: s.githubSingleCommit ? 'Only the latest version is kept' : 'Every write is kept as a commit' });
+      rows.push({ label: 'Last written', value: s.githubLastSyncedAt ? (this.githubSyncRelativeSuffix().trim() || 'just now') : 'Not yet' });
+      disconnectNote = 'Disconnecting keeps everything here as a local project. The file in the repo stays as it is.';
+    } else if (remote.kind === 'room') {
+      body = 'Every change is written to this room. The room’s members see and edit it.';
+      rows.push({ label: 'Room', value: remote.name });
+    }
+    const options = [
+      { id: 'github', title: 'GitHub repo', blurb: 'A file in a repo you can write to.', isRepo: true, available: canConnect, onConnect: () => this.openGithubConnectDialog() },
+      { id: 'room', title: 'Matrix room', blurb: 'The room’s members see and edit it.', isRoom: true, available: false, onConnect: () => {} },
+      { id: 'webdav', title: 'WebDAV store', blurb: 'A file on a WebDAV server.', isCloud: true, available: false, onConnect: () => {} }
+    ].map(o => ({ ...o, testid: 'where-connect-' + o.id, unavailable: !o.available, unavailableLabel: 'Not yet' }));
+    return {
+      isLocal: remote.kind === 'local', isConnected: remote.kind !== 'local',
+      isLaptop: remote.kind === 'local', isRepo: remote.kind === 'github', isRoom: remote.kind === 'room', isCloud: remote.kind === 'webdav',
+      kindTitle, body, rows, hasRows: rows.length > 0,
+      canConnect, cantConnect: !canConnect, cantConnectNote: 'Connecting a project to a remote needs the Wigwag desktop app.',
+      options,
+      canDisconnect: remote.kind === 'github',
+      disconnectNote,
+      confirmingDisconnect: !!s.whereDisconnectConfirm,
+      notConfirmingDisconnect: !s.whereDisconnectConfirm,
+      disconnectConfirmText: remote.kind === 'github'
+        ? 'Disconnect from ' + remote.name + '? This project stays here, with everything it has, as a local project. The repo keeps its last state; nothing there is deleted or cleaned up.'
+        : '',
+      onDisconnect: () => this.setState({ whereDisconnectConfirm: true }),
+      onCancelDisconnect: () => this.setState({ whereDisconnectConfirm: false }),
+      onConfirmDisconnect: () => { this.setState({ whereDisconnectConfirm: false }); this.disconnectProjectRemote(); }
+    };
+  }
+  // Connect to a GitHub repo (tracker f954bf90's sibling #20 bf63e3c0 and
+  // #23 6e0f400a; frame 21k): who's connecting and which account writes,
+  // the repo and file, the history note, and single-commit mode.
+  openGithubConnectDialog() {
+    const s = this.state;
+    this.setState({ githubConnectDialog: { repo: '', path: 'tracker.jsonl', branch: '', tokenOverride: '', singleCommit: false, error: '', login: null } });
+    const token = (s.githubToken || '').trim();
+    if (!token) return;
+    fetch('https://api.github.com/user', { headers: { Accept: 'application/vnd.github+json', Authorization: 'Bearer ' + token } })
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (data && data.login && this.state.githubConnectDialog) this.setState(st => ({ githubConnectDialog: st.githubConnectDialog && { ...st.githubConnectDialog, login: data.login } }));
+      })
+      .catch(() => {});
+  }
+  updateGithubConnectDialog(patch) {
+    this.setState(st => ({ githubConnectDialog: st.githubConnectDialog && { ...st.githubConnectDialog, ...patch, error: '' } }));
+  }
+  confirmGithubConnect() {
+    const d = this.state.githubConnectDialog;
+    if (!d) return;
+    const repo = (d.repo || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
+    if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) {
+      this.setState({ githubConnectDialog: { ...d, error: 'Enter the repo as owner/name.' } });
+      return;
+    }
+    this.setState({ githubConnectDialog: null });
+    this.onGithubConnectionSettingChange({
+      githubRepo: repo, githubRepoPath: (d.path || '').trim() || 'tracker.jsonl', githubRepoBranch: (d.branch || '').trim(),
+      githubTokenOverride: d.tokenOverride || '', githubSingleCommit: !!d.singleCommit
+    });
+  }
+  buildGithubConnectDialog() {
+    const s = this.state;
+    const d = s.githubConnectDialog;
+    if (!d) return { open: false };
+    const identity = s.identities.find(i => i.id === s.activeIdentityId) || {};
+    const meta = s.projects.find(m => m.id === s.projectId) || {};
+    const hasToken = !!(d.tokenOverride || '').trim() || !!(s.githubToken || '').trim();
+    return {
+      open: true,
+      identityInitial: ((identity.label || '?').trim()[0] || '?').toUpperCase(),
+      identityColor: col(this.identityColor(identity.id || '')).dot,
+      identityLabel: identity.label || '', projectName: meta.name || '', identityEmail: s.identityEmail || identity.email || '',
+      writesAs: (d.tokenOverride || '').trim()
+        ? 'Writes with the token entered below'
+        : (d.login ? 'Writes as GitHub user ' + d.login : (hasToken ? 'Writes with this identity’s GitHub token' : 'This identity has no GitHub token yet. Add one in Settings → GitHub access, or enter one below.')),
+      repo: d.repo, path: d.path, branch: d.branch, tokenOverride: d.tokenOverride,
+      singleCommit: !!d.singleCommit,
+      toggleBg: d.singleCommit ? 'var(--accent-fill)' : 'var(--n29)',
+      knobLeft: d.singleCommit ? '18px' : '2px',
+      error: d.error, hasError: !!d.error,
+      onRepoChange: e => this.updateGithubConnectDialog({ repo: e.target.value }),
+      onPathChange: e => this.updateGithubConnectDialog({ path: e.target.value }),
+      onBranchChange: e => this.updateGithubConnectDialog({ branch: e.target.value }),
+      onTokenChange: e => this.updateGithubConnectDialog({ tokenOverride: e.target.value }),
+      onToggleSingleCommit: () => this.updateGithubConnectDialog({ singleCommit: !d.singleCommit }),
+      onCancel: () => this.setState({ githubConnectDialog: null }),
+      onConnect: () => this.confirmGithubConnect(),
+      tokenCreateUrl: githubTokenCreationUrl({
+        name: 'Wigwag — ' + (meta.name || 'project'),
+        description: 'Write access for this project\'s repo only. Select just that one repo.',
+        permissions: { contents: 'write' },
+        expiresInDays: 90
+      })
+    };
+  }
+  // Honest wording after a delete in a connected project (tracker
+  // d579153d, frame 21o): say what really happened, per remote. A local
+  // project gets no notice -- deleting there is just deleting.
+  noteConnectedDelete(issueId) {
+    const remote = this.projectRemote();
+    if (remote.kind === 'local') return;
+    const snap = this._remoteWrittenSnapshot;
+    const neverWritten = !!(snap && snap.projectId === this.state.projectId && !snap.issues.some(i => i.id === issueId));
+    let text = '';
+    let action = null;
+    if (neverWritten) {
+      text = 'Deleted. It hadn’t been written to ' + remote.name + ' yet, so nobody else saw what it said.';
+    } else if (remote.kind === 'github') {
+      const file = remote.path.split('/').pop();
+      if (this.state.githubSingleCommit) {
+        text = 'Deleted from ' + file + '. ' + remote.name + ' keeps only the latest version, so it’s gone from there once this is written.';
+      } else {
+        text = 'Deleted from ' + file + '. Earlier commits in ' + remote.name + ' still contain it.';
+        action = { label: 'Remove from history…', run: () => this.setState({ deleteNotice: null, squashHistoryConfirm: true }) };
+      }
+    } else if (remote.kind === 'room') {
+      // Redactions don't reach the room yet (tracker a188ea5a), so this
+      // can't claim the room's copies are gone.
+      text = 'Deleted here. Copies already written to ' + remote.name + ' aren’t removed yet, and servers that received them may keep them.';
+    } else {
+      text = 'Deleted from the file on ' + remote.name + '.';
+    }
+    clearTimeout(this._deleteNoticeTimer);
+    this.setState({ deleteNotice: { text, action } });
+    this._deleteNoticeTimer = setTimeout(() => this.setState({ deleteNotice: null }), 10000);
+  }
+  // "Remove from history…": the next write replaces the branch with a
+  // single commit, once, even with single-commit mode off.
+  confirmSquashHistory() {
+    this._githubSquashNextWrite = true;
+    this.setState({ squashHistoryConfirm: false });
+    this.writePendingNow();
+  }
+  // Closing the window with changes not yet written (tracker 747e6820's
+  // sibling #18 566aba19, frame 21p): say where they were going and what
+  // quitting means -- they stay here and are written next time.
+  hasUnwrittenRemoteChanges() {
+    if (this.projectRemote().kind !== 'github') return false;
+    return !!this._githubPushTimer || this.state.githubSyncStatus === 'syncing' || this.remoteWaitingCount() > 0;
+  }
+  setupQuitGuard() {
+    const tauriWindow = window.__TAURI__ && window.__TAURI__.window;
+    if (!tauriWindow || !tauriWindow.getCurrentWindow) return;
+    let win;
+    try { win = tauriWindow.getCurrentWindow(); } catch (e) { return; }
+    if (!win || typeof win.onCloseRequested !== 'function') return;
+    this._tauriWindow = win;
+    win.onCloseRequested(event => {
+      if (this._quitConfirmed || !this.hasUnwrittenRemoteChanges()) return;
+      event.preventDefault();
+      this.setState({ quitWarningOpen: true });
+    }).catch(() => {});
+  }
+  quitNow() {
+    this._quitConfirmed = true;
+    this.setState({ quitWarningOpen: false });
+    if (this._tauriWindow) this._tauriWindow.close().catch(() => {});
+  }
+  waitAndQuit() {
+    this._quitAfterWrite = true;
+    this.setState({ quitWarningOpen: false });
+    this.writePendingNow();
+  }
+  // Called once a write settles, either way: a failed write still quits,
+  // since the changes are kept here and written next launch.
+  maybeQuitAfterWrite() {
+    if (!this._quitAfterWrite) return;
+    this._quitAfterWrite = false;
+    this.quitNow();
+  }
+  undoPendingRemoteWrites() {
+    const snap = this._remoteWrittenSnapshot;
+    this.clearGithubPushTimer();
+    this.setState({ remoteChipOpen: false });
+    if (!snap || snap.projectId !== this.state.projectId) return;
+    this.setState({
+      fieldDefs: snap.fieldDefs, projectHistory: snap.projectHistory, issues: snap.issues,
+      projectNotes: snap.projectNotes, projectComments: snap.projectComments, projectCode: snap.projectCode
+    });
+  }
+  writePendingNow() {
+    this.setState({ remoteChipOpen: false });
+    this.pushToGithub();
+  }
+  // "N changes since export" for local projects (tracker c189d17d). Kept
+  // per browser, never in the file. Shown only once a project has been
+  // exported at least once, so a project nobody ever shares never nags.
+  loadExportMarks() {
+    try { return JSON.parse(localStorage.getItem(EXPORT_MARKS_KEY) || '{}') || {}; } catch (e) { return {}; }
+  }
+  markProjectExported() {
+    const id = this.state.projectId;
+    if (!id) return;
+    const marks = { ...this.loadExportMarks(), [id]: { at: Date.now(), count: countChangeEntries(this.state) } };
+    try { localStorage.setItem(EXPORT_MARKS_KEY, JSON.stringify(marks)); } catch (e) { /* best effort */ }
+    this.setState({ exportMarks: marks });
+  }
+  changesSinceExport() {
+    const mark = (this.state.exportMarks || {})[this.state.projectId];
+    if (!mark) return null;
+    return { at: mark.at, count: Math.max(0, countChangeEntries(this.state) - mark.count) };
   }
   githubFileUrl() {
     const repo = (this.state.githubRepo || '').trim();
@@ -12860,8 +13252,17 @@ class Component extends DCLogic {
   // adopts remote, local with unsynced work merges instead of being
   // clobbered. A remote file that doesn't exist yet (404) means local is
   // authoritative -- push it as the initial commit.
-  async connectGithubRepo() {
+  async connectGithubRepo(opts) {
     if (!this.githubSyncAvailable()) return;
+    // One connect at a time: two started in the same tick (a settings
+    // change's own reconnect plus maybeScheduleGithubPush's connect-first
+    // path) would both find no file and both write the initial commit.
+    // pushToGithub's conflict retry runs inside a connect, so it forces.
+    if (this._githubConnectsInFlight && !(opts && opts.force)) return;
+    this._githubConnectsInFlight = (this._githubConnectsInFlight || 0) + 1;
+    try { await this._connectGithubRepo(); } finally { this._githubConnectsInFlight--; }
+  }
+  async _connectGithubRepo() {
     const repo = (this.state.githubRepo || '').trim();
     if (!repo.includes('/')) {
       this.setState({ githubSyncStatus: 'error', githubSyncError: 'Set "owner/repo" in Settings first.', githubSyncTokenExpired: false });
@@ -12885,7 +13286,7 @@ class Component extends DCLogic {
       return;
     }
     if (result.status !== 'ok') {
-      this.setState({ githubSyncStatus: 'error', githubSyncError: result.message || 'GitHub sync failed', githubSyncTokenExpired: false });
+      this.setState(this.githubErrorPatch(result));
       return;
     }
     this._githubEtag = result.etag;
@@ -12905,9 +13306,16 @@ class Component extends DCLogic {
       if (this.state.projectId !== id) return;
       const inboundInfo = { exportedBy: envelope ? envelope.exported_by : '', exportedAt: envelope ? envelope.exported_at : null, provenance, fingerprint, envelope };
       this.startMerge(parsed, inboundInfo);
-      this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() });
+      // What the remote holds is now everything it had; anything beyond
+      // that count here is waiting to be written.
+      const remoteCount = countChangeEntries(parsed);
+      this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() }, () => {
+        if (this.state.projectId !== id) return;
+        this.captureRemoteWritten();
+        this._remoteWrittenCount = Math.min(this._remoteWrittenCount, remoteCount);
+      });
     } catch (err) {
-      if (this.state.projectId === id) this.setState({ githubSyncStatus: 'error', githubSyncError: err.message, githubSyncTokenExpired: false });
+      if (this.state.projectId === id) this.setState(this.githubErrorPatch(null, err.message));
     }
   }
   // tracker 1e557816, Commit 4: a 401 from either pull or push is a
@@ -12963,7 +13371,14 @@ class Component extends DCLogic {
       if (this.state.projectId !== id) return;
       const inboundInfo = { exportedBy: envelope ? envelope.exported_by : '', exportedAt: envelope ? envelope.exported_at : null, provenance, fingerprint, envelope };
       this.startMerge(parsed, inboundInfo);
-      this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() });
+      const hadWaiting = this.remoteWaitingCount() > 0;
+      this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() }, () => {
+        // Someone else's changes, merged in: they're already in the
+        // remote, so they mustn't count as waiting or be undone by "Undo
+        // all". Only re-baselined when nothing of ours was waiting --
+        // otherwise our pending changes would vanish from the count.
+        if (this.state.projectId === id && !hadWaiting) this.captureRemoteWritten();
+      });
     } catch (e) {
       // quiet -- see method comment
     }
@@ -12980,11 +13395,17 @@ class Component extends DCLogic {
   // remote that's changing faster than we can catch up degrades to the
   // normal debounce cadence instead of hammering the API in a tight loop.
   async pushToGithub(retryDepth) {
+    try { await this._pushToGithub(retryDepth); } finally { if (!retryDepth) this.maybeQuitAfterWrite(); }
+  }
+  async _pushToGithub(retryDepth) {
     if (!this.githubSyncAvailable()) return;
     const repo = (this.state.githubRepo || '').trim();
     if (!repo.includes('/')) return;
-    if (this._githubPushTimer) { clearTimeout(this._githubPushTimer); this._githubPushTimer = null; }
+    this.clearGithubPushTimer();
     const id = this.state.projectId;
+    // What this write will hold, for "Undo all" and the waiting count
+    // once it lands (see captureRemoteWritten).
+    const writing = { ...this.state };
     this.setState({ githubSyncStatus: 'syncing', githubSyncError: '' });
     const path = (this.state.githubRepoPath || 'tracker.jsonl').trim();
     const branch = (this.state.githubRepoBranch || '').trim();
@@ -13015,13 +13436,13 @@ class Component extends DCLogic {
     });
     const text = JSON.stringify(envelope) + '\n' + recordsBody;
     const result = await pushGithubFile({
-      fetchImpl: fetch, repo, path, branch, token, text, sha: this._githubFileSha,
+      fetchImpl: fetch, repo, path, branch, token, text, sha: this._githubFileSha, singleCommit: !!this.state.githubSingleCommit || !!this._githubSquashNextWrite,
       commitMessage: buildGithubCommitMessage(this.state.issues.length),
       authorName: this.displayName(), authorEmail: (this.state.identityEmail && principalKind(this.state.identityEmail) === 'email') ? this.state.identityEmail : 'unknown@example.invalid'
     });
     if (this.state.projectId !== id) return;
     if (result.status === 'conflict') {
-      await this.connectGithubRepo();
+      await this.connectGithubRepo({ force: true });
       const depth = (retryDepth || 0) + 1;
       if (this.state.projectId === id && depth <= 3 && this.buildSourceText('full') !== this._githubLastSyncedText) await this.pushToGithub(depth);
       return;
@@ -13031,12 +13452,14 @@ class Component extends DCLogic {
       return;
     }
     if (result.status !== 'ok') {
-      this.setState({ githubSyncStatus: 'error', githubSyncError: result.message || 'GitHub sync failed', githubSyncTokenExpired: false });
+      this.setState(this.githubErrorPatch(result));
       return;
     }
     this._githubFileSha = result.sha;
     this._githubLastSyncedText = recordsBody;
-    this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() });
+    this._githubSquashNextWrite = false;
+    this.captureRemoteWritten(writing);
+    this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() });
   }
   // Debounced auto-push: fires a few seconds after the exportable state
   // (fieldDefs/issues/columnOrder, via buildSourceText) actually stops
@@ -13052,16 +13475,40 @@ class Component extends DCLogic {
     if (document.hidden) return;
     const text = this.buildSourceText('full');
     if (text === this._githubLastSyncedText) {
-      if (this._githubPushTimer) { clearTimeout(this._githubPushTimer); this._githubPushTimer = null; }
+      if (this._githubPushTimer) this.clearGithubPushTimer();
       return;
     }
+    // Only a real content change re-arms the delay -- a re-render with
+    // nothing new (the countdown's own tick, a hover) must not keep
+    // pushing the write back forever.
+    if (this._githubPushTimer && text === this._githubScheduledText) return;
+    // A write in flight is followed by a fresh check once it lands (the
+    // status change re-renders); arming now would schedule a second,
+    // redundant write of the very content being written.
+    if (this.state.githubSyncStatus === 'syncing') return;
+    // Never connected yet this session (a fresh launch, a reload): pull
+    // and merge first -- that also writes straight away if the repo has
+    // nothing yet -- rather than holding a write back that would only
+    // conflict with whatever's there.
+    if (this.state.githubSyncStatus === 'disconnected') { this.connectGithubRepo(); return; }
+    // Problems are shown, not retried on every keystroke: lost access
+    // never retries by itself, and can't-reach retries on its own
+    // schedule (see scheduleGithubRetry).
+    if (this.state.githubSyncStatus === 'error' && (this.state.githubSyncErrorKind === 'no-access' || this.state.githubSyncTokenExpired)) return;
     if (this._githubPushTimer) clearTimeout(this._githubPushTimer);
+    // The deliberate write delay (tracker 588e4785): long enough to notice
+    // a mistake and undo it before anyone else sees it.
+    const delay = this.githubPushDebounceMs || window.__wigwagPushDebounceMs || REMOTE_WRITE_DELAY_MS;
+    this._githubScheduledText = text;
+    this.setRemoteWriteDeadline(Date.now() + delay);
     this._githubPushTimer = setTimeout(() => {
       this._githubPushTimer = null;
+      this._githubScheduledText = null;
+      this.setRemoteWriteDeadline(null);
       if (document.hidden) return;
       if (this.state.githubSyncStatus === 'syncing') { this.maybeScheduleGithubPush(); return; }
       this.pushToGithub();
-    }, this.githubPushDebounceMs || window.__wigwagPushDebounceMs || 4000);
+    }, delay);
   }
   toggleSourceView = () => this.setState(s => ({ sourceViewOpen: !s.sourceViewOpen, copyLabel: 'Copy' }));
   closeSourceView = () => this.setState({ sourceViewOpen: false });
@@ -15381,7 +15828,10 @@ class Component extends DCLogic {
       { id: 'merge-history', group: 'Project', label: 'Merge history', description: 'Every update merged into this project on this device, newest first.', configured: mergeHistoryNeedsAttention, dotColor: 'var(--c31)' },
       { id: 'media', group: 'Project', label: 'Media', description: 'Files attached to this project\'s issues and notes, stored on this device.', configured: false, dotColor: 'var(--accent-fill)' },
       { id: 'general', group: 'Settings', label: 'General', description: 'The project\'s name and short code.', configured: false, dotColor: 'var(--accent-fill)' },
-      { id: 'sync', group: 'Settings', label: this.githubSyncAvailable() ? 'Sync & Export' : 'Export', description: this.githubSyncAvailable() ? 'Sync this project with a GitHub repo, or export it as a spreadsheet.' : 'Export this project as a spreadsheet.', configured: this.githubSyncAvailable() && !!(s.githubRepo && s.githubRepo.trim()), dotColor: 'var(--accent-fill)' },
+      // "Where this project lives" (tracker c7957f47, frame 21f): local,
+      // or the one remote it's connected to.
+      { id: 'where', group: 'Settings', label: 'Where it lives', description: 'Where this project lives: only on this computer, or in a remote that every change is written to.', configured: this.projectRemote().kind !== 'local', dotColor: 'var(--accent-fill)' },
+      { id: 'sync', group: 'Settings', label: 'Export', description: 'Export this project as a spreadsheet.', configured: false, dotColor: 'var(--accent-fill)' },
       { id: 'aiAccess', group: 'Settings', label: 'Share with AI', description: 'Let an AI assistant read or work on this project, for a time you choose.', configured: s.aiGrants.some(g => g.projectId === s.projectId && mcpGrantIsLive(g, Date.now())), dotColor: 'var(--accent-fill)' },
       { id: 'danger', group: null, label: 'Danger zone', description: 'Actions here can\'t be undone.', configured: false, dotColor: 'var(--accent-fill)' }
     ];
@@ -15488,7 +15938,8 @@ class Component extends DCLogic {
         }),
         isNotes: activeProjectPanelSectionId === 'notes',
         isSync: activeProjectPanelSectionId === 'sync',
-        showGithubSyncSection: activeProjectPanelSectionId === 'sync' && this.githubSyncAvailable(),
+        isWhere: activeProjectPanelSectionId === 'where',
+        where: activeProjectPanelSectionId === 'where' ? this.buildWherePanel() : null,
         isMergeHistory: activeProjectPanelSectionId === 'merge-history',
         isMedia: activeProjectPanelSectionId === 'media',
         mediaIsTauri: this.isTauriConnectorRuntime(),
@@ -15795,6 +16246,10 @@ class Component extends DCLogic {
         iconOpacity: clickable ? 0.55 : 0.7,
         rowHeight: (isLeaf || clickable) ? 28 : 24,
         isActive, bg: isActive ? 'var(--c25)' : 'transparent',
+        // Where it lives, as a quiet icon and short name before the tick
+        // (tracker 8a8b210e, frame 21e). A problem shows here too, so a
+        // waiting or lost project is visible without opening it.
+        ...this.switcherRemoteLabel(clickable ? row.proj.id : null),
         // indentPx/highlightLeft/trunkLeft/trunkHeight/guideRows pixel
         // formulas, and the elbow-tree-line design overall, are ported
         // from the handoff's own reference prototype verbatim.
@@ -15822,6 +16277,89 @@ class Component extends DCLogic {
     const switcherBreadcrumbIdentityColor = (switcherActiveProject && switcherActiveProject.identityId)
       ? col(this.identityColor(switcherActiveProject.identityId)).dot
       : 'var(--n24)';
+    // "Where this project lives" chip and its details (tracker bdcbd665,
+    // b4b8a51b, 3400c238; handoff frames 21a-21d, 21g, 21i).
+    const remoteChip = (() => {
+      const remote = this.projectRemote();
+      const state = this.remoteChipState();
+      const waiting = this.remoteWaitingCount();
+      const since = remote.kind === 'local' ? this.changesSinceExport() : null;
+      const pendingSeconds = s.remoteWriteDeadline ? (s.remoteWriteDeadline - (s.remoteNow || Date.now())) / 1000 : 0;
+      const m = remoteChipModel({ remote, state, waitingCount: waiting, pendingSeconds, changesSinceExport: since ? since.count : 0 });
+      const toneStyles = {
+        quiet: { bg: 'color-mix(in oklch, var(--surface) 55%, transparent)', border: 'var(--border)', ink: 'var(--text-secondary)', suffixInk: 'var(--text-tertiary)' },
+        amber: { bg: 'var(--c29)', border: 'var(--c31)', ink: 'var(--text-primary)', suffixInk: 'var(--c30)' },
+        red: { bg: 'var(--c26)', border: 'var(--c28)', ink: 'var(--text-primary)', suffixInk: 'var(--c27)' },
+        grey: { bg: 'var(--n17)', border: 'var(--border)', ink: 'var(--text-secondary)', suffixInk: 'var(--text-tertiary)' }
+      };
+      const tone = toneStyles[m.tone] || toneStyles.quiet;
+      const placeWord = remote.kind === 'github' ? 'GitHub' : remote.kind === 'room' ? 'the room' : 'the server';
+      const lastWritten = s.githubLastSyncedAt ? (this.githubSyncRelativeSuffix().trim() || 'just now') : 'Not yet';
+      const rows = [];
+      const buttons = [];
+      let title = remote.kind === 'local' ? 'Local' : remote.name;
+      let body = '';
+      let titleIcon = m.icon;
+      const close = () => this.setState({ remoteChipOpen: false });
+      const openSend = () => this.setState({ remoteChipOpen: false, exportMenuOpen: true, sendCopied: false });
+      const openWhere = () => { close(); this.openProjectPanelSection('sync'); };
+      if (remote.kind === 'local') {
+        body = 'Only on this computer. To share it, send the project file; others merge it into theirs.';
+        rows.push({ label: 'Last exported', value: since ? new Date(since.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never' });
+        if (since) rows.push({ label: 'Since then', value: pluralChanges(since.count) });
+        buttons.push({ id: 'send', label: 'Send…', primary: true, onClick: openSend });
+        if (this.githubSyncAvailable()) buttons.push({ id: 'connect', label: 'Connect…', primary: false, onClick: openWhere });
+      } else if (state === 'pending') {
+        const secs = Math.max(0, Math.ceil(pendingSeconds));
+        title = 'Writing in ' + formatCountdown(pendingSeconds);
+        body = 'Your last changes will be written to ' + remote.name + ' in ' + secs + ' second' + (secs === 1 ? '' : 's') + '. Until then you can undo them, and nobody else has seen them.';
+        rows.push({ label: 'Waiting', value: pluralChanges(waiting) });
+        buttons.push({ id: 'undo-all', label: 'Undo all', primary: true, onClick: () => this.undoPendingRemoteWrites() });
+        buttons.push({ id: 'write-now', label: 'Write now', primary: false, onClick: () => this.writePendingNow() });
+      } else if (state === 'no-access') {
+        title = 'No access to ' + remote.name;
+        body = s.githubSyncTokenExpired
+          ? 'GitHub rejected the token this project writes with: it may have expired or been revoked. This isn’t a network problem, so retrying won’t help.'
+          : 'GitHub says this repo doesn’t exist or your token can’t write to it any more. This isn’t a network problem, so retrying won’t help.';
+        rows.push({ label: 'Last written', value: lastWritten });
+        if (waiting) rows.push({ label: 'Waiting', value: pluralChanges(waiting) + ', kept here' });
+        buttons.push({ id: 'reconnect', label: 'Reconnect…', primary: true, onClick: openWhere });
+        buttons.push({ id: 'keep-local', label: 'Keep as a local project', primary: false, onClick: () => { close(); this.disconnectProjectRemote(); } });
+      } else if (state === 'unreachable') {
+        const genuine = s.githubSyncErrorKind === 'unreachable';
+        title = waiting ? pluralChanges(waiting) + ' waiting' : (genuine ? 'Can’t reach ' + placeWord : 'Couldn’t write to ' + remote.name);
+        body = genuine
+          ? 'Can’t reach ' + placeWord + '. Your changes are safe on this computer and will be written to ' + remote.name + ' when it’s back. Until then, other people won’t see them.'
+          : 'Writing to ' + remote.name + ' failed: ' + (s.githubSyncError || 'unknown error') + '. Your changes are safe on this computer. Until they’re written, other people won’t see them.';
+        rows.push({ label: 'Last written', value: lastWritten });
+        if (genuine) rows.push({ label: 'Retrying', value: 'every 30 seconds' });
+        buttons.push({ id: 'retry', label: 'Retry now', primary: true, onClick: () => { close(); this.connectGithubRepo(); } });
+      } else if (remote.kind === 'github') {
+        body = 'Every change is written to the repo shortly after you make it. Anyone with access to the repo sees it.';
+        rows.push({ label: 'Repository', value: remote.name });
+        rows.push({ label: 'File', value: remote.path + (remote.branch ? ' on ' + remote.branch : '') });
+        rows.push({ label: 'Last written', value: lastWritten });
+        buttons.push({ id: 'open-remote', label: 'Open on GitHub ↗', primary: false, link: true, onClick: () => { close(); window.open(this.githubFileUrl(), '_blank', 'noopener'); } });
+        buttons.push({ id: 'project-settings', label: 'Project settings…', primary: false, link: true, onClick: openWhere });
+      } else if (remote.kind === 'room') {
+        body = 'Every change is written to this room. The room’s members see and edit it.';
+        rows.push({ label: 'Room', value: remote.name });
+      }
+      return {
+        icon: m.icon, isLaptop: !m.spinner && m.icon === 'laptop', isRepo: !m.spinner && m.icon === 'repo', isRoom: !m.spinner && m.icon === 'room', isCloud: !m.spinner && m.icon === 'cloud', isWarning: !m.spinner && m.icon === 'warning',
+        label: m.label, fullName: remote.kind === 'local' ? 'Local' : remote.name,
+        suffix: m.suffix, suffixText: '\u00b7 ' + m.suffix, hasSuffix: !!m.suffix, undo: m.undo, spinner: m.spinner, lock: !!m.lock,
+        tone: m.tone, bg: tone.bg, border: tone.border, ink: tone.ink, suffixInk: tone.suffixInk,
+        state, kind: remote.kind,
+        open: !!s.remoteChipOpen,
+        onToggle: e => { if (e) e.stopPropagation(); this.setState(st => ({ remoteChipOpen: !st.remoteChipOpen, switcherOpen: false, exportMenuOpen: false })); },
+        onUndo: e => { if (e) e.stopPropagation(); this.undoPendingRemoteWrites(); },
+        title, body, rows, hasRows: rows.length > 0,
+        titleIsWarning: titleIcon === 'warning', titleWarnColor: m.tone === 'red' ? 'var(--c27)' : 'var(--c30)',
+        buttons: buttons.map(b => ({ ...b, testid: 'remote-chip-btn-' + b.id, isPrimary: !!b.primary && !b.link, isSecondary: !b.primary && !b.link, isLink: !!b.link })),
+        hasButtons: buttons.length > 0
+      };
+    })();
     const switcher = {
       open: s.switcherOpen,
       // Room Scoped Widget Mode has exactly one, auto-bootstrapped
@@ -15836,7 +16374,7 @@ class Component extends DCLogic {
       pillBorderColor: s.switcherOpen ? 'var(--border)' : 'transparent',
       onToggle: () => this.setState(st => ({ switcherOpen: !st.switcherOpen, switcherScopeId: null })),
       breadcrumbIdentityLabel: switcherBreadcrumbIdentityLabel,
-      scopeHeading: 'WHERE',
+      scopeHeading: 'IDENTITY',
       scopes: switcherScopeRows,
       addIdentityOpen: s.addIdentityOpen,
       notAddIdentityOpen: !s.addIdentityOpen,
@@ -16261,6 +16799,36 @@ class Component extends DCLogic {
     return {
       ident,
       switcher,
+      remoteChip,
+      githubConnect: this.buildGithubConnectDialog(),
+      // Send and Receive are how a LOCAL project's changes travel; for a
+      // connected one they're only for sharing outside the remote, so they
+      // step back to a quieter style (tracker afb0db1c).
+      deleteNotice: s.deleteNotice ? {
+        text: s.deleteNotice.text,
+        hasAction: !!s.deleteNotice.action,
+        actionLabel: s.deleteNotice.action ? s.deleteNotice.action.label : '',
+        onAction: () => s.deleteNotice && s.deleteNotice.action && s.deleteNotice.action.run(),
+        onDismiss: () => this.setState({ deleteNotice: null })
+      } : { text: '', hasAction: false, actionLabel: '', onAction: () => {}, onDismiss: () => {} },
+      hasDeleteNotice: !!s.deleteNotice,
+      quitWarning: {
+        open: !!s.quitWarningOpen,
+        title: (() => { const n = this.remoteWaitingCount(); return n ? pluralChanges(n) + (n === 1 ? ' hasn\u2019t' : ' haven\u2019t') + ' been written yet' : 'Changes haven\u2019t been written yet'; })(),
+        remoteName: this.projectRemote().name || '',
+        onWait: () => this.waitAndQuit(),
+        onQuit: () => this.quitNow(),
+        onCancel: () => this.setState({ quitWarningOpen: false })
+      },
+      squashHistory: {
+        open: !!s.squashHistoryConfirm,
+        text: 'Replace the history of ' + (this.projectRemote().name || 'the repo') + '’s branch with a single commit holding the current files? Old versions stop being reachable from the branch, for every file in it. Clones and forks keep their copies, and GitHub may keep replaced commits reachable by hash for a while.',
+        onConfirm: () => this.confirmSquashHistory(),
+        onCancel: () => this.setState({ squashHistoryConfirm: false })
+      },
+      sendReceive: remoteChip.kind === 'local'
+        ? { emphasis: 'normal', border: 'var(--border)', bg: 'color-mix(in oklch, var(--surface) 80%, transparent)', color: 'var(--text-strong)' }
+        : { emphasis: 'quiet', border: 'transparent', bg: 'transparent', color: 'var(--text-secondary)' },
       switcherRowContextMenu,
       missingMediaPopover,
       globalSearch: this.globalSearchVals(),
@@ -17058,12 +17626,18 @@ class Component extends DCLogic {
         }
         this.setState(st => ({ exportMenuOpen: !st.exportMenuOpen, sendCopied: false, exportMenuAnchorRightPx: anchorRightPx, exportMenuAnchorTopPx: anchorTopPx }));
       },
-      onExportJsonl: () => { this.buildSignedExportText('full').then(text => this.downloadTextFile(text, this.exportFilename(), PROJECT_FILE_MIME)); this.setState({ exportMenuOpen: false }); },
+      onExportJsonl: () => {
+        this.buildSignedExportText('full')
+          .then(text => this.downloadTextFile(text, this.exportFilename(), PROJECT_FILE_MIME))
+          .then(saved => { if (saved) this.markProjectExported(); });
+        this.setState({ exportMenuOpen: false });
+      },
       onCopyToClipboard: () => {
         clearTimeout(this._sendCopiedTimer);
         this.buildSignedExportText('full')
           .then(text => this.writeToClipboard(text))
           .then(() => {
+            this.markProjectExported();
             this.setState({ sendCopied: true });
             this._sendCopiedTimer = setTimeout(() => this.setState({ sendCopied: false, exportMenuOpen: false }), 1100);
           })

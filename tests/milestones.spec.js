@@ -461,8 +461,8 @@ test.describe('Tracker switcher', () => {
     expect(gh.getCount).toBe(getCountAfterA); // B never reconnected to A's repo either
 
     await h.openProjectPanel(page);
-    await h.selectProjectPanelSection(page, 'sync');
-    await expect(page.locator('[data-testid=settings-github-repo]')).toHaveValue(''); // B has no repo of its own
+    await h.selectProjectPanelSection(page, 'where');
+    await expect(page.locator('[data-testid=where-title]')).toHaveText('Local project'); // B has no repo of its own
     await h.closeProjectPanel(page);
 
     // Switch back to A and confirm it kept its own repo config the whole time.
@@ -470,8 +470,8 @@ test.describe('Tracker switcher', () => {
     await h.milestoneRow(page, 'Delivery tracker').click();
     await page.waitForTimeout(300);
     await h.openProjectPanel(page);
-    await h.selectProjectPanelSection(page, 'sync');
-    await expect(page.locator('[data-testid=settings-github-repo]')).toHaveValue(REPO_A);
+    await h.selectProjectPanelSection(page, 'where');
+    await expect(page.locator('[data-testid=where-row-value]').first()).toHaveText(REPO_A);
   });
 });
 

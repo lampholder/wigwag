@@ -42,9 +42,22 @@ test.describe('Landscape background (desktop app)', () => {
     await desktop(page);
     expect(await h.row(page, 1).evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(255, 255, 255)');
     const bar = page.locator('[data-testid=project-bar]');
-    await expect(bar).toHaveCSS('border-bottom-style', 'none');
+    await expect(bar).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)'); // transparent, not removed
     expect(await bar.evaluate(el => getComputedStyle(el).backgroundColor)).not.toBe('rgb(255, 255, 255)');
     await expect(bar.locator('[data-testid=header-pattern-mount]')).toHaveCSS('display', 'none');
+  });
+
+  test('toggling the landscape moves nothing below the project bar', async ({ page }) => {
+    await desktop(page, { size: { width: 1100, height: 640 } });
+    const wrap = page.locator('[data-testid=table-scroll-wrap]');
+    const before = (await wrap.boundingBox()).y;
+    await page.locator('[data-testid=btn-appearance]').click();
+    await page.locator('[data-testid=landscape-toggle]').click();
+    await expect(band(page)).toHaveCount(0);
+    expect((await wrap.boundingBox()).y).toBe(before);
+    await page.locator('[data-testid=landscape-toggle]').click();
+    await expect(band(page)).toHaveCount(1);
+    expect((await wrap.boundingBox()).y).toBe(before);
   });
 
   test('the calm palette: one hue, and no ridge darker than 58% lightness in light mode', async ({ page }) => {

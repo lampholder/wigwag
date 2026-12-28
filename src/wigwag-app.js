@@ -17339,7 +17339,9 @@ class Component extends DCLogic {
       tableBottomShadow: landscapeOn && !!s.tableOverflow && (s.rowsBelow || 0) > 0,
       tableBottomShadowMargin: '-22px 28px 0 ' + (isFrozenActive ? '-1px' : '28px'),
       projectBarBg: landscapeOn ? 'var(--ww-band)' : 'var(--surface)',
-      projectBarBorder: landscapeOn ? 'none' : '1px solid var(--n28)',
+      // Transparent rather than removed, so the bar's height (and everything
+      // below it) doesn't move by 1px when the landscape is toggled.
+      projectBarBorder: landscapeOn ? '1px solid transparent' : '1px solid var(--n28)',
       headerPatternDisplay: landscapeOn ? 'none' : 'block',
       tableCornerBorder: ROOM_MODE_CAPABILITIES ? 'none' : '1px solid var(--n34)',
       tableRegionInset: isFrozenActive ? 'padding-left:28px;' : '',

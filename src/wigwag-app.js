@@ -17183,9 +17183,6 @@ class Component extends DCLogic {
         onKeepLocal: () => this.keepWorkingLocally()
       } : { name: '', onOpen: () => {}, onKeepLocal: () => {} },
       hasMovedRoom: !!s.movedToRoom && !ROOM_MODE_CAPABILITIES,
-      // Send and Receive are how a LOCAL project's changes travel; for a
-      // connected one they're only for sharing outside the remote, so they
-      // step back to a quieter style (tracker afb0db1c).
       deleteNotice: s.deleteNotice ? {
         text: s.deleteNotice.text,
         hasAction: !!s.deleteNotice.action,
@@ -17208,9 +17205,6 @@ class Component extends DCLogic {
         onConfirm: () => this.confirmSquashHistory(),
         onCancel: () => this.setState({ squashHistoryConfirm: false })
       },
-      sendReceive: remoteChip.kind === 'local'
-        ? { emphasis: 'normal', border: 'var(--border)', bg: 'color-mix(in oklch, var(--surface) 80%, transparent)', color: 'var(--text-strong)' }
-        : { emphasis: 'quiet', border: 'transparent', bg: 'transparent', color: 'var(--text-secondary)' },
       switcherRowContextMenu,
       missingMediaPopover,
       globalSearch: this.globalSearchVals(),

@@ -186,12 +186,7 @@ test.describe('Where this project lives (tracker c7957f47, 3b5a72da, bf63e3c0, 6
   });
 });
 
-test.describe('Connected projects: header, delete wording, quitting (afb0db1c, d579153d, 566aba19)', () => {
-  test('Send and Receive are full-strength for a local project', async ({ page }) => {
-    await h.gotoTracker(page);
-    await expect(page.locator('[data-testid=btn-export]').first()).toHaveAttribute('data-emphasis', 'normal');
-  });
-
+test.describe('Connected projects: delete wording, quitting (d579153d, 566aba19)', () => {
   test('deleting in a local project shows no notice', async ({ page }) => {
     await h.gotoTracker(page);
     await h.clickTitleToPeek(page, 1);
@@ -211,13 +206,6 @@ test.describe('Connected projects: header, delete wording, quitting (afb0db1c, d
       await h.waitUntil(() => Promise.resolve(gh.pushCount >= 1));
       await expect(chip(page)).toHaveAttribute('data-state', 'ok');
     }
-
-    test('Send and Receive step back for a connected project', async ({ page }) => {
-      const gh = h.mockGithubContentsApi(page, REPO);
-      await connect(page, gh);
-      await expect(page.locator('[data-testid=btn-export]').first()).toHaveAttribute('data-emphasis', 'quiet');
-      await expect(page.locator('[data-testid=btn-import-merge]').first()).toHaveAttribute('data-emphasis', 'quiet');
-    });
 
     test('deleting a written issue says earlier commits still have it, and offers to remove it from history', async ({ page }) => {
       const gh = h.mockGithubContentsApi(page, REPO);

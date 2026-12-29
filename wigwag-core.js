@@ -5781,6 +5781,221 @@ function remoteChipModel({ remote, state, waitingCount, pendingSeconds, pendingF
   }
 }
 
+// ---------------------------------------------------------------------
+// One sync engine for every remote (tracker 6d5ce852, step 2).
+//
+// A connected project keeps one of these. It decides when to read the
+// remote and when to write it -- the deliberate write delay with Undo,
+// connecting before the first write, one connect at a time, retrying when
+// the remote can't be reached but never when access is lost, re-reading
+// and retrying after a conflict -- and reports one state the chip, the
+// switcher and the quit check all read. It knows nothing about GitHub,
+// Matrix or the page: the remote and the project are both passed in.
+//
+//   remote: { kind, name,
+//     pull({ version, etag, conditional }) -> { status: 'ok' | 'not-found'
+//       | 'not-modified' | 'unauthorized' | 'error', text, version, etag,
+//       unreachable, noAccess, message }
+//     push({ text, version, squash }) -> { status: 'ok' | 'conflict'
+//       | 'unauthorized' | 'error', version, unreachable, noAccess, message } }
+//   project: {
+//     body()          the records as they'd be written now (no header),
+//                     to tell "changed since the last write" cheaply
+//     file()          async: the full file to write (header + records)
+//     merge(text)     async: fold a remote file into the project
+//     snapshot()      what to put back on Undo all
+//     restore(snap)   put it back
+//     entryCount(), fileEntryCount(text)   for "N waiting"
+//     bodyOf(text)    optional: a remote file's records in body() form, so
+//                     a read that matches what's here needs no write
+//     paused()        optional: true while writes should wait (a hidden
+//                     tab); localChanged() is called again when it ends }
+//   clock: { now, setTimeout, clearTimeout }    (injectable for tests)
+//   onState(state)  called whenever the state changes
+//
+// state: { status: 'idle' | 'connecting' | 'writing' | 'ok' | 'error',
+//   errorKind: '' | 'unreachable' | 'no-access' | 'other', message,
+//   tokenRejected, writeDeadline (ms or null), lastWrittenAt, waiting }
+// ---------------------------------------------------------------------
+function createProjectSync({ remote, project, clock, writeDelayMs, retryMs, onState }) {
+  const c = clock || { now: () => Date.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) };
+  const MAX_CONFLICT_RETRIES = 3;
+  let state = { status: 'idle', errorKind: '', message: '', tokenRejected: false, writeDeadline: null, lastWrittenAt: null, waiting: 0 };
+  let version = null;          // what the remote last held (GitHub: the file's blob sha)
+  let etag = null;             // for cheap "has it changed?" reads
+  let writtenBody = null;      // the records as last written or read
+  let written = null;          // { snapshot, count } -- what Undo all restores, and where "waiting" counts from
+  let scheduledBody = null;    // the records a pending write was armed for
+  let writeTimer = null;
+  let retryTimer = null;
+  let connecting = 0;
+  let squashNext = false;
+  let stopped = false;
+  const paused = () => !!(project.paused && project.paused());
+
+  function set(patch) {
+    state = { ...state, ...patch };
+    state.waiting = waitingCount();
+    if (onState) onState(state);
+  }
+  function waitingCount() {
+    if (!written) return 0;
+    return Math.max(0, project.entryCount() - written.count);
+  }
+  function remember(count) {
+    written = { snapshot: project.snapshot(), count: count == null ? project.entryCount() : count };
+  }
+  function failed(result, fallback) {
+    if (result && result.status === 'unauthorized') {
+      return { status: 'error', errorKind: 'no-access', tokenRejected: true, message: 'The remote rejected the credential -- it may have expired or been revoked.' };
+    }
+    const errorKind = result && result.noAccess ? 'no-access' : (result && result.unreachable ? 'unreachable' : 'other');
+    return { status: 'error', errorKind, tokenRejected: false, message: (result && result.message) || fallback || 'Sync failed' };
+  }
+  function clearWriteTimer() {
+    if (writeTimer) { c.clearTimeout(writeTimer); writeTimer = null; }
+    scheduledBody = null;
+    if (state.writeDeadline) set({ writeDeadline: null });
+  }
+  function scheduleRetry() {
+    if (retryTimer || stopped) return;
+    retryTimer = c.setTimeout(() => { retryTimer = null; if (state.status === 'error' && state.errorKind === 'unreachable') connect(); }, retryMs);
+  }
+  function cancelRetry() {
+    if (retryTimer) { c.clearTimeout(retryTimer); retryTimer = null; }
+  }
+
+  // Read the remote and fold it in. A remote with nothing yet means this
+  // project is the first: write it straight away.
+  async function connect(opts) {
+    if (stopped) return;
+    if (connecting && !(opts && opts.force)) return;
+    connecting++;
+    try {
+      cancelRetry();
+      set({ status: 'connecting', errorKind: '', message: '' });
+      const result = await remote.pull({ version, etag });
+      if (stopped) return;
+      if (result.status === 'not-found') { await write(); return; }
+      if (result.status !== 'ok') {
+        set(failed(result, 'Couldn’t read the remote'));
+        if (state.errorKind === 'unreachable') scheduleRetry();
+        return;
+      }
+      etag = result.etag || null;
+      version = result.version || null;
+      await project.merge(result.text);
+      if (stopped) return;
+      if (project.bodyOf) writtenBody = project.bodyOf(result.text);
+      remember(project.fileEntryCount(result.text));
+      set({ status: 'ok', errorKind: '', message: '', tokenRejected: false, lastWrittenAt: c.now() });
+    } catch (e) {
+      set(failed(null, e && e.message));
+    } finally {
+      connecting--;
+    }
+  }
+
+  // A cheap, quiet check for someone else's write. Nothing changes on
+  // screen unless the remote really moved; a failure here is silent (the
+  // next check tries again).
+  async function poll() {
+    if (stopped || paused() || connecting || state.status === 'writing' || state.status === 'idle') return;
+    if (state.status === 'error') return;
+    let result;
+    try { result = await remote.pull({ version, etag, conditional: true }); } catch (e) { return; }
+    if (stopped || result.status !== 'ok') return;
+    etag = result.etag || etag;
+    if (result.version && result.version === version) return;
+    version = result.version || version;
+    const hadWaiting = waitingCount() > 0;
+    await project.merge(result.text);
+    if (stopped) return;
+    if (!hadWaiting && project.bodyOf) writtenBody = project.bodyOf(result.text);
+    // Someone else's changes are already in the remote: they mustn't count
+    // as waiting, or be taken back by Undo all. Re-based only when nothing
+    // of ours was waiting, or ours would vanish from the count.
+    if (!hadWaiting) remember();
+    set({ lastWrittenAt: c.now() });
+  }
+
+  async function write(depth) {
+    if (stopped) return;
+    clearWriteTimer();
+    const body = project.body();
+    const snap = project.snapshot();
+    const count = project.entryCount();
+    set({ status: 'writing', errorKind: '', message: '' });
+    let result;
+    try {
+      result = await remote.push({ text: await project.file(), version, squash: squashNext });
+    } catch (e) {
+      result = { status: 'error', message: e && e.message, unreachable: true };
+    }
+    if (stopped) return;
+    if (result.status === 'conflict') {
+      await connect({ force: true });
+      const n = (depth || 0) + 1;
+      if (n <= MAX_CONFLICT_RETRIES && state.status !== 'error' && project.body() !== writtenBody) await write(n);
+      return;
+    }
+    if (result.status !== 'ok') {
+      set(failed(result, 'Couldn’t write to the remote'));
+      if (state.errorKind === 'unreachable') scheduleRetry();
+      return;
+    }
+    version = result.version || version;
+    writtenBody = body;
+    squashNext = false;
+    written = { snapshot: snap, count };
+    set({ status: 'ok', errorKind: '', message: '', tokenRejected: false, lastWrittenAt: c.now() });
+  }
+
+  // The project changed here. Arm the delayed write -- re-armed only by a
+  // real change, so a re-render with nothing new never pushes it back.
+  function localChanged() {
+    if (stopped || paused()) return;
+    if (state.status === 'idle') { connect(); return; }
+    if (state.status === 'connecting' || state.status === 'writing') return;
+    if (state.status === 'error' && state.errorKind === 'no-access') return;
+    const body = project.body();
+    if (body === writtenBody) { clearWriteTimer(); return; }
+    if (writeTimer && body === scheduledBody) return;
+    if (writeTimer) c.clearTimeout(writeTimer);
+    scheduledBody = body;
+    const deadline = c.now() + writeDelayMs;
+    writeTimer = c.setTimeout(() => {
+      writeTimer = null; scheduledBody = null; set({ writeDeadline: null });
+      if (paused()) return; // re-armed by localChanged() once writes may go ahead
+      if (state.status === 'connecting' || state.status === 'writing') { localChanged(); return; }
+      write();
+    }, writeDelayMs);
+    set({ writeDeadline: deadline });
+  }
+
+  return {
+    connect, poll, localChanged,
+    writeNow: () => write(),
+    // "Remove from history...": the next write replaces the remote's
+    // history with a single version (file remotes that support it).
+    squashNextWrite() { squashNext = true; },
+    // Undo all: back to what the remote last held; nothing pending.
+    undo() {
+      clearWriteTimer();
+      if (written) project.restore(written.snapshot);
+      set({});
+    },
+    retryNow: () => connect(),
+    waitingCount,
+    // What the remote last held, for "was this ever written?" questions.
+    writtenSnapshot: () => (written ? written.snapshot : null),
+    hasUnwritten: () => !!writeTimer || state.status === 'writing' || waitingCount() > 0,
+    getState: () => state,
+    stop() { stopped = true; clearWriteTimer(); cancelRetry(); }
+  };
+}
+
+
 // A failed GitHub call, classified for the "where this project lives"
 // chip (tracker bdcbd665): a network failure or a 5xx is "can't reach" --
 // retrying will fix it; a 403/404 means the repo is gone, renamed or no
@@ -7085,7 +7300,7 @@ const WigwagCoreExports = {
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,
-  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, WIGWAG_SNAPSHOT_FORMAT, matrixItemsFromDoc, wigwagFileBodyFromMatrixItems, buildWigwagSnapshotFile, matrixItemsFromWigwagFile, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
+  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, createProjectSync, WIGWAG_SNAPSHOT_FORMAT, matrixItemsFromDoc, wigwagFileBodyFromMatrixItems, buildWigwagSnapshotFile, matrixItemsFromWigwagFile, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
   parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope,

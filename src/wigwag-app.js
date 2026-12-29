@@ -15,7 +15,7 @@ const {
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
   CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
-  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, countChangeEntries, remoteChipModel, middleTruncate, formatCountdown, pluralChanges, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
+  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, countChangeEntries, createProjectSync, remoteChipModel, middleTruncate, formatCountdown, pluralChanges, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, mergeFieldRowEditCount, resolveFieldValueView,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope, EXPORT_TRUST_KEY, lookupSenderTrust, classifySenderTrust, rememberSenderTrust, classifyExportProvenance
@@ -2510,14 +2510,9 @@ class Component extends DCLogic {
       if (window.location.hash !== hash) history.pushState(null, '', hash);
     }
     this._issueOpenedViaPush = false;
-    // Cancel bookkeeping tied to the OLD project's GitHub connection --
-    // otherwise a debounce timer armed against the old project could fire
-    // a push using the NEW project's content and a stale sha.
-    this.clearGithubPushTimer();
-    this.resetRemoteWritten();
-    this._githubFileSha = null;
-    this._githubEtag = null;
-    this._githubLastSyncedText = null;
+    // Stop the OLD project's sync engine -- a write armed against it must
+    // never fire with the NEW project's content.
+    this.stopProjectSync();
     let doc = null;
     try {
       doc = await docStore.getDoc(id);
@@ -5526,7 +5521,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.maybeScheduleGithubRetry(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureBand(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureBand(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -12955,8 +12950,7 @@ class Component extends DCLogic {
   // Changes made (or received) since the remote last had this project's
   // full content -- see countChangeEntries for why a count is enough.
   remoteWaitingCount() {
-    if (this._remoteWrittenCount == null) return 0;
-    return Math.max(0, countChangeEntries(this.state) - this._remoteWrittenCount);
+    return this._sync ? this._sync.waitingCount() : 0;
   }
   remoteChipState() {
     const remote = this.projectRemote();
@@ -12966,42 +12960,6 @@ class Component extends DCLogic {
     if (s.githubSyncStatus === 'syncing') return s.remoteWritingVisible ? 'writing' : 'ok';
     if (s.remoteWriteDeadline) return 'pending';
     return 'ok';
-  }
-  // A failed pull/push, as state: lost access (403/404/401) and can't
-  // reach (network, 5xx) are different situations with different fixes
-  // (tracker 747e6820), so they're kept apart from here on.
-  githubErrorPatch(result, fallbackMessage) {
-    return {
-      githubSyncStatus: 'error', githubSyncTokenExpired: false,
-      githubSyncError: (result && result.message) || fallbackMessage || 'GitHub sync failed',
-      githubSyncErrorKind: result && result.noAccess ? 'no-access' : (result && result.unreachable ? 'unreachable' : 'other')
-    };
-  }
-  // What the remote last held, so "Undo all" (tracker 588e4785) can put
-  // the project back exactly there, and "N waiting" can count from it.
-  captureRemoteWritten(snapshot) {
-    const s = snapshot || this.state;
-    this._remoteWrittenSnapshot = {
-      projectId: s.projectId, fieldDefs: s.fieldDefs, projectHistory: s.projectHistory, issues: s.issues,
-      projectNotes: s.projectNotes, projectComments: s.projectComments, projectCode: s.projectCode
-    };
-    this._remoteWrittenCount = countChangeEntries(s);
-  }
-  resetRemoteWritten() {
-    this._remoteWrittenSnapshot = null;
-    this._remoteWrittenCount = null;
-  }
-  clearGithubPushTimer() {
-    if (this._githubPushTimer) { clearTimeout(this._githubPushTimer); this._githubPushTimer = null; }
-    this._githubScheduledText = null;
-    this.setRemoteWriteDeadline(null);
-  }
-  // The countdown the chip shows ("Writing in 0:40"). A once-a-second
-  // tick re-renders only while a write is actually pending.
-  setRemoteWriteDeadline(deadline) {
-    if (this._remoteTick) { clearInterval(this._remoteTick); this._remoteTick = null; }
-    if (deadline) this._remoteTick = setInterval(() => this.setState({ remoteNow: Date.now() }), 1000);
-    if ((this.state.remoteWriteDeadline || null) !== (deadline || null)) this.setState({ remoteWriteDeadline: deadline || null, remoteNow: Date.now() });
   }
   // A write only shows its spinner once it has taken ~0.5 s, so a fast
   // write never flickers (tracker b4b8a51b).
@@ -13017,21 +12975,6 @@ class Component extends DCLogic {
       if (this.state.remoteWritingVisible) this.setState({ remoteWritingVisible: false });
     }
   }
-  // Can't reach the remote: try again every 30 s on our own ("Retrying
-  // every 30 seconds" in the details), and straight away on "Retry now".
-  // Lost access never retries by itself -- retrying can't fix it.
-  maybeScheduleGithubRetry() {
-    const s = this.state;
-    const want = s.githubSyncStatus === 'error' && s.githubSyncErrorKind === 'unreachable' && !s.githubSyncTokenExpired && this.projectRemote().kind === 'github';
-    if (want && !this._githubRetryTimer) {
-      this._githubRetryTimer = setTimeout(() => {
-        this._githubRetryTimer = null;
-        if (!document.hidden && this.state.githubSyncStatus === 'error') this.connectGithubRepo();
-      }, REMOTE_RETRY_MS);
-    } else if (!want && this._githubRetryTimer) {
-      clearTimeout(this._githubRetryTimer); this._githubRetryTimer = null;
-    }
-  }
   // The project panel, opened at a given section (e.g. 'where').
   openProjectPanelSection(section) {
     if (this.state.projectNotesOpen) { this.setState({ projectPanelSection: section }); return; }
@@ -13042,11 +12985,7 @@ class Component extends DCLogic {
   // it had, as a local project; the remote keeps its last state and isn't
   // touched.
   disconnectProjectRemote() {
-    this.clearGithubPushTimer();
-    this.resetRemoteWritten();
-    this._githubFileSha = null;
-    this._githubEtag = null;
-    this._githubLastSyncedText = null;
+    this.stopProjectSync();
     this.setState({ githubRepo: '', githubRepoPath: 'tracker.jsonl', githubRepoBranch: '', githubTokenOverride: '', githubSingleCommit: false, githubSyncStatus: 'disconnected', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: null });
   }
   switcherRemoteLabel(projectId) {
@@ -13188,7 +13127,7 @@ class Component extends DCLogic {
   noteConnectedDelete(issueId) {
     const remote = this.projectRemote();
     if (remote.kind === 'local') return;
-    const snap = this._remoteWrittenSnapshot;
+    const snap = this._sync ? this._sync.writtenSnapshot() : null;
     const neverWritten = !!(snap && snap.projectId === this.state.projectId && !snap.issues.some(i => i.id === issueId));
     let text = '';
     let action = null;
@@ -13216,7 +13155,7 @@ class Component extends DCLogic {
   // "Remove from history…": the next write replaces the branch with a
   // single commit, once, even with single-commit mode off.
   confirmSquashHistory() {
-    this._githubSquashNextWrite = true;
+    if (this._sync) this._sync.squashNextWrite();
     this.setState({ squashHistoryConfirm: false });
     this.writePendingNow();
   }
@@ -13224,8 +13163,8 @@ class Component extends DCLogic {
   // sibling #18 566aba19, frame 21p): say where they were going and what
   // quitting means -- they stay here and are written next time.
   hasUnwrittenRemoteChanges() {
-    if (this.projectRemote().kind !== 'github') return false;
-    return !!this._githubPushTimer || this.state.githubSyncStatus === 'syncing' || this.remoteWaitingCount() > 0;
+    if (this.projectRemote().kind !== 'github' || !this._sync) return false;
+    return this._sync.hasUnwritten();
   }
   setupQuitGuard() {
     const tauriWindow = window.__TAURI__ && window.__TAURI__.window;
@@ -13537,7 +13476,7 @@ class Component extends DCLogic {
     try {
       const projectFile = await this.buildSignedExportText('full');
       await this.matrixInvoke('open_room_window', { identityId: rc.identityId, roomId: rc.info.roomId, roomName, projectFile });
-      this.clearGithubPushTimer();
+      this.stopProjectSync();
       this.setState({ roomConnect: null, movedToRoom: { identityId: rc.identityId, roomId: rc.info.roomId, roomName, at: Date.now() } });
     } catch (e) {
       this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, busy: false, error: String(e) } }));
@@ -13650,14 +13589,8 @@ class Component extends DCLogic {
     this.setState({ pasteMergeOpen: true, pasteMergeDraft: '', receiveMediaResults: [] });
   }
   undoPendingRemoteWrites() {
-    const snap = this._remoteWrittenSnapshot;
-    this.clearGithubPushTimer();
     this.setState({ remoteChipOpen: false });
-    if (!snap || snap.projectId !== this.state.projectId) return;
-    this.setState({
-      fieldDefs: snap.fieldDefs, projectHistory: snap.projectHistory, issues: snap.issues,
-      projectNotes: snap.projectNotes, projectComments: snap.projectComments, projectCode: snap.projectCode
-    });
+    if (this._sync) this._sync.undo();
   }
   writePendingNow() {
     this.setState({ remoteChipOpen: false });
@@ -13736,277 +13669,162 @@ class Component extends DCLogic {
   }
   onGithubConnectionSettingChange(patch) {
     if (!this.githubSyncAvailable()) return;
-    this._githubFileSha = null;
-    this._githubEtag = null;
-    this._githubLastSyncedText = null;
-    this.setState({ ...patch, githubSyncStatus: 'disconnected', githubSyncError: '', githubSyncTokenExpired: false }, () => {
+    this.stopProjectSync();
+    this.setState({ ...patch, githubSyncStatus: 'disconnected', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false }, () => {
       if (document.hidden) return; // onBecameVisible picks this up once the tab is actually visible
       if ((this.state.githubRepo || '').trim().includes('/')) this.connectGithubRepo();
     });
   }
-  // Connects (or reconnects) to the configured repo: pulls the current
-  // remote file and reconciles it with local state via the SAME merge
-  // path "Import & merge..." already uses -- empty/fresh local just
-  // adopts remote, local with unsynced work merges instead of being
-  // clobbered. A remote file that doesn't exist yet (404) means local is
-  // authoritative -- push it as the initial commit.
-  async connectGithubRepo(opts) {
-    if (!this.githubSyncAvailable()) return;
-    // One connect at a time: two started in the same tick (a settings
-    // change's own reconnect plus maybeScheduleGithubPush's connect-first
-    // path) would both find no file and both write the initial commit.
-    // pushToGithub's conflict retry runs inside a connect, so it forces.
-    if (this._githubConnectsInFlight && !(opts && opts.force)) return;
-    this._githubConnectsInFlight = (this._githubConnectsInFlight || 0) + 1;
-    try { await this._connectGithubRepo(); } finally { this._githubConnectsInFlight--; }
-  }
-  async _connectGithubRepo() {
+  // ---- GitHub on the shared sync engine (tracker 6d5ce852, step 2) ----
+  // createProjectSync (wigwag-core.js) decides when to read and write:
+  // connect first, the write delay with Undo all, one connect at a time,
+  // re-read and retry after a conflict, retry when GitHub can't be
+  // reached but never when access is lost. This side only says how to
+  // talk to GitHub (the remote) and how to read and change this project
+  // (the project), and mirrors the engine's state into the chip's state.
+  githubSyncTarget() {
     const repo = (this.state.githubRepo || '').trim();
-    if (!repo.includes('/')) {
+    if (!this.githubSyncAvailable() || !repo.includes('/') || !this.state.projectId) return null;
+    return {
+      projectId: this.state.projectId, repo,
+      path: (this.state.githubRepoPath || 'tracker.jsonl').trim(),
+      branch: (this.state.githubRepoBranch || '').trim(),
+      token: (this.state.githubTokenOverride || '').trim() || this.state.githubToken
+    };
+  }
+  stopProjectSync() {
+    if (this._sync) this._sync.stop();
+    this._sync = null;
+    this._syncKey = null;
+    if (this._remoteTick) { clearInterval(this._remoteTick); this._remoteTick = null; }
+    if (this.state.remoteWriteDeadline) this.setState({ remoteWriteDeadline: null });
+  }
+  // The engine for the active project's repo: made when first needed, and
+  // replaced whenever what it points at changes (project, repo, file,
+  // branch or token).
+  projectSync() {
+    const target = this.githubSyncTarget();
+    const key = target ? [target.projectId, target.repo, target.path, target.branch, target.token].join('\n') : '';
+    if (this._sync && this._syncKey === key) return this._sync;
+    this.stopProjectSync();
+    if (!target) return null;
+    const id = target.projectId;
+    const current = () => this.state.projectId === id;
+    const remote = {
+      kind: 'github', name: target.repo,
+      pull: async ({ etag, conditional }) => {
+        const r = await pullGithubFile({ fetchImpl: fetch, repo: target.repo, path: target.path, branch: target.branch, token: target.token, etag: conditional ? etag : undefined });
+        return { ...r, version: r.sha };
+      },
+      push: async ({ text, version, squash }) => {
+        const r = await pushGithubFile({
+          fetchImpl: fetch, repo: target.repo, path: target.path, branch: target.branch, token: target.token, text, sha: version,
+          singleCommit: !!this.state.githubSingleCommit || !!squash,
+          commitMessage: buildGithubCommitMessage(this.state.issues.length),
+          authorName: this.displayName(), authorEmail: (this.state.identityEmail && principalKind(this.state.identityEmail) === 'email') ? this.state.identityEmail : 'unknown@example.invalid'
+        });
+        return { ...r, version: r.sha };
+      }
+    };
+    const recordsOf = text => {
+      const lines = String(text || '').split('\n');
+      try { if (JSON.parse(lines[0]).type === WIGWAG_EXPORT_TYPE) return lines.slice(1).join('\n'); } catch (e) { /* no header */ }
+      return text;
+    };
+    const project = {
+      body: () => this.buildSourceText('full'),
+      bodyOf: recordsOf,
+      // A push carries the same signed header "Save project file" writes
+      // (tracker #133, 0b22b69e), so a pull can say who wrote it.
+      file: async () => {
+        const recordsBody = this.buildSourceText('full');
+        const meta = this.state.projects.find(m => m.id === this.state.projectId);
+        const envelope = await buildExportEnvelope({
+          exportedBy: this.state.identityEmail || '', exportedAt: new Date().toISOString(),
+          project: meta ? meta.name : undefined, tracker: 'Issues', recordsBody,
+          publicKeyJwk: this.state.identityPublicKeyJwk, privateKey: await this.getSigningKey()
+        });
+        return JSON.stringify(envelope) + '\n' + recordsBody;
+      },
+      merge: async text => {
+        if (!current()) return;
+        const parsed = this.parseJsonl(text);
+        if (!parsed.fields && !parsed.issues.length) throw new Error('Remote file is not a valid tracker export.');
+        const { envelope, provenance, fingerprint } = await this.classifyIngestProvenance(text);
+        if (!current()) return;
+        this.startMerge(parsed, { exportedBy: envelope ? envelope.exported_by : '', exportedAt: envelope ? envelope.exported_at : null, provenance, fingerprint, envelope });
+        await new Promise(resolve => this.setState({}, resolve));
+      },
+      snapshot: () => {
+        const s = this.state;
+        return { projectId: s.projectId, fieldDefs: s.fieldDefs, projectHistory: s.projectHistory, issues: s.issues, projectNotes: s.projectNotes, projectComments: s.projectComments, projectCode: s.projectCode };
+      },
+      restore: snap => {
+        if (!snap || !current()) return;
+        this.setState({ fieldDefs: snap.fieldDefs, projectHistory: snap.projectHistory, issues: snap.issues, projectNotes: snap.projectNotes, projectComments: snap.projectComments, projectCode: snap.projectCode });
+      },
+      entryCount: () => countChangeEntries(this.state),
+      fileEntryCount: text => countChangeEntries(this.parseJsonl(text)),
+      // A hidden tab's edits are saved here but not written until it's
+      // visible again (onBecameVisible picks them up straight away).
+      paused: () => document.hidden || !current()
+    };
+    const sync = createProjectSync({
+      remote, project,
+      writeDelayMs: this.githubPushDebounceMs || window.__wigwagPushDebounceMs || REMOTE_WRITE_DELAY_MS,
+      retryMs: REMOTE_RETRY_MS,
+      onState: st => {
+        if (this._sync !== sync) return;
+        const status = { idle: 'disconnected', connecting: 'syncing', writing: 'syncing', ok: 'synced', error: 'error' }[st.status] || 'disconnected';
+        const isError = st.status === 'error';
+        this.setState({
+          githubSyncStatus: status,
+          githubSyncError: !isError ? '' : (st.tokenRejected ? 'GitHub rejected this token -- it may have expired or been revoked. Regenerate it on GitHub, then try again.' : (st.message || 'GitHub sync failed')),
+          githubSyncErrorKind: isError ? st.errorKind : '',
+          githubSyncTokenExpired: !!st.tokenRejected,
+          githubLastSyncedAt: st.lastWrittenAt,
+          remoteWriteDeadline: st.writeDeadline || null, remoteNow: Date.now()
+        });
+        // The countdown the chip shows ("Writing in 0:40"): a once-a-second
+        // tick, only while a write is pending.
+        if (st.writeDeadline && !this._remoteTick) this._remoteTick = setInterval(() => this.setState({ remoteNow: Date.now() }), 1000);
+        if (!st.writeDeadline && this._remoteTick) { clearInterval(this._remoteTick); this._remoteTick = null; }
+      }
+    });
+    this._sync = sync;
+    this._syncKey = key;
+    return sync;
+  }
+  // Connects (or reconnects): reads the repo's file and folds it in through
+  // the same merge "Import & merge..." uses; a repo with no file yet gets
+  // this project written as its first commit.
+  async connectGithubRepo() {
+    if (!this.githubSyncAvailable()) return;
+    if (!(this.state.githubRepo || '').trim().includes('/')) {
       this.setState({ githubSyncStatus: 'error', githubSyncError: 'Set "owner/repo" in Settings first.', githubSyncTokenExpired: false });
       return;
     }
-    // Captured up front -- a stale fetch resolving after the user has
-    // switched to a different project must not attribute its result to
-    // whatever project happens to be active by then (a real, plausible
-    // cause of issues from one project turning up in an unrelated one).
-    // Every step below re-checks this before touching shared state.
-    const id = this.state.projectId;
-    this.setState({ githubSyncStatus: 'syncing', githubSyncError: '' });
-    const path = (this.state.githubRepoPath || 'tracker.jsonl').trim();
-    const branch = (this.state.githubRepoBranch || '').trim();
-    const token = (this.state.githubTokenOverride || '').trim() || this.state.githubToken;
-    const result = await pullGithubFile({ fetchImpl: fetch, repo, path, branch, token });
-    if (this.state.projectId !== id) return;
-    if (result.status === 'not-found') { await this.pushToGithub(); return; }
-    if (result.status === 'unauthorized') {
-      this.setState(this.githubUnauthorizedSyncPatch());
-      return;
-    }
-    if (result.status !== 'ok') {
-      this.setState(this.githubErrorPatch(result));
-      return;
-    }
-    this._githubEtag = result.etag;
-    this._githubFileSha = result.sha;
-    try {
-      const parsed = this.parseJsonl(result.text);
-      if (this.state.projectId !== id) return;
-      if (!parsed.fields && !parsed.issues.length) throw new Error('Remote file is not a valid tracker export.');
-      // Tracker #133 (0b22b69e): classifyIngestProvenance already does
-      // everything the paste/file "Apply update" flow uses (parse+verify
-      // the envelope, record TOFU sender trust) -- reused here so a pull
-      // via reconnect attributes to a real signer, not the generic "this
-      // browser" fallback. Doesn't change startMerge's own "applies
-      // immediately, no gate" behavior at all -- only enriches what gets
-      // recorded in the merge log.
-      const { envelope, provenance, fingerprint } = await this.classifyIngestProvenance(result.text);
-      if (this.state.projectId !== id) return;
-      const inboundInfo = { exportedBy: envelope ? envelope.exported_by : '', exportedAt: envelope ? envelope.exported_at : null, provenance, fingerprint, envelope };
-      this.startMerge(parsed, inboundInfo);
-      // What the remote holds is now everything it had; anything beyond
-      // that count here is waiting to be written.
-      const remoteCount = countChangeEntries(parsed);
-      this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() }, () => {
-        if (this.state.projectId !== id) return;
-        this.captureRemoteWritten();
-        this._remoteWrittenCount = Math.min(this._remoteWrittenCount, remoteCount);
-      });
-    } catch (err) {
-      if (this.state.projectId === id) this.setState(this.githubErrorPatch(null, err.message));
-    }
+    const sync = this.projectSync();
+    if (sync) await sync.connect();
   }
-  // tracker 1e557816, Commit 4: a 401 from either pull or push is a
-  // different, actionable situation from a generic sync failure --
-  // GitHub rejected the credential outright, retrying the SAME request
-  // can never fix that (unlike a transient network/5xx blip). Centralized
-  // here so connectGithubRepo/pushToGithub both produce the exact same
-  // message + flag, and onGithubSyncIndicatorClick can route to
-  // regenerating the token (GITHUB_TOKEN_LIST_URL) instead of blindly
-  // retrying a connect that's guaranteed to fail the same way again.
-  githubUnauthorizedSyncPatch() {
-    return { githubSyncStatus: 'error', githubSyncTokenExpired: true, githubSyncError: 'GitHub rejected this token -- it may have expired or been revoked. Regenerate it on GitHub, then try again.' };
-  }
-  // Background polling: every VISIBLE tab periodically re-checks the
-  // remote file so a collaborator's push shows up without anyone
-  // reloading -- no leader election, each tab decides independently via
-  // document.hidden (multiple simultaneously-visible tabs each polling is
-  // accepted, deliberately: GitHub's per-token rate limit has ample
-  // headroom for this, see the ETag-based conditional polling below which
-  // makes a routine no-op poll not count against it at all). Deliberately
-  // quiet when nothing changed (no status flicker, no startMerge call) --
-  // only a genuinely different blob sha triggers a real pull-and-merge,
-  // via the exact same startMerge() path connect and "Import & merge..."
-  // already use. Skips entirely while the tab is hidden, while a sync is
-  // already in flight, or with no token configured -- and stays silent on
-  // transient failures (network blip, rate limit) rather than surfacing
-  // an error the way an explicit connect/push failure does; it just
-  // tries again next interval.
+  // Every visible tab checks for someone else's write now and then; a
+  // check that finds nothing new changes nothing on screen.
   async pollGithubForRemoteChanges() {
-    if (!this.githubSyncAvailable()) return;
-    if (document.hidden) return;
-    const id = this.state.projectId;
-    const repo = (this.state.githubRepo || '').trim();
-    if (!id || !repo.includes('/')) return;
-    if (this.state.githubSyncStatus === 'syncing') return;
-    const token = (this.state.githubTokenOverride || '').trim() || this.state.githubToken;
-    if (!token) return;
-    const path = (this.state.githubRepoPath || 'tracker.jsonl').trim();
-    const branch = (this.state.githubRepoBranch || '').trim();
-    try {
-      const result = await pullGithubFile({ fetchImpl: fetch, repo, path, branch, token, etag: this._githubEtag });
-      if (this.state.projectId !== id) return; // switched away while this was in flight
-      if (result.status === 'not-modified' || result.status === 'not-found' || result.status === 'error' || result.status === 'unauthorized') return;
-      this._githubEtag = result.etag || this._githubEtag;
-      if (result.sha === this._githubFileSha) return;
-      const parsed = this.parseJsonl(result.text);
-      if (!parsed.fields && !parsed.issues.length) return;
-      this.setState({ githubSyncStatus: 'syncing', githubSyncError: '' });
-      this._githubFileSha = result.sha;
-      // Tracker #133 (0b22b69e): same real-attribution treatment as
-      // connectGithubRepo's own pull -- see that method's comment.
-      const { envelope, provenance, fingerprint } = await this.classifyIngestProvenance(result.text);
-      if (this.state.projectId !== id) return;
-      const inboundInfo = { exportedBy: envelope ? envelope.exported_by : '', exportedAt: envelope ? envelope.exported_at : null, provenance, fingerprint, envelope };
-      this.startMerge(parsed, inboundInfo);
-      const hadWaiting = this.remoteWaitingCount() > 0;
-      this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() }, () => {
-        // Someone else's changes, merged in: they're already in the
-        // remote, so they mustn't count as waiting or be undone by "Undo
-        // all". Only re-baselined when nothing of ours was waiting --
-        // otherwise our pending changes would vanish from the count.
-        if (this.state.projectId === id && !hadWaiting) this.captureRemoteWritten();
-      });
-    } catch (e) {
-      // quiet -- see method comment
-    }
+    if (document.hidden || !this._sync) return;
+    const target = this.githubSyncTarget();
+    if (!target || !target.token) return;
+    await this._sync.poll();
   }
-  // Pushes the current working copy. GitHub's own sha-conditional PUT is
-  // what actually keeps this safe (a 409/422 means the file moved under
-  // us; it never gets silently overwritten) -- connectGithubRepo() pulls
-  // and merges the same way "Import & merge..." does, then this retries
-  // the push itself right away, rather than leaving it to the next
-  // debounced auto-push (componentDidUpdate's own
-  // maybeScheduleGithubPush would otherwise re-arm a full fresh timer,
-  // so a single conflict used to cost an entire extra debounce cycle
-  // before recovering). retryDepth caps immediate retries at 3 so a
-  // remote that's changing faster than we can catch up degrades to the
-  // normal debounce cadence instead of hammering the API in a tight loop.
-  async pushToGithub(retryDepth) {
-    try { await this._pushToGithub(retryDepth); } finally { if (!retryDepth) this.maybeQuitAfterWrite(); }
+  async pushToGithub() {
+    const sync = this.projectSync();
+    try { if (sync) await sync.writeNow(); } finally { this.maybeQuitAfterWrite(); }
   }
-  async _pushToGithub(retryDepth) {
-    if (!this.githubSyncAvailable()) return;
-    const repo = (this.state.githubRepo || '').trim();
-    if (!repo.includes('/')) return;
-    this.clearGithubPushTimer();
-    const id = this.state.projectId;
-    // What this write will hold, for "Undo all" and the waiting count
-    // once it lands (see captureRemoteWritten).
-    const writing = { ...this.state };
-    this.setState({ githubSyncStatus: 'syncing', githubSyncError: '' });
-    const path = (this.state.githubRepoPath || 'tracker.jsonl').trim();
-    const branch = (this.state.githubRepoBranch || '').trim();
-    const token = (this.state.githubTokenOverride || '').trim() || this.state.githubToken;
-    const recordsBody = this.buildSourceText('full');
-    // Tracker #133 (0b22b69e): GitHub sync now carries a real signed
-    // export envelope, the same one "Save project file..."/"Copy to
-    // clipboard" already build via buildSignedExportText -- previously
-    // GitHub sync pushed the bare records body, so any pull (background
-    // poll or reconnect) had no exported_by to show, and Merge History
-    // fell back to the generic "this browser" label for every one of
-    // them. _githubLastSyncedText intentionally keeps tracking the
-    // UNWRAPPED recordsBody, not this enveloped text -- every future
-    // edit-check compares against buildSourceText('full') directly
-    // (maybeScheduleGithubPush, and this method's own conflict-retry
-    // guard just below), and the envelope's own exported_at timestamp
-    // would otherwise make that comparison spuriously mismatch on every
-    // check, even with zero real content changes.
-    const meta = this.state.projects.find(m => m.id === this.state.projectId);
-    const envelope = await buildExportEnvelope({
-      exportedBy: this.state.identityEmail || '',
-      exportedAt: new Date().toISOString(),
-      project: meta ? meta.name : undefined,
-      tracker: 'Issues',
-      recordsBody,
-      publicKeyJwk: this.state.identityPublicKeyJwk,
-      privateKey: await this.getSigningKey()
-    });
-    const text = JSON.stringify(envelope) + '\n' + recordsBody;
-    const result = await pushGithubFile({
-      fetchImpl: fetch, repo, path, branch, token, text, sha: this._githubFileSha, singleCommit: !!this.state.githubSingleCommit || !!this._githubSquashNextWrite,
-      commitMessage: buildGithubCommitMessage(this.state.issues.length),
-      authorName: this.displayName(), authorEmail: (this.state.identityEmail && principalKind(this.state.identityEmail) === 'email') ? this.state.identityEmail : 'unknown@example.invalid'
-    });
-    if (this.state.projectId !== id) return;
-    if (result.status === 'conflict') {
-      await this.connectGithubRepo({ force: true });
-      const depth = (retryDepth || 0) + 1;
-      if (this.state.projectId === id && depth <= 3 && this.buildSourceText('full') !== this._githubLastSyncedText) await this.pushToGithub(depth);
-      return;
-    }
-    if (result.status === 'unauthorized') {
-      this.setState(this.githubUnauthorizedSyncPatch());
-      return;
-    }
-    if (result.status !== 'ok') {
-      this.setState(this.githubErrorPatch(result));
-      return;
-    }
-    this._githubFileSha = result.sha;
-    this._githubLastSyncedText = recordsBody;
-    this._githubSquashNextWrite = false;
-    this.captureRemoteWritten(writing);
-    this.setState({ githubSyncStatus: 'synced', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: Date.now() });
-  }
-  // Debounced auto-push: fires a few seconds after the exportable state
-  // (fieldDefs/issues/columnOrder, via buildSourceText) actually stops
-  // changing, rather than on every render or every keystroke.
+  // Called after every update: arms the delayed write when the project
+  // really changed (the engine ignores re-renders with nothing new).
   maybeScheduleGithubPush() {
-    if (!this.githubSyncAvailable()) return;
-    const repo = (this.state.githubRepo || '').trim();
-    if (!repo.includes('/')) return;
-    // A hidden tab's edits still get persist()'d locally (unconditional,
-    // unaffected) but don't auto-push until the tab is visible again --
-    // see onBecameVisible, which checks immediately on refocus rather
-    // than waiting for the next edit or debounce cycle.
     if (document.hidden) return;
-    const text = this.buildSourceText('full');
-    if (text === this._githubLastSyncedText) {
-      if (this._githubPushTimer) this.clearGithubPushTimer();
-      return;
-    }
-    // Only a real content change re-arms the delay -- a re-render with
-    // nothing new (the countdown's own tick, a hover) must not keep
-    // pushing the write back forever.
-    if (this._githubPushTimer && text === this._githubScheduledText) return;
-    // A write in flight is followed by a fresh check once it lands (the
-    // status change re-renders); arming now would schedule a second,
-    // redundant write of the very content being written.
-    if (this.state.githubSyncStatus === 'syncing') return;
-    // Never connected yet this session (a fresh launch, a reload): pull
-    // and merge first -- that also writes straight away if the repo has
-    // nothing yet -- rather than holding a write back that would only
-    // conflict with whatever's there.
-    if (this.state.githubSyncStatus === 'disconnected') { this.connectGithubRepo(); return; }
-    // Problems are shown, not retried on every keystroke: lost access
-    // never retries by itself, and can't-reach retries on its own
-    // schedule (see scheduleGithubRetry).
-    if (this.state.githubSyncStatus === 'error' && (this.state.githubSyncErrorKind === 'no-access' || this.state.githubSyncTokenExpired)) return;
-    if (this._githubPushTimer) clearTimeout(this._githubPushTimer);
-    // The deliberate write delay (tracker 588e4785): long enough to notice
-    // a mistake and undo it before anyone else sees it.
-    const delay = this.githubPushDebounceMs || window.__wigwagPushDebounceMs || REMOTE_WRITE_DELAY_MS;
-    this._githubScheduledText = text;
-    this.setRemoteWriteDeadline(Date.now() + delay);
-    this._githubPushTimer = setTimeout(() => {
-      this._githubPushTimer = null;
-      this._githubScheduledText = null;
-      this.setRemoteWriteDeadline(null);
-      if (document.hidden) return;
-      if (this.state.githubSyncStatus === 'syncing') { this.maybeScheduleGithubPush(); return; }
-      this.pushToGithub();
-    }, delay);
+    const sync = this.projectSync();
+    if (sync) sync.localChanged();
   }
   toggleSourceView = () => this.setState(s => ({ sourceViewOpen: !s.sourceViewOpen, copyLabel: 'Copy' }));
   closeSourceView = () => this.setState({ sourceViewOpen: false });

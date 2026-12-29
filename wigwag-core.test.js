@@ -4576,3 +4576,241 @@ test('matrixItemsFromDoc walks project history and every issue field', () => {
   const items = core.matrixItemsFromDoc(doc, 'proj');
   assert.deepStrictEqual(items.map(i => [i.scope, i.field, i.entry.id, !!i.isCommentStream]), [['project', null, 'p1', false], ['issue', 'title', 'h1', false], ['issue', 'comments', 'c1', true]]);
 });
+
+// --- One sync engine for every remote (tracker 6d5ce852, step 2) ---
+const { createProjectSync } = core;
+
+// A fake clock: timers fire only when the test advances time.
+function fakeClock() {
+  let now = 1000, seq = 0;
+  const timers = new Map();
+  return {
+    now: () => now,
+    setTimeout: (fn, ms) => { const id = ++seq; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimeout: id => timers.delete(id),
+    async advance(ms) {
+      now += ms;
+      for (const [id, t] of [...timers].sort((a, b) => a[1].at - b[1].at)) {
+        if (t.at <= now && timers.has(id)) { timers.delete(id); await t.fn(); }
+      }
+      await flush();
+    },
+    pending: () => timers.size
+  };
+}
+const flush = () => new Promise(r => setImmediate(r));
+
+// A project of numbered entries; its "file" is just the list.
+function fakeProject(entries = []) {
+  const p = {
+    entries: entries.slice(),
+    merged: [],
+    body: () => JSON.stringify(p.entries),
+    file: async () => 'HEADER\n' + JSON.stringify(p.entries),
+    async merge(text) {
+      const theirs = JSON.parse(text.split('\n').pop());
+      p.merged.push(theirs);
+      for (const e of theirs) if (!p.entries.includes(e)) p.entries.push(e);
+    },
+    snapshot: () => p.entries.slice(),
+    restore(s) { p.entries = s.slice(); },
+    entryCount: () => p.entries.length,
+    fileEntryCount: text => JSON.parse(text.split('\n').pop()).length
+  };
+  return p;
+}
+
+// A remote holding one file, with a version that changes on every write.
+function fakeRemote({ text = null } = {}) {
+  const r = {
+    text, version: text ? 'v0' : null, pulls: 0, pushes: [],
+    pullResult: null, pushResult: null,
+    async pull({ version, conditional }) {
+      r.pulls++;
+      if (r.pullResult) return r.pullResult;
+      if (r.text == null) return { status: 'not-found' };
+      if (conditional && version === r.version) return { status: 'not-modified' };
+      return { status: 'ok', text: r.text, version: r.version, etag: 'e-' + r.version };
+    },
+    async push({ text, version, squash }) {
+      if (r.pushResult) { const res = r.pushResult; r.pushResult = null; return res; }
+      if (r.text != null && version !== r.version) return { status: 'conflict' };
+      r.text = text; r.version = 'v' + (r.pushes.length + 1); r.pushes.push({ text, squash });
+      return { status: 'ok', version: r.version };
+    }
+  };
+  return r;
+}
+
+function make({ project = fakeProject(['a']), remote = fakeRemote(), delay = 40000 } = {}) {
+  const clock = fakeClock();
+  const states = [];
+  const sync = createProjectSync({ remote, project, clock, writeDelayMs: delay, retryMs: 30000, onState: s => states.push(s) });
+  return { sync, clock, project, remote, states, last: () => states[states.length - 1] };
+}
+
+test('an empty remote gets the project written straight away on connect', async () => {
+  const t = make();
+  await t.sync.connect();
+  assert.equal(t.remote.pushes.length, 1);
+  assert.equal(t.last().status, 'ok');
+  assert.equal(t.sync.waitingCount(), 0);
+});
+
+test('connecting folds the remote in, and nothing is waiting afterwards', async () => {
+  const t = make({ remote: fakeRemote({ text: 'H\n["b","c"]' }) });
+  await t.sync.connect();
+  assert.deepEqual(t.project.entries, ['a', 'b', 'c']);
+  assert.equal(t.remote.pushes.length, 0);
+  assert.equal(t.last().status, 'ok');
+});
+
+test('a change waits for the write delay, and re-renders with nothing new never push it back', async () => {
+  const t = make();
+  await t.sync.connect();
+  t.project.entries.push('b');
+  t.sync.localChanged();
+  const deadline = t.last().writeDeadline;
+  assert.equal(deadline, t.clock.now() + 40000);
+  await t.clock.advance(20000);
+  t.sync.localChanged(); // same content: no re-arm
+  assert.equal(t.last().writeDeadline, deadline);
+  assert.equal(t.sync.waitingCount(), 1);
+  await t.clock.advance(20000);
+  assert.equal(t.remote.pushes.length, 2);
+  assert.equal(t.last().writeDeadline, null);
+  assert.equal(t.sync.waitingCount(), 0);
+});
+
+test('Undo all puts back what the remote last held, and nothing is written', async () => {
+  const t = make();
+  await t.sync.connect();
+  t.project.entries.push('oops');
+  t.sync.localChanged();
+  t.sync.undo();
+  assert.deepEqual(t.project.entries, ['a']);
+  assert.equal(t.last().writeDeadline, null);
+  await t.clock.advance(60000);
+  assert.equal(t.remote.pushes.length, 1);
+});
+
+test('Write now writes at once', async () => {
+  const t = make();
+  await t.sync.connect();
+  t.project.entries.push('b');
+  t.sync.localChanged();
+  await t.sync.writeNow();
+  assert.equal(t.remote.pushes.length, 2);
+  assert.equal(t.clock.pending(), 0);
+});
+
+test('can’t reach: kept here, counted, retried every 30 s; lost access: never retried, no writes armed', async () => {
+  const t = make();
+  await t.sync.connect();
+  t.project.entries.push('b');
+  t.remote.pushResult = { status: 'error', unreachable: true, message: 'offline' };
+  await t.sync.writeNow();
+  assert.equal(t.last().errorKind, 'unreachable');
+  assert.equal(t.last().waiting, 1);
+  t.remote.pullResult = { status: 'error', unreachable: true };
+  await t.clock.advance(30000);
+  assert.ok(t.remote.pulls >= 2); // retried
+  t.remote.pullResult = { status: 'error', noAccess: true, message: 'gone' };
+  await t.clock.advance(30000);
+  assert.equal(t.last().errorKind, 'no-access');
+  const pulls = t.remote.pulls;
+  await t.clock.advance(120000);
+  assert.equal(t.remote.pulls, pulls); // never retried
+  t.project.entries.push('c');
+  t.sync.localChanged();
+  assert.equal(t.last().writeDeadline, null);
+});
+
+test('a rejected credential is lost access, with the flag set', async () => {
+  const t = make();
+  t.remote.pullResult = { status: 'unauthorized' };
+  await t.sync.connect();
+  assert.equal(t.last().errorKind, 'no-access');
+  assert.equal(t.last().tokenRejected, true);
+});
+
+test('a conflict re-reads, merges and writes again', async () => {
+  const remote = fakeRemote({ text: 'H\n["a"]' });
+  const t = make({ remote });
+  await t.sync.connect();
+  remote.text = 'H\n["a","theirs"]'; remote.version = 'v-theirs';
+  t.project.entries.push('mine');
+  await t.sync.writeNow();
+  assert.deepEqual(t.project.entries.sort(), ['a', 'mine', 'theirs']);
+  assert.ok(remote.text.includes('mine') && remote.text.includes('theirs'));
+});
+
+test('only one connect at a time', async () => {
+  const t = make({ remote: fakeRemote({ text: 'H\n[]' }) });
+  await Promise.all([t.sync.connect(), t.sync.connect(), t.sync.connect()]);
+  assert.equal(t.remote.pulls, 1);
+});
+
+test('polling picks up someone else’s write quietly, and it doesn’t count as waiting', async () => {
+  const remote = fakeRemote({ text: 'H\n["a"]' });
+  const t = make({ remote });
+  await t.sync.connect();
+  await t.sync.poll();
+  assert.equal(t.project.merged.length, 1); // not-modified: no second merge
+  remote.text = 'H\n["a","b"]'; remote.version = 'v9';
+  await t.sync.poll();
+  assert.deepEqual(t.project.entries, ['a', 'b']);
+  assert.equal(t.sync.waitingCount(), 0);
+});
+
+test('Remove from history squashes the next write only', async () => {
+  const t = make();
+  await t.sync.connect();
+  t.sync.squashNextWrite();
+  t.project.entries.push('b');
+  await t.sync.writeNow();
+  t.project.entries.push('c');
+  await t.sync.writeNow();
+  assert.deepEqual(t.remote.pushes.map(p => !!p.squash), [false, true, false]);
+});
+
+test('hasUnwritten covers a pending write and changes the remote hasn’t got', async () => {
+  const t = make();
+  await t.sync.connect();
+  assert.equal(t.sync.hasUnwritten(), false);
+  t.project.entries.push('b');
+  t.sync.localChanged();
+  assert.equal(t.sync.hasUnwritten(), true);
+  await t.clock.advance(40000);
+  assert.equal(t.sync.hasUnwritten(), false);
+});
+
+test('sync engine: while paused nothing is written; localChanged afterwards arms the write', async () => {
+  const t = make();
+  await t.sync.connect();
+  let paused = true;
+  t.project.paused = () => paused;
+  t.project.entries.push('b');
+  t.sync.localChanged();
+  assert.equal(t.last().writeDeadline, null);
+  paused = false;
+  t.sync.localChanged();
+  assert.ok(t.last().writeDeadline);
+  paused = true;
+  await t.clock.advance(40000); // the timer fires while paused: no write
+  assert.equal(t.remote.pushes.length, 1);
+  paused = false;
+  t.sync.localChanged();
+  await t.clock.advance(40000);
+  assert.equal(t.remote.pushes.length, 2);
+});
+
+test('sync engine: a read that matches what is here needs no write afterwards', async () => {
+  const project = fakeProject(['a', 'b']);
+  project.bodyOf = text => text.split('\n').pop();
+  const t = make({ project, remote: fakeRemote({ text: 'H\n["a","b"]' }) });
+  await t.sync.connect();
+  t.sync.localChanged();
+  assert.equal(t.last().writeDeadline, null);
+  assert.equal(t.remote.pushes.length, 0);
+});

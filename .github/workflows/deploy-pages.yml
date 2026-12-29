@@ -4,8 +4,7 @@ name: Deploy GitHub Pages (wigwag.work)
 # Actions-based Pages deployment (Settings -> Pages -> Source: GitHub
 # Actions) -- deliberately not "Deploy from branch", and deliberately not
 # a hand-maintained orphan/gh-pages branch either. Both of those require a
-# second, manually-synced copy of wigwag.html/bridges/wigwag-matrix-
-# host.html to stay current with main -- exactly the dual-copy staleness
+# second, manually-synced copy of wigwag.html to stay current with main -- exactly the dual-copy staleness
 # trap this project has already been burned by once (wigwag-core.js vs.
 # wigwag.html's own embedded copy). This workflow instead re-copies the
 # public-facing files fresh from main on every push, so there's nothing to
@@ -16,20 +15,14 @@ name: Deploy GitHub Pages (wigwag.work)
 # wigwag.work entirely -- still visible on github.com like any public
 # repo, just not served from the marketing domain alongside the app.
 #
-# bridges/wigwag-matrix-host.html is relocated to widget/index.html in the
-# published tree so it resolves at the clean https://wigwag.work/widget
-# URL Tom asked for; its only two relative references (../wigwag-core.js,
-# ../wigwag.html) resolve identically whether the file lives at
-# bridges/wigwag-matrix-host.html or widget/index.html -- both are
-# exactly one directory level below the published root.
-#
-# wigwag.html is ALSO copied to app/index.html, so the site can link a
-# clean https://wigwag.work/app for "open it right now, no install" --
-# on top of, not instead of, the existing wigwag.html path (left in
-# place deliberately: widget/index.html's own ../wigwag.html reference
-# depends on that path still resolving, and changing it would mean
-# touching bridges/wigwag-matrix-host.html's source just for a cosmetic
-# deploy-path preference).
+# wigwag.html is copied to app/index.html, so the site can link a clean
+# https://wigwag.work/app for "open it right now, no install", and to
+# widget/index.html, the Element widget URL (https://wigwag.work/widget).
+# The widget is the app itself (tracker 6d5ce852): it reads the room from
+# its URL and talks to Element over the widget API -- there is no host
+# page any more. Both copies sit one directory deeper than wigwag.html,
+# so each gets its own manifest.json, icons and sw.js beside it (the page
+# loads them by relative path).
 on:
   push:
     branches: [main]
@@ -62,17 +55,10 @@ jobs:
           cp icon-256.png _site/icon-256.png
           cp icon-512.png _site/icon-512.png
           cp sw.js _site/sw.js
-          cp bridges/wigwag-matrix-host.html _site/widget/index.html
-          # wigwag.html pulls manifest.json/icon-512.png/sw.js via plain
-          # relative (not rooted) paths, resolved against its own URL's
-          # directory -- so its app/index.html copy needs its own
-          # siblings of each, one directory deeper, or those three
-          # 404 silently for anyone who opens /app specifically.
-          cp wigwag.html _site/app/index.html
-          cp manifest.json _site/app/manifest.json
-          cp icon-256.png _site/app/icon-256.png
-          cp icon-512.png _site/app/icon-512.png
-          cp sw.js _site/app/sw.js
+          for dir in app widget; do
+            cp wigwag.html _site/$dir/index.html
+            cp manifest.json icon-256.png icon-512.png sw.js _site/$dir/
+          done
           # Disables GitHub's default Jekyll processing step -- without
           # this, Pages tries to run every file through Jekyll/Liquid,
           # which has no business touching a hand-built static app with

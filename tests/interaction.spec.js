@@ -3345,7 +3345,7 @@ test.describe('Share menu restructure', () => {
 
   // Live-reported (Tom): the Send button's copy still didn't work inside a
   // real embedded widget host even after granting clipboard-write at the
-  // one level wigwag controls (wigwag-matrix-host.html's own nested
+  // one level wigwag controls (the old host page's own nested
   // iframe) -- the remaining, out-of-wigwag's-control suspect is Element's
   // OWN iframe wrapping the widget, which wigwag has no way to add an
   // `allow` attribute to. document.execCommand('copy') is a real,

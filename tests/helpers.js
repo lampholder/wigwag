@@ -1154,7 +1154,7 @@ function mockGithubContentsApi(page, repo, path = 'tracker.jsonl') {
   return state;
 }
 
-// Mocks the Matrix Client-Server API endpoints wigwag-matrix-host.html's
+// Mocks the Matrix Client-Server API endpoints the direct transport's (createDirectTransport)
 // standalone transport hits (see wigwag-core.js's resolveMatrixRoomAlias/
 // fetchMatrixRoomEntries/sendMatrixEntry/probeMatrixRoomAccess). One
 // mocked room per call, matching mockGithubContentsApi's per-repo shape.
@@ -1215,7 +1215,7 @@ function mockGithubContentsApi(page, repo, path = 'tracker.jsonl') {
 // accidental creator-fallback moderator status -- pass `roomCreator: null`
 // explicitly for a test that genuinely wants to simulate no creator found.
 function mockMatrixClientApi(page, { homeserverUrl, roomId, initialEntries = [], roomName, accessDenied = false, whoamiFails = false, messagesPageSize = null, projectCreationForbidden = false, messagesReturnsProjectStateEvents = true, rejectUploadTimes = 0, seedMediaBlobs = [], powerLevels = null, layoutProposalForbidden = false, initialLayoutProposals = {}, roomCreator = '@__fixture_default_creator__:example.org', whoamiDeviceId = null } = {}) {
-  const state = { sentEntries: [], messagesCallCount: 0, pendingEntries: [] };
+  const state = { sentEntries: [], messagesCallCount: 0, pendingEntries: [], timeline: initialEntries.slice() };
   const base = homeserverUrl.replace(/\/$/, '');
   const roomPath = base + '/_matrix/client/v3/rooms/' + encodeURIComponent(roomId);
   // Real Matrix /messages only ever returns one page per call -- this mock
@@ -1245,7 +1245,16 @@ function mockMatrixClientApi(page, { homeserverUrl, roomId, initialEntries = [],
       // path from here on, same as the non-paginated branch below.
       chunk = state.pendingEntries.splice(0, state.pendingEntries.length);
     } else {
-      chunk = state.messagesCallCount === 1 ? initialEntries : state.pendingEntries.splice(0, state.pendingEntries.length);
+      // A room, not a queue: everything ever posted stays in its
+      // timeline. A read with no `from` (a fresh session) gets all of it;
+      // a read from a token gets what came after -- so a second session
+      // on the same page sees what the first one wrote.
+      state.timeline.push(...state.pendingEntries.splice(0, state.pendingEntries.length));
+      const from = new URL(route.request().url()).searchParams.get('from');
+      const at = from && /^pos-\d+$/.test(from) ? Number(from.slice(4)) : 0;
+      chunk = state.timeline.slice(at);
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chunk, end: 'pos-' + state.timeline.length }) });
+      return;
     }
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ chunk, end: 'cursor-' + state.messagesCallCount }) });
   });
@@ -1258,6 +1267,7 @@ function mockMatrixClientApi(page, { homeserverUrl, roomId, initialEntries = [],
   page.route(roomPath + '/send/work.wigwag.entry/*', async (route) => {
     const content = JSON.parse(route.request().postData());
     state.sentEntries.push(content);
+    state.pendingEntries.push({ type: 'work.wigwag.entry', content }); // a room's own events are in its timeline too
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ event_id: '$evt' + state.sentEntries.length }) });
   });
 
@@ -1380,18 +1390,49 @@ function mockMatrixClientApi(page, { homeserverUrl, roomId, initialEntries = [],
 
 // Navigates to tests/fixtures/fake-widget-host.html, a disposable stand-in
 // for a real Matrix client's widget host, which iframes
-// wigwag-matrix-host.html?widgetId=... itself and answers its Widget API
+// wigwag.html?widgetId=... itself and answers its Widget API
 // postMessage requests (see that fixture file for the protocol handling).
 // Returns nothing to poll for state -- read `window.__state` on the
 // returned page directly (`page.evaluate(() => window.__state)`), and reach
 // the tracker UI itself via page.frameLocator('#widget').
+// The widget's room writes wait out the same deliberate delay (with Undo)
+// as any remote; room tests shorten it, and the poll, to keep to their
+// own timing. Applies in every frame, so the widget's too.
+function roomTestTiming() {
+  if (window.__wigwagPushDebounceMs == null) window.__wigwagPushDebounceMs = 150;
+  if (window.__wigwagRoomPollMs == null) window.__wigwagRoomPollMs = 1000;
+}
+
 async function gotoFakeWidgetHost(page, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator, denyRoomMessage, failRoomMessage } = {}) {
+  await page.addInitScript(roomTestTiming);
   await page.addInitScript((cfg) => { window.__fakeHostConfig = cfg; }, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator, denyRoomMessage, failRoomMessage });
   await page.goto('/tests/fixtures/fake-widget-host.html');
   // The real tracker lives two iframe levels down (#widget, the MSC2762
   // host simulator, then #frame, wigwag.html itself) -- see
   // waitForBootSplashGone's own comment for why this matters.
   await waitForBootSplashGone(page.frameLocator('#widget'));
+}
+
+// The widget in a room on a mocked homeserver (h.mockMatrixClientApi,
+// set up first): the fake widget host plays Element, turning each widget
+// request into the client-server call Element makes, so a test asserts on
+// the mock's state. Replaces the retired host page's sign-in form
+// (tracker 6d5ce852). Returns the widget's frame.
+async function gotoWidgetOnHomeserver(page, { homeserver, roomId, widgetId, displayName } = {}) {
+  await page.addInitScript(roomTestTiming);
+  await page.addInitScript((cfg) => { window.__fakeHostConfig = cfg; }, { homeserver, roomId, widgetId: widgetId || 'test-widget-1', displayName: displayName || 'Test User', userId: '@test-user:example.org' });
+  await page.goto('/tests/fixtures/fake-widget-host.html');
+  const frame = page.frameLocator('#widget');
+  await waitForBootSplashGone(frame);
+  return frame;
+}
+
+// Evaluates inside the widget's own frame (wigwag.html) -- where room
+// mode's in-memory store lives (window.__wigwagRoomStorageShim).
+async function widgetEval(page, fn, arg) {
+  const frame = page.frames().find(f => /\/wigwag\.html/.test(f.url()));
+  if (!frame) throw new Error('widgetEval: no wigwag.html frame');
+  return frame.evaluate(fn, arg);
 }
 
 // Mocks the GitHub repo-metadata endpoint (GET /repos/{owner}/{repo}) that
@@ -1687,7 +1728,7 @@ async function stubRustMatrixClient(page, { homeserver, roomId, roomName = 'Room
 }
 
 module.exports = {
-  stubRustMatrixClient, sameOriginHomeserver,
+  stubRustMatrixClient, sameOriginHomeserver, gotoWidgetOnHomeserver, widgetEval,
   buildWigwagHref,
   parseWigwagHref,
   TRACKER_PATH,

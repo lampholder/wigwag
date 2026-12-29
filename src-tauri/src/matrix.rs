@@ -830,51 +830,6 @@ pub async fn matrix_cs_request(app: AppHandle, state: State<'_, MatrixState>, id
     })
 }
 
-// ---------------------------------------------------------------------
-// Room windows
-// ---------------------------------------------------------------------
-//
-// A room opens in its own desktop window running the same room bridge as
-// the Element widget (room.html, from bridges/wigwag-matrix-host.html),
-// with a transport that reads and writes through matrix_cs_request
-// above. Connecting a local project hands its signed project file to
-// that window once, through here, rather than through the URL.
-
-#[derive(Default)]
-pub struct RoomHandoffs(StdMutex<HashMap<String, String>>);
-
-#[tauri::command]
-pub fn open_room_window(
-    app: AppHandle,
-    handoffs: State<'_, RoomHandoffs>,
-    identity_id: String,
-    room_id: String,
-    room_name: String,
-    project_file: Option<String>,
-) -> Result<(), String> {
-    let mut nonce = [0u8; 12];
-    getrandom::fill(&mut nonce).map_err(err)?;
-    let token = nonce.iter().map(|b| format!("{:02x}", b)).collect::<String>();
-    if let Some(text) = project_file {
-        handoffs.0.lock().unwrap().insert(token.clone(), text);
-    }
-    let query: String = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("desktopIdentity", &identity_id)
-        .append_pair("roomId", &room_id)
-        .append_pair("handoff", &token)
-        .finish();
-    let label = format!("room-{}", token);
-    let url = tauri::WebviewUrl::App(format!("room.html?{}", query).into());
-    crate::build_wigwag_window(&app, label, url, format!("Wigwag — {}", room_name)).map_err(err)?;
-    Ok(())
-}
-
-// The room window takes its project file (if any) exactly once.
-#[tauri::command]
-pub fn take_room_handoff(handoffs: State<'_, RoomHandoffs>, token: String) -> Option<String> {
-    handoffs.0.lock().unwrap().remove(&token)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

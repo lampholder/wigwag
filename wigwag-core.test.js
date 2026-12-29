@@ -2343,7 +2343,7 @@ test('locality invariant: buildSourceText never emits a wigwag.merge record, eve
   assert.equal(text.includes('wigwag.merge'), false);
 });
 
-// --- Matrix backend adapter (consumed by wigwag-matrix-host.html, never
+// --- Matrix backend adapter (consumed by the room connection, never
 // by wigwag.html itself -- see the "wigwag as a Matrix widget" plan) ---
 
 test('matrixEventContentFromEntry / entryFromMatrixEvent: round-trips an issue-scope, a project-scope, and a comment entry', () => {
@@ -5028,4 +5028,55 @@ test('room connection: an entry that arrives while a write is going out is still
   const after = await remote.pull({ version: pushed.version, conditional: true });
   assert.equal(after.status, 'ok');
   assert.ok(after.text.includes('Theirs'));
+});
+
+test('room connection: two snapshot writes for one project at once upload once', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1), roomEntry('p1', 'i1', 'title', 'h1', 'First', 2)] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  await Promise.all([conn.snapshotNow('p1'), conn.snapshotNow('p1')]);
+  assert.equal(room.uploads.length, 1);
+  assert.equal(room.manifests.length, 1);
+});
+
+test('room connection: a project’s first write into the room is a snapshot, however small', async () => {
+  const room = fakeRoom({ events: [] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  const items = [{ scope: 'project', entry: { id: 'n1', field: core.PROJECT_NAME_FIELD_ID, value: 'Tiny', sortKey: 1 }, projectId: 'p9' }, { scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 't1', value: 'One', sortKey: 2 }, projectId: 'p9' }];
+  const file = await core.buildWigwagSnapshotFile(items, { projectId: 'p9', fieldDefs: {} });
+  const r = await conn.remoteFor('p9').push({ text: file });
+  assert.equal(r.status, 'ok');
+  assert.equal(room.uploads.length, 1);
+  assert.equal(room.sent.length, 0);
+});
+
+test('room connection: a poll rewrites an original-format snapshot with nobody editing', async () => {
+  const items = [{ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Old', sortKey: 1 }, projectId: 'p1' }];
+  const payload = new TextEncoder().encode(JSON.stringify(items.map(core.matrixEventContentFromEntry)));
+  const { ciphertext, encryption } = await core.encryptSnapshotPayload(payload);
+  const manifest = core.matrixEventContentFromSnapshotManifest({ projectId: 'p1', snapshotId: 's0', cutoffSortKey: 1, mxc: 'mxc://x/old', size: ciphertext.length, encryption, createdAt: Date.now() });
+  const room = fakeRoom({ events: [{ type: core.WIGWAG_MATRIX_SNAPSHOT_TYPE, content: manifest }], media: { 'mxc://x/old': ciphertext } });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  assert.equal(room.manifests.length, 0);
+  await conn.poll();
+  assert.equal(room.manifests.length, 1);
+  assert.equal(room.manifests[0].format, core.WIGWAG_SNAPSHOT_FORMAT);
+  await conn.poll();
+  assert.equal(room.manifests.length, 1);
+});
+
+test('room connection: a snapshot that arrives after its project’s index event is still read in', async () => {
+  const room = fakeRoom({ events: [] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  const items = [{ scope: 'project', entry: { id: 'n1', field: core.PROJECT_NAME_FIELD_ID, value: 'Late Snapshot', sortKey: 1 }, projectId: 'p5' }];
+  const file = await core.buildWigwagSnapshotFile(items, { projectId: 'p5', fieldDefs: {} });
+  const { ciphertext, encryption } = await core.encryptSnapshotPayload(new TextEncoder().encode(file));
+  room.media['mxc://x/late'] = ciphertext;
+  await conn.ingest([{ type: core.WIGWAG_MATRIX_PROJECT_STATE_TYPE, state_key: 'p5', content: core.matrixStateEventContentFromProjectCreation({ createdAt: new Date().toISOString(), createdBy: '@a:x' }) }]);
+  assert.notEqual(conn.projects().find(p => p.id === 'p5').label, 'Late Snapshot');
+  await conn.ingest([{ type: core.WIGWAG_MATRIX_SNAPSHOT_TYPE, content: core.matrixEventContentFromSnapshotManifest({ projectId: 'p5', snapshotId: 's1', cutoffSortKey: 1, mxc: 'mxc://x/late', size: ciphertext.length, encryption, createdAt: Date.now(), format: core.WIGWAG_SNAPSHOT_FORMAT }) }]);
+  assert.equal(conn.projects().find(p => p.id === 'p5').label, 'Late Snapshot');
 });

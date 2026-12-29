@@ -486,7 +486,7 @@ function reconcileColumnOrder(override, fieldDefs, hiddenFieldIds) {
 const FORMAT_VERSION = 2;
 // Optional storage namespace (tracker #149's storage-models framework --
 // wigwag issue f6b39bf0, "Room Scoped Widget Mode"): an embedder
-// (wigwag-matrix-host.html) can load this file with
+// (the retired widget host page) could load this file with
 // ?storageNamespace=<id> so this instance's own localStorage keys are
 // entirely distinct from any other instance sharing this browser origin
 // -- a different Matrix room, a plain local/Tauri use, whatever. Generic
@@ -2533,7 +2533,7 @@ function textFromBase64(b64) { return new TextDecoder().decode(bytesFromBase64(b
 // A signed entry's `email` is really the author's *principal*: the
 // canonical, stable, human-readable identifier they act under. For a
 // locally-configured identity that's an email address; for a
-// Matrix-originated identity (see wigwag-matrix-host.html) it's a Matrix
+// Matrix-originated identity (see the room connection) it's a Matrix
 // user id, mirrored into the same `email` slot since the signed payload's
 // field set is fixed and an unsigned attribution field would be
 // forgeable. The two are unambiguously distinguishable: an MXID is always
@@ -6367,8 +6367,8 @@ function computeAffordanceFade(width) {
 }
 
 // --- Matrix backend adapter -------------------------------------------
-// Consumed by wigwag-matrix-host.html (a separate, non-bundled file --
-// see the "wigwag as a Matrix widget" plan), never by wigwag.html itself.
+// Used by the room connection (createRoomConnection, below), which
+// wigwag.html runs in the widget and on desktop (tracker 6d5ce852).
 // wigwag's own append-only signed-history model maps directly onto
 // Matrix's TIMELINE (regular room events), not state events: each
 // history/comment entry becomes one room event, so there is no chunking/
@@ -6449,7 +6449,7 @@ function entryFromMatrixEvent(rawEvent) {
 // carries no authoritative data of its own; a project's name/fields/
 // issues are still derived purely from its signed timeline entries, same
 // as ever). Backward compatibility for every room that predates this
-// event type lives in discoverProjects (wigwag-matrix-host.html), not
+// event type lives in discoverProjects (the room connection), not
 // here: a project already evidenced by real timeline entries is never
 // gated retroactively.
 const WIGWAG_MATRIX_PROJECT_STATE_TYPE = 'work.wigwag.project';
@@ -6639,7 +6639,7 @@ function isModeratorForStateEvent(powerLevelsContent, userId, eventType, roomCre
 // rate limiter this incident actually hit. Confirmed via MSC4039 ("Access
 // the Content repository with the Widget API") that the widget transport
 // can reach the media repo too, not just the direct transport -- see
-// wigwag-matrix-host.html's uploadSnapshotBlob/downloadSnapshotBlob.
+// the room connection's uploadSnapshotBlob/downloadSnapshotBlob.
 //
 // Encryption follows Matrix's own established EncryptedFile convention
 // (the same shape Element already uses for encrypted images/files in
@@ -6875,7 +6875,7 @@ async function resolveSnapshotPayload(manifest, { downloadFn }) {
 // entryFromMatrixEvent already produces, just uniformly flattened. Used
 // wherever a caller needs to reason about individual entries directly
 // (e.g. filtering out ones a found snapshot already covers, see
-// createMatrixBridge's own connect() in wigwag-matrix-host.html) rather
+// createMatrixBridge's own connect() in the room connection) rather
 // than feeding raw events straight into hydrateProjectFromMatrixTimeline.
 function decodeAllMatrixEntryItems(rawEvents) {
   const items = [];
@@ -6905,7 +6905,7 @@ function decodeAllMatrixEntryItems(rawEvents) {
 // projectName/projectNotes/projectComments are not represented in the
 // Matrix event shape at all yet -- a deliberate v1 gap, not an oversight
 // (see the "wigwag as a Matrix widget" plan): the caller
-// (wigwag-matrix-host.html) already knows which Matrix room maps to
+// (the room connection) already knows which Matrix room maps to
 // which local project id from its own bootstrap, independent of
 // anything in the timeline, so projectName is accepted as a
 // caller-supplied override here rather than derived.
@@ -6978,7 +6978,7 @@ function hydrateProjectFromMatrixTimeline(rawEvents, opts) {
   // entry for them happened to already exist in the room's raw timeline,
   // which is exactly the assumption that made it unsafe to ever stop
   // PUSHING those entries (see pushNewLocalEntries's own comment in
-  // wigwag-matrix-host.html) -- this closes that gap for good.
+  // the room connection) -- this closes that gap for good.
   const ensuredFieldDefs = ensureTimestampFieldDefs(ensureCommentsFieldDef(fallbackFieldDefs || {}));
   const backfilledProjectHistory = backfillProjectHistory(ensuredFieldDefs, projectHistory);
   const fieldDefs = deriveFieldDefs(backfilledProjectHistory);
@@ -6995,7 +6995,7 @@ function hydrateProjectFromMatrixTimeline(rawEvents, opts) {
   };
 }
 
-// Direct Matrix Client-Server API helpers -- wigwag-matrix-host.html's
+// Direct Matrix Client-Server API helpers -- the room connection's
 // own standalone-mode transport (a personal access token, same shape as
 // GitHub sync's own personal-token model, not a widget concept at all).
 // Same discipline as pullGithubFile/pushGithubFile/probeGithubRepoAccess:
@@ -7020,7 +7020,7 @@ async function resolveMatrixRoomAlias({ fetchImpl, homeserverUrl, accessToken, a
 // whatever the homeserver's own default is (often small; a caller that
 // needs a real room's full history should pass an explicit limit and loop
 // on `end` until a call returns an empty chunk, see createDirectTransport's
-// own pullInitial in wigwag-matrix-host.html).
+// own pullInitial in the room connection).
 async function fetchMatrixRoomEntries({ fetchImpl, homeserverUrl, accessToken, roomId, from, dir, limit }) {
   try {
     // work.wigwag.project (a state event) rides this same type-filtered
@@ -7052,7 +7052,7 @@ async function fetchMatrixRoomEntries({ fetchImpl, homeserverUrl, accessToken, r
 //
 // Retries on 429 (M_LIMIT_EXCEEDED) -- tracker #149, live-reported: bulk-
 // adopting a large imported project (createMatrixBridge's
-// adoptLocalProjects, wigwag-matrix-host.html) sends one PUT per history
+// adoptLocalProjects, the room connection) sends one PUT per history
 // entry in a tight loop with no pacing, which real homeservers rate-limit
 // under real-world burst volume. Before this fix, a 429 was treated as a
 // terminal error -- the entry was silently dropped (visible live as two
@@ -7936,7 +7936,7 @@ function createWidgetTransport({ widgetId, roomId, deviceId }) {
           try {
             const snapResult = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_SNAPSHOT_TYPE, room_ids: [roomId], limit: WIDGET_PAGE_LIMIT, since: readCursor });
             events.push(...((snapResult && snapResult.events) || []));
-          } catch (e) { console.warn('[wigwag-matrix-host] snapshot read_events failed (non-fatal):', e.message); }
+          } catch (e) { console.warn('[wigwag-widget] snapshot read_events failed (non-fatal):', e.message); }
           // Layout proposal (tracker #169/4f07e72b) -- Live-reported
           // (Tom, 2026-10-02): a fresh RELOAD still didn't pick up a
           // genuinely new layout proposal, proving the problem was
@@ -7959,7 +7959,7 @@ function createWidgetTransport({ widgetId, roomId, deviceId }) {
           try {
             const layoutResult = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_LAYOUT_PROPOSAL_TYPE, room_ids: [roomId], limit: WIDGET_PAGE_LIMIT, since: readCursor });
             events.push(...((layoutResult && layoutResult.events) || []));
-          } catch (e) { console.warn('[wigwag-matrix-host] layout-proposal read_events failed (non-fatal):', e.message); }
+          } catch (e) { console.warn('[wigwag-widget] layout-proposal read_events failed (non-fatal):', e.message); }
           // Project index -- Live-reported (Tom, 2026-10-03): the one
           // type deliberately left on this 5s poll when the three above
           // were fixed, since it wasn't part of that bug report; turned
@@ -7977,7 +7977,7 @@ function createWidgetTransport({ widgetId, roomId, deviceId }) {
           try {
             const projectResult = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_PROJECT_STATE_TYPE, room_ids: [roomId], limit: WIDGET_PAGE_LIMIT, since: readCursor });
             events.push(...((projectResult && projectResult.events) || []));
-          } catch (e) { console.warn('[wigwag-matrix-host] project-index read_events failed (non-fatal):', e.message); }
+          } catch (e) { console.warn('[wigwag-widget] project-index read_events failed (non-fatal):', e.message); }
         }
         return { status: 'ok', events: dedupeNew(events) };
       } catch (e) {
@@ -8310,10 +8310,12 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
     }
     return ids;
   }
+  const snapshotRead = new Set();   // projects whose snapshot has been read in
   async function resolveSnapshot(projectId, manifest) {
     if (!manifest || deleted.has(projectId)) return null;
     const resolved = await resolveSnapshotPayload(manifest, { downloadFn: transport.downloadSnapshotBlob });
     if (!resolved) return null;
+    snapshotRead.add(projectId);
     lastSnapshot.set(projectId, { count: resolved.items.length, at: manifest.createdAt || c.now() });
     if (manifest.format !== WIGWAG_SNAPSHOT_FORMAT) legacySnapshot.add(projectId);
     return { cutoffSortKey: manifest.cutoffSortKey, items: resolved.items };
@@ -8374,7 +8376,10 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
     }
     const power = await withWidgetRetries(() => transport.getPowerLevels(), r => r.status === 'ok' && r.content);
     if (power.status === 'ok' && power.content) extra.push({ type: 'm.room.power_levels', state_key: '', content: power.content });
-    events = snapshotItems.concat(tail).map(wrap).concat(stateEvents).concat(extra);
+    // Room state pushed live while this was reading (power levels, a
+    // layout proposal) is newer than what was read: kept, after it.
+    const pushedDuring = events.filter(ev => ev && ev.state_key !== undefined && ev.type !== WIGWAG_MATRIX_ENTRY_TYPE && ev.type !== WIGWAG_MATRIX_SNAPSHOT_TYPE);
+    events = snapshotItems.concat(tail).map(wrap).concat(stateEvents).concat(extra).concat(pushedDuring);
     roomName = await transport.getRoomName();
     for (const p of projects()) bump(p.id);
     return { status: 'ok', projects: projects(), legacyDefaultProjectId };
@@ -8389,13 +8394,16 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
       if (!deleted.has(id)) { deleted.add(id); projectsChanged = true; }
     }
     events = events.filter(ev => !isDeletedEntryEvent(ev)).concat(newEvents.filter(ev => !isDeletedEntryEvent(ev)));
-    // A project seen for the first time: bring in its latest snapshot.
     const manifests = findLatestSnapshotManifests(events);
+    // A project seen for the first time -- or one whose snapshot only
+    // arrives now (its index event came first): bring the snapshot in.
+    const newManifestFor = new Set(newEvents.filter(ev => ev && ev.type === WIGWAG_MATRIX_SNAPSHOT_TYPE && ev.content).map(ev => ev.content.projectId));
     for (const p of projects()) {
-      if (before.has(p.id)) continue;
-      projectsChanged = true;
+      const isNew = !before.has(p.id);
+      if (isNew) projectsChanged = true;
+      if (!isNew && !(newManifestFor.has(p.id) && !snapshotRead.has(p.id))) continue;
       const snap = await resolveSnapshot(p.id, manifests.get(p.id));
-      if (snap) events = events.concat(snap.items.map(wrap));
+      if (snap) { events = events.concat(snap.items.map(wrap)); if (!isNew) projectsChanged = true; }
     }
     const touched = [...projectIdsIn(newEvents)].filter(id => !deleted.has(id));
     touched.forEach(bump);
@@ -8408,6 +8416,13 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
     if (stopped) return;
     const result = await transport.pullMore();
     if (result.status === 'ok') await ingest(result.events || []);
+    // Snapshots are checked on every tick, not only after a write: a
+    // quiet project still gets its age snapshot, and an original-format
+    // one is rewritten as a .wigwag file without anyone editing it.
+    for (const p of projects()) {
+      if (stopped || deleted.has(p.id)) continue;
+      try { await snapshotIfDue(p.id); } catch (e) { /* next tick */ }
+    }
   }
   // State pushed live by the widget: power levels, the room creator,
   // layout proposals and the project index.
@@ -8439,7 +8454,16 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
   // A snapshot: the project's whole history as one .wigwag file, so a
   // later reader (or a member who joined after the entries were sent)
   // needs only that and anything newer.
-  async function writeSnapshot(projectId, signing) {
+  // One snapshot write per project at a time: a second call while one is
+  // going out waits for it rather than uploading a duplicate.
+  const snapshotInFlight = new Map();
+  function writeSnapshot(projectId, signing) {
+    if (snapshotInFlight.has(projectId)) return snapshotInFlight.get(projectId);
+    const p = writeSnapshotOnce(projectId, signing).finally(() => snapshotInFlight.delete(projectId));
+    snapshotInFlight.set(projectId, p);
+    return p;
+  }
+  async function writeSnapshotOnce(projectId, signing) {
     const doc = remoteDoc(projectId);
     const items = matrixItemsFromDoc(doc, projectId).filter(item => !isUniversallyDerivedBackfillItem(item));
     if (!items.length) return { status: 'ok' };
@@ -8461,7 +8485,9 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
     const count = matrixItemsFromDoc(remoteDoc(projectId)).length;
     if (!lastSnapshot.has(projectId)) lastSnapshot.set(projectId, { count: 0, at: c.now() });
     const last = lastSnapshot.get(projectId);
-    if (count - last.count >= ROOM_SNAPSHOT_STALE_ENTRIES || c.now() - last.at >= ROOM_SNAPSHOT_MAX_AGE_MS) return writeSnapshot(projectId, signing);
+    // (A test can shrink the age floor; nothing else sets this.)
+    const maxAge = (typeof window !== 'undefined' && window.__wigwagSnapshotMaxAgeMsOverride) || ROOM_SNAPSHOT_MAX_AGE_MS;
+    if (count - last.count >= ROOM_SNAPSHOT_STALE_ENTRIES || c.now() - last.at >= maxAge) return writeSnapshot(projectId, signing);
     return { status: 'ok' };
   }
   const failure = result => ({
@@ -8487,10 +8513,13 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
         const startVersion = versions.get(projectId) || 0;
         const known = remoteEntryKeys(projectId);
         const toSend = matrixItemsFromWigwagFile(text, projectId).filter(item => !isUniversallyDerivedBackfillItem(item) && !known.has(roomEntryKey(item.entry)));
-        if (toSend.length >= ROOM_SNAPSHOT_BURST_ENTRIES) {
-          // A burst (an import, a big paste) goes as one snapshot rather
-          // than a flood of events the homeserver would rate-limit.
-          events = events.concat(toSend.map(wrap));
+        // A burst (an import, a big paste) goes as one snapshot rather than
+        // a flood of events the homeserver would rate-limit -- and so does
+        // a project's first write into the room, whatever its size, so a
+        // later reader always finds it (and its name) in one place.
+        const roomHasNone = !matrixItemsFromDoc(remoteDoc(projectId)).some(item => item.entry.origin !== 'legacy-backfill');
+        if (toSend.length >= ROOM_SNAPSHOT_BURST_ENTRIES || (toSend.length && roomHasNone)) {
+          events = events.concat(toSend.map(item => wrap({ ...item, projectId })));
           const r = await writeSnapshot(projectId, signing);
           if (r.status !== 'ok') { events = events.filter(ev => !toSend.some(item => ev.content && ev.content.entry === item.entry)); return failure(r); }
         } else {
@@ -8525,6 +8554,7 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
     roomId, legacyDefaultProjectId,
     connect, poll, ingest, remoteFor, projects, remoteEntryKeys, projectFile,
     deletedProjectIds: () => [...deleted],
+    snapshotNow: (projectId, signing) => writeSnapshot(projectId, signing),
     get roomName() { return roomName; },
     get matrixUserId() { return matrixUserId; },
     get deviceId() { return matrixDeviceId; },
@@ -8583,9 +8613,9 @@ const WigwagCoreExports = {
 // wigwag.html's whole point is being one self-contained, offline-capable
 // file -- an external file reference was never an option there, and that
 // tradeoff is unrelated to this branch. This one IS meant for a plain
-// <script> tag: wigwag-matrix-host.html (see the "wigwag as a Matrix
-// widget" plan) is a separate, non-portable, always-online file with no
-// such constraint, so it can include this file directly rather than
+// <script> tag: the retired widget host page (tracker 6d5ce852) was a
+// separate, non-portable, always-online file with no such constraint, so
+// it could include this file directly rather than
 // needing a THIRD hand-copied mirror. Existing require() consumers
 // (wigwag-cli.js, wigwag-agent.js, wigwag-file-store.js, wigwag-core.test.js)
 // are unaffected -- module.exports is still set exactly as before.

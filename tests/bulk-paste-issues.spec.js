@@ -157,9 +157,7 @@ test.describe('Bulk-link issues from a multi-line paste', () => {
 
   test('the widget variant collapses to a single-row summary clause with inline Cancel/Add, and its popover shows the itemised breakdown', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#frame')).toBeVisible();
-    const frame = widget.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
 
     await frame.locator('body').click();
     await h.pasteMultilineIntoAddItem(page, ['Widget line one', 'Widget line two', 'Widget line three']);

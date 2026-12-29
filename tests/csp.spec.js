@@ -55,15 +55,12 @@ test.describe('Content-Security-Policy (web build)', () => {
   test('the built pages carry the policy, and the desktop bundle carries its own variant', async () => {
     const root = path.join(__dirname, '..');
     const app = fs.readFileSync(path.join(root, 'wigwag.html'), 'utf8');
-    const host = fs.readFileSync(path.join(root, 'bridges/wigwag-matrix-host.html'), 'utf8');
     const policyOf = html => (html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/) || [])[1] || '';
     const scriptSrc = policy => (policy.split(';').map(d => d.trim()).find(d => d.startsWith('script-src')) || '');
-    // The host page isn't generated, so its policy must be exactly what a rebuild writes.
-    expect(csp.withCsp(host, csp.hostPolicy)).toBe(host);
     // The app's policy also covers scripts that live inside the bundled
     // template (the app factory) and the macro sandbox's runner.
     const runnerHash = csp.scriptHash(fs.readFileSync(path.join(root, 'src/macro-sandbox-runner.js'), 'utf8'));
-    for (const [html, extra] of [[app, [runnerHash]], [host, []]]) {
+    for (const [html, extra] of [[app, [runnerHash]]]) {
       const src = scriptSrc(policyOf(html));
       expect(policyOf(html).startsWith("default-src 'none';")).toBe(true);
       for (const hash of csp.inlineScriptHashes(html).concat(extra)) expect(src).toContain(hash);

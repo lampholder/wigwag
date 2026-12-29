@@ -96,4 +96,18 @@ test.describe('Desktop: a project in a Matrix room, in this window', () => {
     const roomIds = (stored.milestones || stored.projects || []).filter(m => m.room && m.room.roomId).map(m => m.id).sort();
     expect(roomIds).toEqual(['room-proj-one', 'room-proj-two']);
   });
+
+  test('a room this account can\u2019t read says so in the connect dialog, and nothing changes', async ({ page, baseURL }) => {
+    h.mockMatrixClientApi(page, { homeserverUrl: hsFor(baseURL), roomId: ROOM_ID, accessDenied: true });
+    await h.gotoTracker(page);
+    await h.openProjectPanel(page);
+    await h.selectProjectPanelSection(page, 'where');
+    await page.locator('[data-testid=where-connect-room-btn]').click();
+    await page.locator('[data-testid=room-connect-room]').first().click();
+    await page.locator('[data-testid=room-connect-btn]').click();
+    await expect(page.locator('[data-testid=room-connect-error]')).toContainText('Couldn\u2019t open the room', { timeout: 15000 });
+    await expect(page.locator('[data-testid=room-connect-modal]')).toHaveCount(1);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1') || '{}'));
+    expect((stored.milestones || []).some(m => m.room)).toBe(false);
+  });
 });

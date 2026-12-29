@@ -975,7 +975,7 @@ Tracker #149 (29e719c1): a signed entry's `email` is the author's
 **principal** — a canonical, stable, human-readable identifier they act
 under — not necessarily a literal email address. For a locally-configured
 identity that's an email address; for an identity originating from the
-Matrix widget (`wigwag-matrix-host.html`) it's a Matrix user id (e.g.
+Matrix widget or a desktop Matrix sign-in it's a Matrix user id (e.g.
 `@tom:lant.uk`), mirrored into the same `email` slot rather than added as
 a new field: the signed payload's field set is fixed, and an *unsigned*
 attribution field would be forgeable in exactly the way everything else on
@@ -1195,19 +1195,21 @@ against the issue's own real, redaction-respecting history. The Merge
 History project-panel section (see below) is what actually renders this
 log.
 
-## Matrix room backing (`wigwag-matrix-host.html`)
+## Matrix room backing
 
-Tracker #147 (320b4b08): a separate, non-bundled container bridges a
-Matrix room's own timeline into wigwag.html. wigwag.html's Room Scoped
-Widget Mode footprint is deliberately tiny and Matrix-agnostic — it knows
-nothing about Matrix, only "a parent frame may answer a small handshake
-and service some storage keys for me" (see "Room Scoped Widget Mode: a
-storage substrate, not a storage location" below) — but it is not zero,
-since an earlier version of this design was ("no changes to wigwag.html at
-all," via shared same-origin localStorage). That changed for a real
-reason: see below. Every wigwag history
-entry — issue-level, project-level, or a comment-stream entry — becomes
-one Matrix room (timeline) event of type `work.wigwag.entry`:
+Tracker #147 (320b4b08), reworked by 6d5ce852: a Matrix room can hold
+projects. One room connection (`createRoomConnection`, wigwag-core.js)
+reads the room, discovers its projects, and is a remote for the same sync
+engine GitHub uses (`createProjectSync`): a project's content in the room
+is read as a `.wigwag` file, and writing sends only the entries the room
+hasn't got. It talks to Matrix through one of two thin transports, also in
+wigwag-core.js: the Widget API (`createWidgetTransport`, when Element loads
+wigwag.html itself as the room's widget) or the Client-Server API
+(`createDirectTransport`, which on desktop goes through the Rust Matrix
+client's `matrix_cs_request` -- the page never holds the access token).
+There is no separate host page any more. Every wigwag history entry --
+issue-level, project-level, or a comment-stream entry -- becomes one Matrix
+room (timeline) event of type `work.wigwag.entry`:
 
 ```json
 {
@@ -1309,13 +1311,11 @@ Each discovered project's label prefers its own real derived name
 (`deriveProjectName`, see "A project's name is also derived from a log"
 above) computed from that project's own project-scope entries in the
 pulled timeline; a project with no rename entry of its own yet falls back
-to a generic `Project <short-id>` label until it gets one. `createMatrixBridge`'s
-public interface is split into `connect()` (probe the room, fetch the
-project index, pull history, run discovery) and
-`openAll(projects, defaultProjectId)` (bootstrap and bridge *every*
-discovered project, then pin the local "active" one to whichever is meant
-to be shown first — tolerating `projects: []` cleanly for the empty-room
-case). There is deliberately no "which project would you like to open?"
+to a generic `Project <short-id>` label until it gets one. The room
+connection's `connect()` probes the room, fetches the project index,
+pulls history and runs discovery; every discovered project is then
+available (`projects()`), tolerating none at all cleanly for the
+empty-room case. There is deliberately no "which project would you like to open?"
 prompt for an already-existing set: the room's own data already tells you
 everything that exists, so every discovered project is bootstrapped and
 immediately available through wigwag.html's own switcher (left fully live
@@ -1328,36 +1328,25 @@ prefer) — a future refinement could remember per-viewer "last looked at"
 instead, the same way wigwag.html's own `lastActiveProjectByIdentity`
 already does across identity switches.
 
-**Creating a project, and what happens on rejection.** `adoptLocalProjects`
-(any not-yet-bridged project this browser holds locally — an import, "+
-New project", or wigwag.html's own delete-fallback) now calls
-`transport.createProject(projectId)` *before* bridging anything. Only on
-success does the project get pushed/bootstrapped as before. On rejection
-(a non-moderator, a real 403) the optimistically-created local project is
-rolled back — removed from `PROJECTS_KEY`'s milestone list, which notifies
-the iframe via the existing `wigwag:storage-changed` mechanism — and a
-distinct `wigwag:room-write-rejected` message (`{projectId, reason}`)
-tells wigwag.html to show a real, human-readable error. This is the second
-half of the double-send incident's own lesson: a rejected or failed write
-must never look like it succeeded. wigwag.html shows this both as a
-dismissible banner (an existing project's own "+ New project" rejected)
-and inline on the empty-room screen itself (the first project rejected).
+**Creating a project, and what happens on rejection.** Adding a project
+to a room (a new or imported project in the widget, or connecting one on
+desktop) calls the room connection's `createProject(projectId)` -- the
+project-index state event above -- *before* anything is written. Only on
+success does the engine write the project in (as one snapshot: a whole
+project is a burst). On rejection (a non-moderator, a real 403) the
+widget's optimistically-created project is rolled back and a real,
+human-readable error is shown -- as a dismissible banner, or inline on the
+empty-room screen for the first project; on desktop the connect dialog
+says why. A rejected or failed write must never look like it succeeded.
 
-**Widget mode has no local-only/private project concept.** Tauri/browser
-wigwag.html is organized around *identity* as the container -- you can
+**Widget mode has no local-only/private project concept.** The desktop
+and web app are organized around *identity* as the container -- you can
 hold several, and a project with no `identityId` ("Shared with you") is a
-real, meaningful holding state waiting for you to attribute it to one.
-Widget mode is organized around the *room* instead: there is exactly one
-(auto-bootstrapped) identity, so that limbo state has no reason to exist.
-Any project this browser comes to hold locally while connected --
-imported, created via "+ New project", or produced by wigwag.html's own
-delete-fallback (auto-creating a blank project when the last one is
-deleted) -- is adopted unconditionally: `createMatrixBridge` tracks a
-*set* of bridged project ids rather than one, and a `wigwag:local-write`
-message for `PROJECTS_KEY` (see below) triggers `adoptLocalProjects()`,
-which normalizes the new project's `identityId` (see identity, below) and
-bulk-pushes its existing history to the room tagged with its own id,
-preserving each entry's real original signature/authorship.
+real holding state waiting for you to attribute it to one. The widget is
+organized around the *room* instead: there is exactly one identity (the
+Matrix user's), so that state has no reason to exist, and any project the
+widget comes to hold -- imported, created via "+ New project", or the
+blank one made when the last is deleted -- goes into the room.
 
 **Room Scoped Widget Mode: a storage substrate, not a storage location.**
 This is a permanent architectural commitment, not a bug fix — see
@@ -1366,8 +1355,8 @@ vs User Scoped Local Mode") for the full framework, and Tom's own words on
 the requirement (`f6b39bf0`/`#153`): *"the objective of room scoped widget
 mode is that all the data lives securely managed under the same conditions
 as in the room. Decrypting and storing in local browser storage managed by
-the wigwag client is a fail."* An earlier version of this file relied on
-wigwag.html and this page sharing the SAME real browser localStorage
+the wigwag client is a fail."* An earlier version relied on
+wigwag.html and its old host page sharing the SAME real browser localStorage
 (same-origin parent/iframe pairs share it natively) and closed a
 subsequent cross-room leak by *namespacing* that shared storage
 (`storageNamespacePrefix()`/`?storageNamespace=`) — both are gone now,
@@ -1402,46 +1391,21 @@ by any of this in either mode — the project *index* (which ids exist,
 which is active) was never part of #187's scope, only the per-project
 document and its merge log were.
 
-wigwag.html and this page talk over a small `postMessage` protocol instead
-of shared storage:
+There is no host page (tracker 6d5ce852): wigwag.html, loaded by Element
+as the widget, runs the room connection itself and seeds the shim from the
+room before `runBootSequence()` runs (`roomModeBootstrapping` holds a
+loading screen meanwhile, rather than booting against an empty shim and
+creating a phantom blank project -- the "placeholder pollution" failure).
+Cross-room isolation is structural: each widget instance has its own
+private in-memory `Map`, existing only for that one page, so two rooms'
+content can never meet.
 
-- `wigwag:hello` (iframe → host, once at boot, only when
-  `window.parent !== window` and the URL carries no legacy
-  `?storageNamespace=` — see the migration note below): "is a Room Scoped
-  Widget Mode host listening?"
-- `wigwag:hello-ack` (host → iframe): `{ capabilities: { mode: 'room',
-  multiIdentity: false, sharedProjectContext: true }, snapshot: {
-  <PROJECTS_KEY/docKey(id) → JSON string>, ... }, matrixUserId,
-  fallbackDisplayName }`. By the time a real connection's iframe sends
-  `wigwag:hello`, this file's own `openAll()` has already fully populated
-  its own in-memory `localStorage` shim (same shim mechanism, mirrored on
-  this side — see `window.__wigwagHostStorage`, exposed read-only for test
-  introspection only), so the ack answers immediately with the current,
-  complete snapshot — no further round-trip needed for it.
-  `wigwag.html`'s constructor defers its whole boot sequence
-  (`runBootSequence()`) until this ack arrives (`roomModeBootstrapping`
-  state, a small loading screen), rather than running it against an empty
-  shim and bootstrapping a phantom blank project/identity (the
-  "placeholder pollution" failure mode).
-- `wigwag:local-write` (iframe → host): `{ key, newValue }` — a local edit
-  to push to Matrix. This file's `onFrameMessage` applies it to its own
-  shim and reacts exactly like the old `storage`-event listener did
-  (`adoptLocalProjects()` for `PROJECTS_KEY`, `pushNewLocalEntries(id)` for
-  a bridged project's `docKey`).
-- `wigwag:storage-changed` (host → iframe): `{ key, newValue }` — a remote
-  (or another locally-adopted project's) change to apply. The iframe's
-  shim updates its own map and dispatches a **real `StorageEvent`** shaped
-  exactly like the native cross-tab one — wigwag.html's existing
-  `_onStorageEvent` needs zero changes to handle it.
-
-Cross-room isolation now falls out structurally, not from namespacing:
-each room's bridge instance (this file) and each widget's iframe
-(wigwag.html) get their own private in-memory `Map`, existing only for
-that one page/connection — there is no shared bucket for two rooms'
-content to ever collide in, so the `MATRIX_BRIDGED_ROOMS_KEY` registry
-this session's first fix introduced is gone too (it solved exactly the
-problem namespacing solved, at a different layer — both superseded by
-removing the shared bucket entirely).
+Desktop is different by design (Tom's decision on 6d5ce852): it is a
+Matrix client in its own right, so a room's projects join the switcher
+under the signed-in identity and are kept on the computer like any other
+project (IndexedDB), syncing with the room through the engine. A project
+in a room records it in the project list as `room: { roomId, name }`; an
+identity's added rooms are `matrixRooms` on the identity.
 
 **Identity in Room Scoped Widget Mode.** A signing keypair is a device
 credential, not room content — the same category as any real Matrix
@@ -1456,28 +1420,12 @@ display name (cosmetic, local, unsigned, never used for attribution, since
 a Matrix display name is user-settable and would make impersonation
 trivial), `email` carries the Matrix user id itself (the one signed,
 human-readable "who did this" slot wigwag's fixed entry shape has). This
-runs once, right after the handshake ack and before `runBootSequence()`,
-so `ensureDefaultIdentityIfNeeded`'s own "already exists, skip" check sees
+runs once, after the room connects and before `runBootSequence()`, so
+`ensureDefaultIdentityIfNeeded`'s own "already exists, skip" check sees
 the real, resolved identity rather than bootstrapping a fresh, wrong one.
-`bootstrapLocalStorage` (this file) only resolves *which* MXID is
-connecting (`transport.whoAmI()`) and hands it over in the ack — it has no
-access to identities at all any more, and pushes a new project's milestone
-with `identityId: null`; wigwag.html's own `persistProjectIndex()`
-self-corrects any project it finds with a falsy `identityId` to the
-now-resolved `activeIdentityId` (covers both the initial snapshot and any
-later import/"+ New project", uniformly, once per occurrence).
-
-**Historical note**: wigwag.html's constructor still checks for a
-`?storageNamespace=` URL param and, if present, skips the handshake
-attempt entirely (normal Local Mode-shaped boot). No real host sets this
-param any more — the host that once did (real shared-storage poking, then
-namespaced shared-storage poking) is fully gone, replaced by the handshake
-protocol above. The check is kept purely as a low-cost defensive guard
-(a stray/older embedder passing this param would otherwise stall the
-handshake's multi-second timeout on every visit for no reason), not
-because anything in this codebase still produces it. `storageNamespacePrefix()`/
-`STORAGE_NS` themselves (the wigwag-core.js/wigwag.html mechanism that
-namespacing depended on) have been removed entirely, not just superseded.
+The Matrix user id comes from the widget's URL (`matrix_user_id`, filled
+in by Element); a widget URL without it (or without `matrix_room_id`)
+shows an error rather than starting.
 
 **Layout proposal (tracker `#169`/`4f07e72b`, design handoff
 `table_layout.zip`): a second Matrix STATE event, `work.wigwag.layout-proposal`,
@@ -1600,7 +1548,7 @@ decrypt, malformed JSON — resolves to `null`, treated by the caller
 exactly like "no snapshot exists": strictly additive, a room with no
 snapshot (or an unresolvable one) behaves exactly as it always has.
 
-`createMatrixBridge`'s `connect()` (wigwag-matrix-host.html) finds the
+The room connection's `connect()` (`createRoomConnection`) finds the
 latest manifest per project, resolves each (now a real per-project
 network round trip, unlike the old chunk-reassembly which came for free
 from already-pulled events), and re-wraps resolved items as synthetic
@@ -1623,39 +1571,34 @@ matrix-widget-api since v1.9.0 and in Element's react-sdk; `data.file`/
 `response.file` are a raw `XMLHttpRequestBodyInit` (a Uint8Array,
 structured-clonable through `postMessage` directly), never base64.
 
-Writing a new snapshot (`pushSnapshotForProject`, wigwag-matrix-host.html)
-happens three ways, checked in `pushSnapshotIfDue`: **always**,
-immediately after a bulk-adopt — the exact scenario that produced the
-original live bug, a bulk import's entries dominating the most recent page
-of history and burying an older project further back than a single
-connect's pull reached; **by entry count**, once a project accumulates
-`SNAPSHOT_ENTRY_THRESHOLD` (200) entries since its last snapshot; and **by
-age**, once `SNAPSHOT_MAX_AGE_MS` (24h) has passed since its last snapshot
-— a floor, not a replacement, for a project whose edits trickle in too
-slowly to ever cross the count threshold but still accumulate an
-ever-larger never-snapshotted tail over months. A project's "last
-snapshotted at" clock is seeded from a resolved snapshot's own `createdAt`
-(wall-clock ms the manifest was written, tracked alongside `cutoffSortKey`
-specifically because a quiet project's last real *edit* can be long before
-today even on a fresh snapshot) if one already exists in the room at
-connect time, or lazily to "now" the first time a not-yet-snapshotted
-project is checked — never to "the epoch," which would make every
-brand-new project look infinitely overdue and force an immediate, pointless
-snapshot the moment it's first polled.
+Writing a new snapshot (`writeSnapshot`, checked in the room connection's
+write path) happens these ways: **as a burst**, when one write would send
+`ROOM_SNAPSHOT_BURST_ENTRIES` (10) or more entries -- an import, a new
+project, a big paste: one upload instead of a flood of events the
+homeserver would rate-limit, and the exact scenario that produced the
+original live bug (a bulk import's entries burying an older project
+further back than one connect's pull reached); **by entry count**, once a
+project holds `ROOM_SNAPSHOT_STALE_ENTRIES` (200) entries more than its
+last snapshot; **by age**, once `ROOM_SNAPSHOT_MAX_AGE_MS` (24h) has passed
+since its last snapshot; and **once, to rewrite the original format**, the
+first time a project whose latest snapshot predates the `.wigwag` format
+is written. A project's "last snapshotted at" clock is seeded from a
+resolved snapshot's own `createdAt` (wall-clock ms the manifest was
+written) if one exists in the room at connect time, or to "now" the first
+time a not-yet-snapshotted project is checked -- never to "the epoch,"
+which would make every brand-new project look infinitely overdue.
 
-The count/age check itself runs on **every** successful poll tick for
-every bridged project, not only ticks that found new remote events — the
-age floor exists specifically to catch a project that has gone quiet, which
-by definition has nothing new to reconcile; gating the check on "found new
-events" would mean the one case the floor is meant to catch never gets
-checked at all.
+The count/age check runs after each write to the room and on **every**
+poll tick, for every project -- not only ticks that found new events: the
+age floor exists to catch a project that has gone quiet, and the format
+rewrite must happen without anyone editing.
 
 Multiple viewers independently crossing either threshold around the same
 time is wasteful (redundant writes, and an orphaned unreferenced blob from
 the losing writer) but harmless — resolution is idempotent, newest-
 `cutoffSortKey` wins, and there's no cross-viewer coordination lock. The
 upload itself shares the same retry-on-429 mechanics
-(`fetchWithMatrixRetry429`) every other Matrix write in this file uses.
+(`fetchWithMatrixRetry429`) every other Matrix write on the direct transport uses (wigwag-core.js).
 
 **Explicitly not attempted**: cleaning up/redacting superseded snapshots
 or their now-orphaned media blobs (they sit forever under this design — a

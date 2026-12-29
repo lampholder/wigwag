@@ -5,12 +5,18 @@
 <!--
   A disposable stand-in for a real Matrix client's widget host (Element,
   etc.), implementing just enough of the Widget API (MSC2762) postMessage
-  protocol to drive wigwag-matrix-host.html's widget-transport code path
-  end to end. This proves the PROTOCOL HANDLING in wigwag-matrix-host.html
+  protocol to drive wigwag.html's widget-transport code path
+  end to end. This proves the PROTOCOL HANDLING in wigwag.html's widget transport
   is self-consistent -- it does NOT prove real Element compatibility,
   which the plan (encapsulated-waddling-gizmo.md) is explicit needs a
   manual smoke test against a real client instead. See tests/matrix-host.spec.js
   ("widget-embedded transport") for how this is driven.
+
+  With `homeserver` set (h.gotoWidgetOnHomeserver), it instead plays a
+  Matrix client signed in to a mocked homeserver (h.mockMatrixClientApi):
+  each widget-API request becomes the client-server call Element itself
+  would make, so tests can assert on that mock's state -- the shape the
+  retired host page's own sign-in form was tested with.
 -->
 <iframe id="widget" style="width:100vw;height:100vh;border:none"></iframe>
 <script>
@@ -78,7 +84,7 @@
   url.searchParams.set('matrix_room_id', cfg.roomId);
   url.searchParams.set('matrix_user_id', cfg.userId);
   url.searchParams.set('matrix_display_name', cfg.displayName);
-  iframe.src = url.toString();
+  if (!cfg.homeserver) iframe.src = url.toString();
 
   const approvedLater = new Set(); // capabilities granted via MSC2974 requests
   function reply(msg, response) {
@@ -118,11 +124,12 @@
   // The bare "read_events" action doesn't exist in any real Widget API
   // driver -- confirmed live against real Element. Reading past timeline
   // events is MSC2876, unstabilized, namespaced accordingly; matches the
-  // constant of the same name in wigwag-matrix-host.html itself.
+  // constant of the same name in wigwag-core.js's createWidgetTransport.
   const READ_EVENTS_ACTION = 'org.matrix.msc2876.read_events';
 
   window.addEventListener('message', (event) => {
     const msg = event.data;
+    if (cfg.homeserver) return; // proxy mode answers instead (startProxy)
     if (!msg || typeof msg !== 'object' || msg.widgetId !== cfg.widgetId || msg.api !== 'fromWidget') return;
     const data = msg.data || {};
     if (msg.action === READ_EVENTS_ACTION && !(Array.isArray(data.room_ids) && data.room_ids[0] === cfg.roomId)) {
@@ -214,6 +221,122 @@
       reply(msg, {}); // every toWidget-style request must be acked even when there's nothing to do
     }
   });
+
+  // ---- Proxy mode: the widget API on top of a mocked homeserver ----
+  function startProxy() {
+    const hs = cfg.homeserver.replace(/\/$/, '');
+    const roomPath = hs + '/_matrix/client/v3/rooms/' + encodeURIComponent(cfg.roomId);
+    const auth = { Authorization: 'Bearer tok123' };
+    const timeline = [];     // everything /messages has handed back so far
+    const seen = new Set();  // a mock may hand the same events back again
+    let from = null;
+    let txn = 0;
+    window.__state = { capabilityRequests: [], roomMessages: [], proxy: true };
+    const json = async res => { try { return await res.json(); } catch (e) { return {}; } };
+    // Element's client retries rate-limited requests itself (429 with
+    // retry_after_ms) before answering the widget; so does this.
+    const realFetch = window.fetch.bind(window);
+    const fetch = async (url, init) => {
+      for (let attempt = 0; ; attempt++) {
+        const res = await realFetch(url, init);
+        if (res.status !== 429 || attempt >= 5) return res;
+        const body = await res.clone().json().catch(() => ({}));
+        await new Promise(r => setTimeout(r, Math.min(body.retry_after_ms || 200, 2000)));
+      }
+    };
+    // Returns the events it hadn't seen before.
+    async function drain() {
+      const fresh = [];
+      for (let i = 0; i < 50; i++) {
+        const res = await fetch(roomPath + '/messages?dir=f&limit=100' + (from ? '&from=' + encodeURIComponent(from) : ''), { headers: auth });
+        if (!res.ok) throw new Error('messages ' + res.status);
+        const body = await json(res);
+        const chunk = body.chunk || [];
+        for (const ev of chunk) { const k = JSON.stringify(ev); if (!seen.has(k)) { seen.add(k); timeline.push(ev); fresh.push(ev); } }
+        const same = body.end && body.end === from;
+        if (body.end) from = body.end;
+        if (!chunk.length || same) return fresh;
+      }
+      return fresh;
+    }
+    // Element pushes new room events to a widget as they happen (toWidget
+    // send_event); the widget reads history only once. So: watch the
+    // homeserver, and push whatever turns up after the first read.
+    let firstReadDone = false;
+    function push(ev) {
+      iframe.contentWindow.postMessage({ api: 'toWidget', widgetId: cfg.widgetId, requestId: 'push-' + Date.now() + '-' + Math.random().toString(36).slice(2), action: 'send_event', data: ev }, '*');
+    }
+    let watching = false;
+    setInterval(async () => {
+      if (!firstReadDone || watching) return;
+      watching = true;
+      try { (await drain()).forEach(push); } catch (e) { /* next tick */ }
+      watching = false;
+    }, 300);
+    async function currentState() {
+      // A mock that doesn't serve /state reads as a room with no state.
+      const res = await fetch(roomPath + '/state', { headers: auth }).catch(() => null);
+      if (!res) return [];
+      if (!res.ok) throw new Error('state ' + res.status);
+      const body = await json(res);
+      return Array.isArray(body) ? body : [];
+    }
+    async function readEvents(data) {
+      if (data.type === 'm.room.name') {
+        const res = await fetch(roomPath + '/state/m.room.name', { headers: auth });
+        const body = res.ok ? await json(res) : null;
+        return body && body.name ? [{ type: 'm.room.name', state_key: '', content: { name: body.name } }] : [];
+      }
+      const state = (await currentState()).filter(ev => ev.type === data.type && (data.state_key === undefined || data.state_key === true || ev.state_key === data.state_key));
+      if (data.state_key !== undefined && data.state_key !== true) return state;
+      await drain();
+      return state.concat(timeline.filter(ev => ev.type === data.type));
+    }
+    async function handle(msg) {
+      const data = msg.data || {};
+      if (msg.action === READ_EVENTS_ACTION) { const events = await readEvents(data); if (data.state_key === undefined) firstReadDone = true; return { events, nextToken: 'p-' + timeline.length }; }
+      if (msg.action === 'send_event') {
+        const enc = encodeURIComponent;
+        const path = data.state_key !== undefined ? roomPath + '/state/' + enc(data.type) + '/' + enc(data.state_key) : roomPath + '/send/' + enc(data.type) + '/w' + (++txn);
+        const res = await fetch(path, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, auth), body: JSON.stringify(data.content) });
+        if (!res.ok) return { error: { message: 'send failed: ' + res.status } };
+        if (data.type === 'm.room.message') window.__state.roomMessages.push(data.content);
+        return { event_id: (await json(res)).event_id || '$p' + txn };
+      }
+      if (msg.action === 'org.matrix.msc4039.upload_file') {
+        const bytes = data.file instanceof Uint8Array ? data.file : new Uint8Array(data.file);
+        const res = await fetch(hs + '/_matrix/media/v3/upload', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/octet-stream' }, auth), body: bytes });
+        if (!res.ok) return { error: { message: 'upload failed: ' + res.status } };
+        return { content_uri: (await json(res)).content_uri };
+      }
+      if (msg.action === 'org.matrix.msc4039.download_file') {
+        const m = /^mxc:\/\/([^/]+)\/(.+)$/.exec(data.content_uri || '');
+        if (!m) return { error: { message: 'bad mxc' } };
+        const res = await fetch(hs + '/_matrix/client/v1/media/download/' + m[1] + '/' + encodeURIComponent(m[2]), { headers: auth });
+        if (!res.ok) return { error: { message: 'not found' } };
+        return { file: await res.blob() };
+      }
+      if (msg.action === 'org.matrix.msc2974.request_capabilities') {
+        const requested = data.capabilities || [];
+        window.__state.capabilityRequests.push(requested);
+        setTimeout(() => iframe.contentWindow.postMessage({ api: 'toWidget', widgetId: cfg.widgetId, requestId: 'notify-' + Date.now(), action: 'notify_capabilities', data: { requested, approved: requested } }, '*'), 30);
+        return {};
+      }
+      return {};
+    }
+    window.addEventListener('message', event => {
+      const msg = event.data;
+      if (!msg || typeof msg !== 'object' || msg.widgetId !== cfg.widgetId || msg.api !== 'fromWidget') return;
+      handle(msg).then(response => reply(msg, response), e => reply(msg, { error: { message: String((e && e.message) || e) } }));
+    });
+    // Who's signed in comes from the homeserver, as Element knows it.
+    fetch(hs + '/_matrix/client/v3/account/whoami', { headers: auth }).then(json, () => ({})).then(me => {
+      url.searchParams.set('matrix_user_id', (me && me.user_id) || cfg.userId);
+      if (me && me.device_id) url.searchParams.set('org.matrix.msc3819.device_id', me.device_id);
+      iframe.src = url.toString();
+    });
+  }
+  if (cfg.homeserver) startProxy();
 })();
 </script>
 </body>

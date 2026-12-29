@@ -17,7 +17,7 @@ use external_files::{take_pending_open_files, take_pending_open_links, ExternalF
 use tauri_plugin_deep_link::DeepLinkExt;
 mod mcp_socket;
 mod matrix;
-use matrix::{MatrixState, RoomHandoffs};
+use matrix::MatrixState;
 use mcp_socket::{mcp_note_active_project, mcp_respond, mcp_set_enabled, mcp_sidecar_path, McpSocketState};
 use tauri::Manager;
 
@@ -138,7 +138,6 @@ fn main() {
         .manage(McpSocketState::default())
         .manage(ExternalFiles::default())
         .manage(MatrixState::default())
-        .manage(RoomHandoffs::default())
         .invoke_handler(tauri::generate_handler![
             connected_source_ping,
             connected_source_fetch,
@@ -176,9 +175,7 @@ fn main() {
             matrix::matrix_restore_keys,
             matrix::matrix_rooms,
             matrix::matrix_room_info,
-            matrix::matrix_cs_request,
-            matrix::open_room_window,
-            matrix::take_room_handoff
+            matrix::matrix_cs_request
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]

@@ -88,16 +88,10 @@ const reEnd = outHtml.indexOf('</script>', reStart);
 const reDecoded = JSON.parse(outHtml.slice(reStart, reEnd));
 if (reDecoded !== decodedDoc) throw new Error('round-trip mismatch -- refusing to write ' + OUT);
 
-// 6. The web build's Content-Security-Policy (see web-csp.js), and the
-// same for the widget host page, which isn't generated but whose inline
-// scripts need hashing too -- rewritten in place only if it changed.
+// 6. The web build's Content-Security-Policy (see web-csp.js).
 const csp = require('./web-csp.js');
 // Inline scripts inside the bundled template (the app factory) and the
 // macro sandbox's runner aren't in the outer HTML, so they're added here.
 const finalHtml = csp.withCsp(outHtml, hashes => csp.appPolicy(hashes.concat([csp.scriptHash(factoryScript), csp.scriptHash(macroRunner)])));
 fs.writeFileSync(OUT, finalHtml);
 console.log('build-wigwag-html: wrote ' + OUT + ' (' + finalHtml.length + ' bytes)');
-const HOST = 'bridges/wigwag-matrix-host.html';
-const hostSrc = fs.readFileSync(HOST, 'utf8');
-const hostOut = csp.withCsp(hostSrc, csp.hostPolicy);
-if (hostOut !== hostSrc) { fs.writeFileSync(HOST, hostOut); console.log('build-wigwag-html: updated the policy in ' + HOST); }

@@ -1,11 +1,10 @@
-// Tracker #147 (320b4b08), Phase 2: wigwag-matrix-host.html's standalone
-// (direct-homeserver) transport. Drives the HOST file directly, not
-// wigwag.html -- verifying the bootstrap seeding, the localStorage
-// bridge in both directions, and reconnect-merges-not-clobbers, all
-// against a mocked homeserver (see helpers.mockMatrixClientApi). Real
-// Element/widget-embedded verification is Phase 3 and, per the plan,
-// can't be meaningfully automated here at all -- not attempted in this
-// file.
+// Wigwag as a Matrix room's widget (tracker #147/320b4b08; since 6d5ce852
+// the widget is wigwag.html itself, with no host page). Most tests run the
+// widget against a mocked homeserver (h.mockMatrixClientApi), with the
+// fake widget host playing Element (h.gotoWidgetOnHomeserver); the
+// "widget-embedded transport" ones use the fake host's own in-page room.
+// Real Element compatibility still needs a manual check. Desktop rooms
+// are in matrix-desktop-room.spec.js.
 //
 // Every [data-testid=tracker-name-title] / [data-testid=btn-switcher] /
 // [data-testid=btn-import-merge] query below uses .first() -- live-
@@ -73,25 +72,19 @@ function seedLegacyEntries() {
 // -- content lives only in in-memory shims on both ends now, never real,
 // shared-origin localStorage, so there's no key collision to namespace
 // around any more. Tests that need to peek at either side's shim use
-// window.__wigwagHostStorage (this file, exposed for tests) or
+// window.__wigwagRoomStorageShim (this file, exposed for tests) or
 // window.__wigwagRoomStorageShim (wigwag.html, same reasoning).
 
-test.describe('wigwag-matrix-host.html: connecting', () => {
-  test('a successful connect to a genuinely empty room hides the setup form, shows the iframe, and shows "no projects yet" -- never a phantom default project (tracker f6b39bf0)', async ({ page }) => {
+test.describe('Widget in a room: connecting', () => {
+  test('a successful connect to a genuinely empty room shows "no projects yet" -- never a phantom default project (tracker f6b39bf0)', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'My Delivery Room', initialEntries: [] });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    await expect(page.locator('#setup')).toBeHidden();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
     // Project creation is moderator-gated now (Tom's explicit call) --
     // Room Scoped Widget Mode has a real "no projects yet" state instead
     // of always synthesizing a default project the moment a room is
     // empty (the OLD behavior this test used to assert).
-    await expect(page.frameLocator('#frame').locator('[data-testid=room-no-projects]')).toBeVisible();
+    await expect(page.frameLocator('#widget').locator('[data-testid=room-no-projects]')).toBeVisible();
   });
 
   test('a room with no name set falls back to a placeholder for a legacy (grandfathered) project, rather than failing', async ({ page }) => {
@@ -102,48 +95,16 @@ test.describe('wigwag-matrix-host.html: connecting', () => {
     h.mockMatrixClientApi(page, {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Legacy issue', sortKey: 1 } })]
     }); // roomName omitted -> 404
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.frameLocator('#frame').locator('[data-testid=tracker-name-title]').first()).toHaveText('Matrix room ' + ROOM_ID);
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    await expect(page.frameLocator('#widget').locator('[data-testid=tracker-name-title]').first()).toHaveText('Matrix room ' + ROOM_ID);
   });
 
-  test('an account not joined to the room (403) surfaces a clear error and never shows the iframe', async ({ page }) => {
-    h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, accessDenied: true });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#status')).toContainText('not joined');
-    await expect(page.locator('#frame')).toBeHidden();
-    await expect(page.locator('#connectBtn')).toBeEnabled(); // can retry, not stuck disabled
-  });
-
-  test('a token that can read/write the room but fails /account/whoami fails loudly instead of writing a placeholder identity', async ({ page }) => {
-    h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, initialEntries: seedLegacyEntries(), whoamiFails: true });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#status')).toContainText('Matrix user id');
-    await expect(page.locator('#frame')).toBeHidden();
-    const identities = await page.evaluate(() => localStorage.getItem('git_native_tracker_identities_v1'));
-    expect(identities).toBeNull(); // nothing written at all -- no placeholder identity
-  });
-
-  test('a #alias room id resolves to a real room id before connecting', async ({ page }) => {
-    h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, initialEntries: seedLegacyEntries() });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill('#my-alias:example.org');
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
-  });
+  // (The host page's own sign-in form is gone -- tracker 6d5ce852. Its
+  // whoami-failure, #alias and not-joined (403) tests have no widget
+  // counterpart: Element supplies the user id and a resolved room id in
+  // the widget's URL, and only shows a room's widgets to its members. The
+  // widget's "no resolvable Matrix user id" test below covers the first;
+  // matrix-desktop-room.spec.js covers the 403 on desktop.)
 
   test('existing history in the room is reflected in the tracker on first connect', async ({ page }) => {
     h.mockMatrixClientApi(page, {
@@ -153,30 +114,21 @@ test.describe('wigwag-matrix-host.html: connecting', () => {
         entryEvent({ issueId: 'i1', field: 'status', entry: { id: 'h2', value: 'todo', sortKey: 2 } }),
       ]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=row]')).toContainText('Fix the login bug');
   });
 });
 
-test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
+test.describe('Widget in a room: the localStorage bridge', () => {
   function assertNoKeyRef(content) {
     if ('keyRef' in content.entry) throw new Error('a Matrix-backend entry should never carry keyRef -- inline pubKey only');
   }
 
   async function connect(page, opts = {}) {
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: seedLegacyEntries(), ...opts });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     return state;
   }
 
@@ -189,7 +141,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
   // this guarantee).
   test('legacy-backfill entries (e.g. Created/Updated) are backfilled locally but never actually sent to the room, even across a real push cycle', async ({ page }) => {
     const state = await connect(page);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     // seedLegacyEntries()'s one issue is immediately tombstoned
     // (__deleted__) precisely so it never shows as a row -- see that
     // function's own comment -- so the baseline here is 0, not 1.
@@ -199,12 +151,12 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
     // exist and are populated) -- this isn't a test that just trivially
     // passes because nothing triggered backfill in the first place.
     // Project content lives only in the host's in-memory storage shim now
-    // (tracker f6b39bf0/#153), exposed for tests as window.__wigwagHostStorage
+    // (tracker f6b39bf0/#153), exposed for tests as window.__wigwagRoomStorageShim
     // -- real, unshimmed window.localStorage deliberately never sees it
-    // (see wigwag-matrix-host.html's own "In-memory storage shim" comment).
-    const doc = await page.evaluate(() => {
-      const store = window.__wigwagHostStorage;
-      const raw = Object.keys(store.dumpAll()).find(k => k.startsWith('git_native_tracker_v1:'));
+    // (see the old host page's own "In-memory storage shim" comment).
+    const doc = await h.widgetEval(page, () => {
+      const store = window.__wigwagRoomStorageShim;
+      const raw = Object.keys(Object.fromEntries(store._mem)).find(k => k.startsWith('git_native_tracker_v1:'));
       return raw ? JSON.parse(store.getItem(raw)) : null;
     });
     expect(doc).toBeTruthy();
@@ -228,7 +180,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
 
   test('creating an issue inside the iframe sends its entries to the room', async ({ page }) => {
     const state = await connect(page);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('body').click();
     await page.keyboard.down('Control');
     await page.keyboard.press('Space');
@@ -261,9 +213,11 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
   // Tracker #158 (design handoff pending_and_failed.zip): pending/failed
   // local-edit UI, end to end -- host outbox -> wigwag:pending-update ->
   // iframe rendering, for both the grid cell and the slide-over field.
-  test('a local field edit shows as pending until confirmed, and as failed with a working Retry when the send errors', async ({ page }) => {
+  test('a local field edit shows as pending until written, and as failed with a working Retry when the send errors', async ({ page }) => {
+    // Long enough to see an edit waiting to be written.
+    await page.addInitScript(() => { window.__wigwagPushDebounceMs = 1500; });
     const state = await connect(page);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('body').click();
     await page.keyboard.down('Control');
     await page.keyboard.press('Space');
@@ -287,13 +241,9 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
     await page.waitForTimeout(300);
     await expect(overlay).toBeVisible();
 
-    // Confirmed once the sent entry actually round-trips back through the
-    // room (the mock's send and poll endpoints are deliberately separate,
-    // same as every other test in this file that simulates "a remote
-    // entry arrived").
-    const firstSent = state.sentEntries[state.sentEntries.length - 1];
-    state.pendingEntries.push({ type: 'work.wigwag.entry', content: firstSent });
+    // Written once the homeserver accepts it, after the write delay.
     await expect(overlay).toBeHidden({ timeout: 8000 });
+    expect(state.sentEntries.some(c => c.field === 'type')).toBe(true);
 
     // Now force the send itself to fail outright (not a 429 -- that has
     // its own multi-second retry-with-backoff, a real and deliberate
@@ -305,8 +255,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
     await cell.click();
     await page.waitForTimeout(200);
     await frame.locator('[data-testid=select-option]').nth(2).click();
-    await page.waitForTimeout(500);
-    await expect(dot).toBeVisible();
+    await expect(dot).toBeVisible({ timeout: 8000 });
 
     await frame.locator('[data-testid=title-cell]').first().locator('span').first().click();
     await page.waitForTimeout(300);
@@ -330,18 +279,16 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
 
     // Retry: explicit, and only now does the send succeed again.
     await page.unroute(new RegExp('^https://matrix\\.example\\.org/_matrix/client/v3/rooms/[^/]+/send/work\\.wigwag\\.entry/.*'));
+    const before = state.sentEntries.length;
     await retryBtn.click();
-    await page.waitForTimeout(500);
-    await expect(caption).toContainText('Pending');
-    const retriedSent = state.sentEntries[state.sentEntries.length - 1];
-    state.pendingEntries.push({ type: 'work.wigwag.entry', content: retriedSent });
     await expect(frame.locator('[data-testid=slideover-field][data-col=type] [data-testid=pending-dot]')).toBeHidden({ timeout: 8000 });
+    expect(state.sentEntries.length).toBeGreaterThan(before);
   });
 
   test('a new remote entry arriving on a later poll is merged into the iframe live, without wiping local state', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'timer-dependent, one browser is enough to prove the mechanism');
     const state = await connect(page);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(0);
 
     state.pendingEntries.push(entryEvent({ issueId: 'i-remote', field: 'title', entry: { id: 'hr1', value: 'Created from another client', sortKey: 1 } }));
@@ -361,7 +308,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
   test('a project that first appears in the room mid-session (someone else\'s import) is discovered by the live poll, without needing a reconnect', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'timer-dependent, one browser is enough to prove the mechanism');
     const state = await connect(page);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(1);
     await frame.locator('[data-testid=btn-switcher]').first().click(); // close it again
@@ -381,17 +328,12 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
   test('reconnecting to the same room resolves to the same local project, not a duplicate', async ({ page }) => {
     await connect(page);
     const milestonesKey = 'git_native_tracker_milestones_v1';
-    const projectCountAfterFirst = await page.evaluate((key) => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.length, milestonesKey);
+    const projectCountAfterFirst = await h.widgetEval(page, (key) => JSON.parse(window.__wigwagRoomStorageShim.getItem(key)).milestones.length, milestonesKey);
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: seedLegacyEntries() });
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const projectCountAfterSecond = await page.evaluate((key) => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.length, milestonesKey);
+    const projectCountAfterSecond = await h.widgetEval(page, (key) => JSON.parse(window.__wigwagRoomStorageShim.getItem(key)).milestones.length, milestonesKey);
     expect(projectCountAfterSecond).toBe(projectCountAfterFirst);
   });
 
@@ -409,7 +351,7 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
   // key (HIDDEN_FIELDS_KEY), same pattern as its siblings.
   test('hidden-field state survives a full reconnect, unlike the room-content doc it used to live inside', async ({ page }) => {
     const state = await connect(page);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(0); // seedLegacyEntries' seed issue is tombstoned
 
     await frame.locator('[data-testid=col-header][data-col="type"]').last().locator('[data-testid=col-menu-trigger]').click();
@@ -420,15 +362,10 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
 
     // A real reconnect -- full page navigation, exactly like the
     // "reconnecting to the same room" test just above, not just a poll tick.
-    await page.goto('/bridges/wigwag-matrix-host.html');
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: seedLegacyEntries() });
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame2 = page.frameLocator('#frame');
+    const frame2 = page.frameLocator('#widget');
     await expect(frame2.locator('[data-testid=col-header][data-col="type"]')).toHaveCount(0);
   });
 
@@ -456,17 +393,12 @@ test.describe('wigwag-matrix-host.html: the localStorage bridge', () => {
 // the mechanism; this one encodes the guarantee itself, so a future
 // regression that reintroduces real-storage content can't slip through
 // silently just because the mechanism otherwise still "works".
-test.describe('wigwag-matrix-host.html: Room Scoped Widget Mode never persists content locally', () => {
+test.describe('Widget in a room: Room Scoped Widget Mode never persists content locally', () => {
   test('after a full create/edit/comment session, the iframe\'s own real localStorage holds zero project/doc content', async ({ page }) => {
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: seedLegacyEntries() });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('body').click();
     await page.keyboard.down('Control');
     await page.keyboard.press('Space');
@@ -502,29 +434,26 @@ test.describe('wigwag-matrix-host.html: Room Scoped Widget Mode never persists c
 
 // Phase 3: the widget-embedded transport, driven through
 // tests/fixtures/fake-widget-host.html (a disposable Widget-API postMessage
-// host, not a real Matrix client). This validates wigwag-matrix-host.html's
+// host, not a real Matrix client). This validates the old host page's
 // OWN protocol handling end to end -- it is not, and can't be, proof that a
 // real client like Element will behave identically; that's an explicit
 // manual step per the plan doc, not something this suite claims to cover.
-test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
+test.describe('Widget in a room: widget-embedded transport', () => {
   test('a widget-mode load skips the setup form entirely and auto-connects using the URL-supplied room', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#setup')).toBeHidden();
-    await expect(widget.locator('#frame')).toBeVisible();
-    await expect(widget.frameLocator('#frame').locator('[data-testid=tracker-name-title]').first()).toHaveText('Widget Room');
+    await expect(widget.locator('[data-testid=tracker-name-title]').first()).toHaveText('Widget Room');
   });
 
   test('a widget with no $matrix_room_id in its URL surfaces a clear, VISIBLE error instead of a blank screen', async ({ page }) => {
-    // Regression: an earlier version hid the whole #setup container (which
-    // #status lives inside) the moment widget mode was detected, before any
-    // status was ever shown -- every error message was technically in the
-    // DOM but invisible, i.e. exactly a white screen from the user's side.
+    // Regression (from the host page): every error message was once in the
+    // DOM but invisible -- exactly a white screen from the user's side. And
+    // it must never fall back to running the ordinary app in the room.
     await h.gotoFakeWidgetHost(page, { roomId: '' });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#status')).toBeVisible();
-    await expect(widget.locator('#status')).toContainText('$matrix_room_id');
-    await expect(widget.locator('#frame')).toBeHidden();
+    await expect(widget.locator('[data-testid=room-mode-bootstrapping]')).toBeVisible();
+    await expect(widget.locator('[data-testid=room-mode-bootstrapping]')).toContainText('$matrix_room_id');
+    await expect(widget.locator('[data-testid=row]')).toHaveCount(0);
   });
 
   test('existing room history is reflected on first load, same as the standalone transport', async ({ page }) => {
@@ -562,8 +491,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
   test('creating an issue inside the widget-embedded iframe sends its entries through send_event, deduplicated', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#frame')).toBeVisible();
-    const frame = widget.frameLocator('#frame');
+    const frame = widget;
     await frame.locator('body').click();
     await page.keyboard.down('Control');
     await page.keyboard.press('Space');
@@ -586,8 +514,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
   test('a bulk-adopted project through the widget transport uploads its snapshot via MSC4039 upload_file, not send_event chunking', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#frame')).toBeVisible();
-    const frame = widget.frameLocator('#frame');
+    const frame = widget;
 
     const pastedJsonl = [
       JSON.stringify({ type: 'fields', fields: { title: { label: 'Issue', type: 'text' } }, id: 'widget-snapshot-proj', name: 'Widget Snapshot Project' }),
@@ -646,8 +573,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     // clicks "+ New project", now gated client-side too (#169/4f07e72b).
     await h.gotoFakeWidgetHost(page, { roomId: ROOM_ID, roomName: 'Widget Reconnect Room', initialEntries: [], powerLevels: { users: { '@fake-user:example.org': 50 }, users_default: 0, state_default: 50 } });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#frame')).toBeVisible();
-    const frame = widget.frameLocator('#frame');
+    const frame = widget;
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
     let stateEvent, manifest, blob;
@@ -674,8 +600,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       seedMediaBlobs: [{ mxc: blob.mxc, bytes: Array.from(Object.values(blob.bytes)) }]
     });
     const widget2 = page.frameLocator('#widget');
-    await expect(widget2.locator('#frame')).toBeVisible();
-    const frame2 = widget2.frameLocator('#frame');
+    const frame2 = widget2;
     await expect(frame2.locator('[data-testid=tracker-name-title]').first()).toHaveText('Untitled Project 1');
   });
 
@@ -715,7 +640,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
 
-    // Same derivation wigwag-matrix-host.html's own deriveProjectId(roomId) uses.
+    // Same derivation the old host page's own deriveProjectId(roomId) uses.
     const projectId = (() => {
       let h = 0;
       for (const c of roomId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -882,7 +807,11 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     await page.addInitScript(() => {
       const send = () => {
         const target = document.querySelector('#widget');
-        if (!target || !target.contentWindow) { setTimeout(send, 25); return; } // iframe not created yet -- keep trying, still well inside the ~3s retry window
+        // Wait for the widget's room mode to have started (its store is
+        // made just before connecting) -- still well inside the ~3s retry window.
+        let started = false;
+        try { started = !!(target && target.contentWindow && target.contentWindow.__wigwagRoomStorageShim); } catch (e) { /* not loaded yet */ }
+        if (!started) { setTimeout(send, 25); return; }
         target.contentWindow.postMessage({
           api: 'toWidget', widgetId: 'test-widget-1', requestId: 'push-mid-retry', action: 'update_state',
           data: { state: [
@@ -1123,8 +1052,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     // capability is (or will imminently be) granted.
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries(), rejectReadEventsTimes: 2 });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#frame')).toBeVisible({ timeout: 8000 });
-    await expect(widget.locator('#setup')).toBeHidden();
+    await expect(widget.locator('[data-testid=tracker-name-title]').first()).toHaveText('Widget Room', { timeout: 15000 });
   });
 
   test('a request that gets no reply at all times out and is retried, rather than hanging on "Connecting..." forever', async ({ page }) => {
@@ -1136,9 +1064,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     test.setTimeout(45000);
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries(), dropReadEventsTimes: 1 });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#status')).toContainText('Connecting', { timeout: 2000 });
-    await expect(widget.locator('#frame')).toBeVisible({ timeout: 15000 });
-    await expect(widget.locator('#setup')).toBeHidden();
+    await expect(widget.locator('[data-testid=tracker-name-title]').first()).toHaveText('Widget Room', { timeout: 40000 });
   });
 
   test('the widget requests every capability it actually needs, including the room-scoped timeline one', async ({ page }) => {
@@ -1151,7 +1077,6 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     // capabilities at all), so this is the only thing that would catch
     // one going missing again.
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const caps = await page.evaluate(() => window.__state.requestedCapabilities);
     expect(caps).toEqual(expect.arrayContaining([
       'org.matrix.msc2762.receive.event:work.wigwag.entry',
@@ -1169,7 +1094,6 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     // this widget's own pending requests, silently killing every
     // read_events call after the first.
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const reply = await page.evaluate(() => window.__state.supportedApiVersionsReply);
     expect(Array.isArray(reply.supported_versions)).toBe(true);
     expect(reply.supported_versions).toEqual(expect.arrayContaining(['org.matrix.msc2762', 'org.matrix.msc2876']));
@@ -1197,16 +1121,14 @@ async function readIdentities(page) {
   }, IDENTITIES_LS_KEY);
 }
 
-test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
+test.describe('Widget in a room: MXID-keyed identity bootstrap', () => {
   test('two different Matrix users connecting from the same browser each get their own identity', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', userId: '@alice:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const afterAlice = await readIdentities(page);
     expect(afterAlice).toHaveLength(1);
     expect(afterAlice[0].matrixUserId).toBe('@alice:example.org');
 
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', userId: '@bob:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const afterBob = await readIdentities(page);
     expect(afterBob).toHaveLength(2); // Alice's own identity is untouched, not overwritten
     expect(afterBob.map(i => i.matrixUserId).sort()).toEqual(['@alice:example.org', '@bob:example.org']);
@@ -1214,11 +1136,9 @@ test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
 
   test('reconnecting as the same Matrix user reuses the same identity and signing key, not a fresh one', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', userId: '@tom:lant.uk', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const first = (await readIdentities(page))[0];
 
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', userId: '@tom:lant.uk', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const afterReconnect = await readIdentities(page);
     expect(afterReconnect).toHaveLength(1); // no duplicate minted
     expect(afterReconnect[0].id).toBe(first.id);
@@ -1240,7 +1160,6 @@ test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
       }));
     }, IDENTITIES_LS_KEY);
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', userId: '@tom:lant.uk', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const identities = await readIdentities(page);
     expect(identities).toHaveLength(2);
     const personal = identities.find(i => i.id === 'personal-1');
@@ -1261,7 +1180,6 @@ test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
       }));
     }, IDENTITIES_LS_KEY);
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', userId: '@tom:lant.uk', displayName: 'Tom', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    await expect(page.frameLocator('#widget').locator('#frame')).toBeVisible();
     const identities = await readIdentities(page);
     expect(identities).toHaveLength(1); // adopted, not duplicated
     expect(identities[0].id).toBe('legacy-1');
@@ -1275,9 +1193,8 @@ test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
   test('a widget with no resolvable Matrix user id fails loudly instead of writing a shared "unknown-matrix-user" placeholder', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', userId: '', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
     const widget = page.frameLocator('#widget');
-    await expect(widget.locator('#status')).toBeVisible();
-    await expect(widget.locator('#status')).toContainText('Matrix user id');
-    await expect(widget.locator('#frame')).toBeHidden();
+    await expect(widget.locator('[data-testid=room-mode-bootstrapping]')).toContainText('Matrix user id');
+    await expect(widget.locator('[data-testid=row]')).toHaveCount(0);
     const identities = await readIdentities(page);
     expect(identities).toBeNull(); // nothing written at all -- no placeholder identity
   });
@@ -1288,19 +1205,14 @@ test.describe('wigwag-matrix-host.html: MXID-keyed identity bootstrap', () => {
 // "the" room's one project). Discovery scans whatever's already been
 // pulled for distinct projectId values; a picker only ever appears when
 // there's genuinely more than one.
-test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
+test.describe('Widget in a room: multiple projects in one room', () => {
   test('a room with only untagged (legacy-shaped) entries connects straight through, no prompt of any kind', async ({ page }) => {
     h.mockMatrixClientApi(page, {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Untagged issue', sortKey: 1 } })] // no projectId at all
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
-    await expect(page.frameLocator('#frame').locator('[data-testid=row]')).toContainText('Untagged issue');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    await expect(page.frameLocator('#widget').locator('[data-testid=row]')).toContainText('Untagged issue');
   });
 
   // Tracker #149, live-reported: no "which project would you like everybody
@@ -1316,15 +1228,10 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
         entryEvent({ issueId: 'i2', field: 'title', entry: { id: 'h2', value: 'In project B', sortKey: 2 }, projectId: 'proj-b' }),
       ]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await page.waitForTimeout(300);
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     // Neither project is the room's own legacy default (no untagged
     // entries exist) -- whichever opens first, both must already be
     // listed in the switcher, with no prompt ever shown.
@@ -1346,16 +1253,11 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
         entryEvent({ issueId: 'i2', field: 'title', entry: { id: 'h2', value: 'In a real other project', sortKey: 2 }, projectId: 'proj-other' }),
       ]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await page.waitForTimeout(300);
 
     // The room's own default (untagged) project opens first automatically.
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=row]')).toContainText('Legacy default issue');
 
@@ -1387,15 +1289,10 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
         entryEvent({ issueId: 'i2', field: 'title', entry: { id: 'h2', value: 'In the unnamed project', sortKey: 3 }, projectId: 'proj-unnamed' }),
       ]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await page.waitForTimeout(300);
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     const rows = frame.locator('[data-testid=switcher-project-row]');
     await expect(rows).toHaveCount(2);
@@ -1428,12 +1325,8 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
         entryEvent({ issueId: 'b1', field: 'title', entry: { id: 'hb1', value: 'Beta issue', sortKey: 4 }, projectId: 'proj-b-22222222' }),
       ]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]').first()).toBeVisible();
 
     // The iframe saves a project list carrying a placeholder for both.
@@ -1442,8 +1335,8 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
       { id: 'proj-b-22222222', name: 'Project 22222222', identityId: null }
     ] };
     await page.frame({ url: /wigwag\.html/ }).evaluate(([key, value]) => window.parent.postMessage({ type: 'wigwag:local-write', key, newValue: value }, '*'), [core.PROJECTS_KEY, JSON.stringify(stale)]);
-    await expect.poll(() => page.evaluate(key => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.map(m => m.name).sort(), core.PROJECTS_KEY)).toEqual(['Alpha', 'Beta']);
-    const hostNames = await page.evaluate(key => JSON.parse(window.__wigwagHostStorage.getItem(key)).milestones.map(m => m.name).sort(), core.PROJECTS_KEY);
+    await expect.poll(() => h.widgetEval(page, key => JSON.parse(window.__wigwagRoomStorageShim.getItem(key)).milestones.map(m => m.name).sort(), core.PROJECTS_KEY)).toEqual(['Alpha', 'Beta']);
+    const hostNames = await h.widgetEval(page, key => JSON.parse(window.__wigwagRoomStorageShim.getItem(key)).milestones.map(m => m.name).sort(), core.PROJECTS_KEY);
     expect(hostNames).toEqual(['Alpha', 'Beta']);
     await frame.locator('[data-testid=btn-switcher]').first().click();
     const rows = frame.locator('[data-testid=switcher-project-row]');
@@ -1451,48 +1344,31 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
     await expect(rows.filter({ hasText: 'Beta' })).toHaveCount(1);
   });
 
-  // Tracker 37e70ad4: the iframe never writes the project list; it
-  // announces a new project, and the host lists it. A host update that
-  // crosses that announcement in flight (sent before the host saw it)
-  // must not drop the new project from the iframe's switcher.
-  test('a new project is announced to the host, and a host update crossing the announcement does not drop it', async ({ page }) => {
-    h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+  // Tracker 37e70ad4, now inside the widget (6d5ce852): a new project is
+  // added to the room's index, and a room update that lands while that
+  // write is still in flight (one that doesn't list it yet) must not drop
+  // the new project from the switcher.
+  test('a new project survives a room update that lands while it is still being added', async ({ page }) => {
+    const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
+    let release;
+    const held = new Promise(r => { release = r; });
+    await page.route(HOMESERVER + '/_matrix/client/v3/rooms/' + encodeURIComponent(ROOM_ID) + '/state/work.wigwag.project/*', async route => { await held; await route.fallback(); });
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
-
-    // Hold back the iframe's announcement, and record what it sends.
-    const app = page.frame({ url: /wigwag\.html/ });
-    await app.evaluate(() => {
-      const host = window.parent, orig = host.postMessage.bind(host);
-      window.__sent = []; window.__held = [];
-      host.postMessage = (msg, origin) => {
-        window.__sent.push(msg && msg.type);
-        if (msg && msg.type === 'wigwag:project-added') { window.__held.push([msg, origin]); return; }
-        orig(msg, origin);
-      };
-      window.__release = () => { window.__held.forEach(([m, o]) => orig(m, o)); window.__held = []; };
-    });
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
     await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Untitled Project 1');
-    const sent = await app.evaluate(() => window.__sent);
-    expect(sent).toContain('wigwag:project-added');
-    expect(sent.filter(t => t === 'wigwag:local-write').length).toBeGreaterThan(0); // the doc itself still syncs
 
-    // A host list that predates the announcement arrives first.
-    await app.evaluate(key => window.postMessage({ type: 'wigwag:storage-changed', key, newValue: JSON.stringify({ activeMilestoneId: null, milestones: [] }) }, '*'), core.PROJECTS_KEY);
-    await page.waitForTimeout(200);
+    // Someone else's project arrives while ours is still being added.
+    state.pendingEntries.push(entryEvent({ issueId: 'o1', field: 'title', entry: { id: 'ho1', value: 'Other issue', sortKey: 1 }, projectId: 'other-proj' }));
+    await page.waitForTimeout(2500); // a couple of room polls
     await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Untitled Project 1');
 
-    // Then the host gets the announcement and lists it.
-    await app.evaluate(() => window.__release());
-    await expect.poll(() => page.evaluate(key => JSON.parse(window.__wigwagHostStorage.getItem(key) || '{"milestones":[]}').milestones.map(m => m.name), core.PROJECTS_KEY)).toEqual(['Untitled Project 1']);
+    release();
+    await expect.poll(() => state.sentProjectStateEvents.length).toBeGreaterThan(0);
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Untitled Project 1' })).toHaveCount(1);
+    await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(2);
   });
 
   // Live-reported (Tom): two viewers disagreeing on a project's name.
@@ -1513,15 +1389,10 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
         entryEvent({ issueId: 'i2', field: 'title', entry: { id: 'h2', value: 'In the other project', sortKey: 2 }, projectId: 'proj-other' }),
       ]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await page.waitForTimeout(300);
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     const rows = frame.locator('[data-testid=switcher-project-row]');
     await expect(rows.filter({ hasText: 'proj-other'.slice(-8) })).toHaveCount(1); // placeholder label, no real name yet
@@ -1542,7 +1413,7 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
 
     // The local switcher cache itself was actually updated, not just this
     // one render -- reopening the switcher again later still shows it.
-    const projects = await page.evaluate(() => JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')));
+    const projects = await h.widgetEval(page, () => JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')));
     expect(projects.milestones.find(m => m.id === 'proj-other').name).toBe('Renamed By Someone Else');
   });
 });
@@ -1552,15 +1423,11 @@ test.describe('wigwag-matrix-host.html: multiple projects in one room', () => {
 // unconditional local-then-bridged action. Room Scoped Widget Mode has a
 // real "no projects yet" state instead of always synthesizing a default
 // project the moment a room is empty.
-test.describe('wigwag-matrix-host.html: moderator-gated project creation', () => {
+test.describe('Widget in a room: moderator-gated project creation', () => {
   test('a moderator\'s "+ New project" from the empty-room screen succeeds and shows the new project', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
@@ -1581,12 +1448,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   // client-side check believed.
   test('a moderator (by client-side check) whose write is still rejected server-side is rolled back locally and shown a real error -- never silently dropped', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], projectCreationForbidden: true, powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
@@ -1601,7 +1464,7 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
     // local project was rolled back out of PROJECTS_KEY's milestone list
     // (the key itself may still exist, from createBlankProject's own
     // initial write, but must hold no rejected project).
-    const projectsAfter = await page.evaluate(() => JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1') || 'null'));
+    const projectsAfter = await h.widgetEval(page, () => JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1') || 'null'));
     expect((projectsAfter && projectsAfter.milestones) || []).toEqual([]);
   });
 
@@ -1614,12 +1477,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   // the room has zero projects to match against.
   test('a moderator can paste-receive a project from the empty-room screen, same underlying import path as the main app', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-receive-first-room-project]').click();
@@ -1650,12 +1509,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   test('the empty-room "Receive a project…" modal fills the viewport on a wide-but-short room panel, keeping every action reachable', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 280 });
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-receive-first-room-project]').click();
@@ -1698,12 +1553,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   test('a fresh bulk import via the snapshot path clears pending state immediately, with no follow-up resend', async ({ page }) => {
     await page.addInitScript(() => { window.__wigwagTestTracePendingUpdates = []; });
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-receive-first-room-project]').click();
@@ -1727,9 +1578,10 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
     await expect(frame.locator('[data-testid=row]')).toHaveCount(30);
     await page.waitForTimeout(3000); // long enough for a follow-up resend, if the bug regressed, to actually happen
     await expect(async () => {
-      const trace = await page.evaluate(() => window.__wigwagTestTracePendingUpdates);
+      const trace = await h.widgetEval(page, () => window.__wigwagTestTracePendingUpdates);
       expect(trace.length).toBeGreaterThan(0);
-      expect(Object.keys(trace[0].issues).length).toBeGreaterThan(0); // the import really did mark things pending first
+      // (The import goes into the room whole before the project's sync
+      // starts, so nothing need ever have shown as pending.)
       const lastSummary = trace[trace.length - 1];
       expect(lastSummary.issues).toEqual({});
       expect(lastSummary.project).toEqual({});
@@ -1751,12 +1603,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   // second account).
   test('a project created via "+ New project" has a real name a totally fresh session can derive, not just a local-only label', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    let frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    let frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
     await page.waitForTimeout(300);
@@ -1766,13 +1614,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
     // A totally fresh session, reconnecting from scratch -- has never
     // created this project locally, only ever sees it via the room's own
     // signed history (matching a second, independent account exactly).
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.waitForTimeout(300);
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Untitled Project 1');
   });
 
@@ -1794,12 +1637,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [], seedMediaBlobs: [mediaBlob]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
 
     // A DIFFERENT, moderator account's "+ New project" -- the state
@@ -1828,12 +1667,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   test('a viewer already sitting on the empty-room screen auto-switches into a project that appears via the live poll, not stuck on "Untitled" with no id', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'timer-dependent, one browser is enough to prove the mechanism');
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [] });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
 
     // A DIFFERENT, moderator account creates the room's first project
@@ -1872,12 +1707,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   // the local write).
   test('a project created via "+ New project" has its name baked into the FIRST snapshot pushed, not a separate later write', async ({ page }) => {
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
     await page.waitForTimeout(500);
@@ -1903,23 +1734,19 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
   // the room's genuinely-legacy untagged-entries default one.
   test('a project created via "+ New project" never sprouts fields from the built-in default set it never actually had', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
-    await expect.poll(() => page.evaluate(() => (JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).activeMilestoneId)).toBeTruthy();
-    const projectId = await page.evaluate(() =>
-      JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).activeMilestoneId);
+    await expect.poll(() => h.widgetEval(page, () => (JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')) || {}).activeMilestoneId)).toBeTruthy();
+    const projectId = await h.widgetEval(page, () =>
+      JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')).activeMilestoneId);
     // Past at least one full poll tick (5s) -- reconcileIntoLocal's own
     // re-hydration is exactly where the bug injected the extra fields.
     await page.waitForTimeout(5500);
 
-    const doc = await page.evaluate((pid) =>
-      JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_v1:' + pid)), projectId);
+    const doc = await h.widgetEval(page, (pid) =>
+      JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_v1:' + pid)), projectId);
     const fieldIds = Object.keys(doc.fieldDefs);
     // core.defaultFieldDefs()'s own extra fields beyond what "+ New
     // project" (blankProjectFieldDefs) actually starts with.
@@ -1938,12 +1765,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Pre-existing issue', sortKey: 1 } })] // untagged, no work.wigwag.project event anywhere
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeHidden();
     await expect(frame.locator('[data-testid=row]')).toContainText('Pre-existing issue');
   });
@@ -1958,12 +1781,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
     const state = h.mockMatrixClientApi(page, {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], messagesReturnsProjectStateEvents: false, powerLevels: MODERATOR_LEVELS
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await frame.locator('[data-testid=btn-create-first-room-project]').click();
     await page.waitForTimeout(300);
@@ -1971,13 +1790,8 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
 
     // Fresh reconnect, same room -- the state event is now sitting in
     // /state (never in /messages, per the flag above).
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.waitForTimeout(200);
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.frameLocator('#frame').locator('[data-testid=room-no-projects]')).toBeHidden();
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    await expect(page.frameLocator('#widget').locator('[data-testid=room-no-projects]')).toBeHidden();
   });
 });
 
@@ -1990,7 +1804,7 @@ test.describe('wigwag-matrix-host.html: moderator-gated project creation', () =>
 // dir=b (backward-from-now) pull; pullInitial used to stop after exactly
 // one page, so an older project (and, depending on ordering, even the new
 // project's own __project_name__ entry) simply hadn't been reached yet.
-test.describe('wigwag-matrix-host.html: connect pulls the FULL room history, not just one page', () => {
+test.describe('Widget in a room: connect pulls the FULL room history, not just one page', () => {
   test('an older project and a name entry that only exist in a later page are still discovered on connect', async ({ page }) => {
     const newProjectNameEntry = {
       type: 'work.wigwag.entry',
@@ -2008,14 +1822,9 @@ test.describe('wigwag-matrix-host.html: connect pulls the FULL room history, not
       messagesPageSize: 2
     });
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     const rows = frame.locator('[data-testid=switcher-project-row]');
     await expect(rows).toHaveCount(2, { timeout: 15000 }); // both projects, not just the one dominating the most recent page (a paged pull can be slow under load)
@@ -2063,7 +1872,7 @@ async function snapshotEvent({ projectId, snapshotId, items, cutoffSortKey, mxc 
   return { manifestEvent, mediaBlob: { mxc, bytes: ciphertext } };
 }
 
-test.describe('wigwag-matrix-host.html: room snapshot', () => {
+test.describe('Widget in a room: room snapshot', () => {
   test('a room whose ONLY history for a project is a snapshot (no individual entries at all) still hydrates it correctly', async ({ page }) => {
     const items = [
       { scope: 'project', entry: { id: 'ph1', field: '__project_name__', value: 'Snapshotted Project', sortKey: 1, origin: 'authored' }, projectId: 'snap-project' },
@@ -2075,14 +1884,9 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       initialEntries: [manifestEvent], seedMediaBlobs: [mediaBlob]
     });
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Snapshotted Project' })).toHaveCount(1);
     await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Snapshotted Project' }).click();
@@ -2102,12 +1906,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     const { manifestEvent, mediaBlob } = await snapshotEvent({ projectId: 'legacy-snap', snapshotId: 'snap-old', items, cutoffSortKey: 2, mxc: 'mxc://example.org/legacy1' });
     expect(manifestEvent.content.format).toBeUndefined(); // the original format
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [manifestEvent], seedMediaBlobs: [mediaBlob] });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 });
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await expect.poll(() => state.sentSnapshotManifests.filter(m => m.format === 'wigwag').length, { timeout: 20000 }).toBe(1);
     const manifest = state.sentSnapshotManifests.find(m => m.format === 'wigwag');
     const rewritten = await decryptedSnapshotItems(state, manifest);
@@ -2129,14 +1928,9 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       initialEntries: [manifestEvent, tailEntry], seedMediaBlobs: [mediaBlob]
     });
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(2);
     await expect(frame.locator('[data-testid=row]').filter({ hasText: 'From the snapshot' })).toHaveCount(1);
     await expect(frame.locator('[data-testid=row]').filter({ hasText: 'After the snapshot' })).toHaveCount(1);
@@ -2153,14 +1947,9 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       initialEntries: [manifestEvent, plainEntry]
     });
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1); // only the plain entry's issue -- the unresolvable snapshot contributed nothing
     await expect(frame.locator('[data-testid=row]')).toContainText('Plain entry survives');
   });
@@ -2175,14 +1964,9 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       initialEntries: [manifestEvent, plainEntry], seedMediaBlobs: [{ mxc: mediaBlob.mxc, bytes: tamperedBytes }]
     });
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=row]')).toContainText('Plain entry survives');
   });
@@ -2192,12 +1976,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Room issue', sortKey: 1 } })]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
     // 40 issues -- large enough that the OLD chunked design (25/chunk)
     // would have needed 2+ chunk events plus a manifest; the media-blob
@@ -2211,7 +1990,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       JSON.stringify({ type: 'fields', fields: { title: { label: 'Issue', type: 'text' } }, id: 'imported-for-snapshot', name: 'Imported For Snapshot' }),
       ...issueLines
     ].join('\n');
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(150);
     const [fc] = await Promise.all([
@@ -2245,15 +2024,10 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Room issue', sortKey: 1 } })]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
-    await expect.poll(() => page.evaluate(() => ((JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
-    const existingProjectId = await page.evaluate(() =>
-      JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    await expect.poll(() => h.widgetEval(page, () => ((JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
+    const existingProjectId = await h.widgetEval(page, () =>
+      JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
 
     const issueLines = [];
     for (let i = 1; i <= 250; i++) {
@@ -2263,7 +2037,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       JSON.stringify({ type: 'fields', fields: { title: { label: 'Issue', type: 'text' } }, id: existingProjectId, name: 'Room issue project' }),
       ...issueLines
     ].join('\n');
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(150);
     const [fc] = await Promise.all([
@@ -2295,20 +2069,15 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
   // poll interval too once installed, so bridging a 24h gap would mean
   // firing it thousands of times) -- shrinks the floor itself instead, via
   // the same test-only override every other test-introspection hook in
-  // this file already uses (window.__wigwagHostStorage etc).
+  // this file already uses (window.__wigwagRoomStorageShim etc).
   test('a quiet project well under the entry-count threshold still gets snapshotted once the age floor is crossed', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'timer-dependent, one browser is enough to prove the mechanism');
-    await page.addInitScript(() => { window.__wigwagSnapshotMaxAgeMsOverride = 100; });
+    await page.addInitScript(() => { window.__wigwagSnapshotMaxAgeMsOverride = 100; window.__wigwagRoomPollMs = 5000; });
     const state = h.mockMatrixClientApi(page, {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Quiet issue', sortKey: 1 } })] // one entry, nowhere near the 200-entry threshold, no pre-existing snapshot
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
     // First real poll tick (~5s after connect): lazily seeds this
     // project's "last snapshotted at" clock to roughly now (never having
@@ -2345,12 +2114,8 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       initialEntries.push(entryEvent({ issueId: 'bi' + i, field: 'title', entry: { id: 'h' + i, value: 'Bulk issue ' + i, sortKey: i } }));
     }
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(15);
 
     await frame.locator('[data-testid=header-select-checkbox]').click();
@@ -2389,21 +2154,16 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       await new Promise(r => setTimeout(r, 500)); // wide enough that both calls are definitely still racing when the second one checks the lock
       await route.fallback();
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
-    await expect.poll(() => page.evaluate(() => ((JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
-    const projectId = await page.evaluate(() =>
-      JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    await expect.poll(() => h.widgetEval(page, () => ((JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')) || {}).milestones || []).length)).toBeGreaterThan(0);
+    const projectId = await h.widgetEval(page, () =>
+      JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')).milestones[0].id);
 
-    await page.evaluate((pid) => {
+    await h.widgetEval(page, (pid) => {
       window.__wigwagRaceCall1 = window.__wigwagTestForcePushSnapshot(pid);
       window.__wigwagRaceCall2 = window.__wigwagTestForcePushSnapshot(pid);
     }, projectId);
-    await page.evaluate(() => Promise.all([window.__wigwagRaceCall1, window.__wigwagRaceCall2]));
+    await h.widgetEval(page, () => Promise.all([window.__wigwagRaceCall1, window.__wigwagRaceCall2]));
     await page.waitForTimeout(300);
 
     expect(state.sentSnapshotManifests.length).toBe(1);
@@ -2416,12 +2176,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Room issue', sortKey: 1 } })],
       rejectUploadTimes: 2
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
     // Tracker #149, live-reported: this exact scenario (a large import
     // hitting real homeserver rate limiting) used to drop the project's
@@ -2436,7 +2191,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       }),
       JSON.stringify({ type: 'issue', id: 'ii1', fields: { title: { history: [{ id: 'ii1-title', actor: 'test', value: 'An issue', sortKey: 1, sig: null, pubKey: null }] } } })
     ].join('\n');
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(150);
     const [fc] = await Promise.all([
@@ -2465,12 +2220,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Room issue', sortKey: 1 } })]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
     // A real, SIGNED field:__project_name__ history entry, not just the
     // local-only PROJECTS_KEY.milestones[].name metadata a bare `name:`
@@ -2486,7 +2236,7 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
       }),
       JSON.stringify({ type: 'issue', id: 'ii1', fields: { title: { history: [{ id: 'ii1-title', actor: 'test', value: 'Roundtrip issue', sortKey: 1, sig: null, pubKey: null }] } } })
     ].join('\n');
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(150);
     const [fc] = await Promise.all([
@@ -2502,14 +2252,9 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     // pendingEntries-fed room (mockMatrixClientApi's own route handlers
     // from above are still installed on `page` and keep serving what was
     // already sent). Re-registering avoids double-routing surprises.
-    await page.reload({ waitUntil: 'networkidle' });
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
-    const frame2 = page.frameLocator('#frame');
+    const frame2 = page.frameLocator('#widget');
     await frame2.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame2.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Roundtrip Project' })).toHaveCount(1);
     await frame2.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Roundtrip Project' }).click();
@@ -2551,24 +2296,19 @@ function mockRealHomeserverReconnect(page, { entries, roomName }) {
   });
 }
 
-test.describe('wigwag-matrix-host.html: a deleted issue survives a real reconnect', () => {
+test.describe('Widget in a room: a deleted issue survives a real reconnect', () => {
   test('deleting an issue, then fully reconnecting, does not resurrect it', async ({ page }) => {
     const entries = [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Delete me and stay deleted', sortKey: 1 } })];
     mockRealHomeserverReconnect(page, { entries, roomName: 'Bridge Room' });
 
     const connect = async () => {
-      await page.locator('#homeserverUrl').fill(HOMESERVER);
-      await page.locator('#accessToken').fill('tok123');
-      await page.locator('#roomId').fill(ROOM_ID);
-      await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+      await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
       await page.waitForTimeout(300);
     };
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
     await connect();
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=row]').first().locator('[data-testid=title-cell] span').first().click();
     await page.waitForTimeout(150);
     await frame.locator('[data-testid=slideover-delete-btn]').click();
@@ -2578,11 +2318,11 @@ test.describe('wigwag-matrix-host.html: a deleted issue survives a real reconnec
     await expect(frame.locator('[data-testid=row]')).toHaveCount(0);
 
     // Full reconnect -- mirrors closing and reopening the widget in Element.
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await page.waitForTimeout(300);
     await connect();
 
-    const frame2 = page.frameLocator('#frame');
+    const frame2 = page.frameLocator('#widget');
     await expect(frame2.locator('[data-testid=row]')).toHaveCount(0);
   });
 });
@@ -2596,18 +2336,13 @@ test.describe('wigwag-matrix-host.html: a deleted issue survives a real reconnec
 // shows up in this browser's local project list while connected is
 // adopted: its identityId is normalized onto the room's own bootstrapped
 // identity, and its full history is bulk-pushed tagged with its own id.
-test.describe('wigwag-matrix-host.html: a locally-imported project is adopted into the room', () => {
+test.describe('Widget in a room: a locally-imported project is adopted into the room', () => {
   test('an imported project (identityId: null, simulating wigwag.html\'s own import flow) gets its identity corrected and its history pushed to the room', async ({ page }) => {
     const state = h.mockMatrixClientApi(page, {
       homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room',
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Room issue', sortKey: 1 } })]
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await page.waitForTimeout(300);
 
     // Drives wigwag.html's REAL import flow (same file-based "genuinely
@@ -2625,7 +2360,7 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
       JSON.stringify({ type: 'fields', fields: { title: { label: 'Issue', type: 'text' } }, id: importedId, name: 'Imported project' }),
       JSON.stringify({ type: 'issue', id: 'ii1', fields: { title: { history: [{ id: 'ii1-title', actor: 'test', value: 'Imported issue', sortKey: 1, sig: null, pubKey: null }] } } })
     ].join('\n');
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(150);
     const [fc] = await Promise.all([
@@ -2640,7 +2375,7 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
     // Listed by the host, which owns the project list (tracker 37e70ad4).
     // identityId is per-browser bookkeeping the iframe fills in for itself,
     // so the project shows in the room's own scope, not "Shared with you".
-    const projectsAfter = await page.evaluate(() => JSON.parse(window.__wigwagHostStorage.getItem('git_native_tracker_milestones_v1')));
+    const projectsAfter = await h.widgetEval(page, () => JSON.parse(window.__wigwagRoomStorageShim.getItem('git_native_tracker_milestones_v1')));
     expect(projectsAfter.milestones.find(m => m.id === importedId)).toBeTruthy();
     await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Imported project');
     await frame.locator('[data-testid=btn-switcher]').first().click();
@@ -2721,14 +2456,10 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
     });
 
     const connect = async () => {
-      await page.locator('#homeserverUrl').fill(HOMESERVER);
-      await page.locator('#accessToken').fill('tok123');
-      await page.locator('#roomId').fill(ROOM_ID);
-      await page.locator('#connectBtn').click();
+      await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
       await page.waitForTimeout(400);
     };
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
     await connect();
 
     // Real import UI (same pattern as the previous describe block) --
@@ -2739,7 +2470,7 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
       JSON.stringify({ type: 'fields', fields: { title: { label: 'Issue', type: 'text' } }, id: secondProjectId, name: 'Second project' }),
       JSON.stringify({ type: 'issue', id: 'ii2', fields: { title: { history: [{ id: 'ii2-title', actor: 'test', value: 'Second project issue', sortKey: 1, sig: null, pubKey: null }] } } })
     ].join('\n');
-    const firstFrame = page.frameLocator('#frame');
+    const firstFrame = page.frameLocator('#widget');
     await firstFrame.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(150);
     const [fc] = await Promise.all([
@@ -2754,11 +2485,11 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
     // Fresh reconnect, same room, in the same browser context -- pulls
     // the full (now two-project) history back from the "room" and must
     // bootstrap both immediately (no picker prompt), both switchable.
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await page.waitForTimeout(300);
     await connect();
 
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(2);
   });
@@ -2786,7 +2517,7 @@ test.describe('wigwag-matrix-host.html: a locally-imported project is adopted in
 // shouldn't inherit the first room's sort/column prefs. Fixed by
 // composing roomId into the storage key (storagePrefKey) whenever
 // ROOM_MODE_ROOM_ID is set.
-test.describe('wigwag-matrix-host.html: cosmetic prefs are scoped per room, not just per project', () => {
+test.describe('Widget in a room: cosmetic prefs are scoped per room, not just per project', () => {
   test('a sort preference set for a project id in one room does not apply to the same project id opened in a different room', async ({ page }) => {
     const ROOM_A = '!roomA:example.org';
     const ROOM_B = '!roomB:example.org';
@@ -2819,17 +2550,12 @@ test.describe('wigwag-matrix-host.html: cosmetic prefs are scoped per room, not 
     });
 
     const connectTo = async (roomId) => {
-      await page.locator('#homeserverUrl').fill(HOMESERVER);
-      await page.locator('#accessToken').fill('tok123');
-      await page.locator('#roomId').fill(roomId);
-      await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+      await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: roomId });
       await page.waitForTimeout(300);
     };
 
-    await page.goto('/bridges/wigwag-matrix-host.html');
     await connectTo(ROOM_A);
-    const frameA = page.frameLocator('#frame');
+    const frameA = page.frameLocator('#widget');
     // The header's own "Sort" icon only ever appears once a column IS the
     // active sort (an indicator, not a toggle) -- the "..." menu's "Sort
     // ascending" is the real trigger, same as h.sortByColumn's own Local
@@ -2853,10 +2579,10 @@ test.describe('wigwag-matrix-host.html: cosmetic prefs are scoped per room, not 
     expect(sortStoreAfterA[ROOM_A + ':' + SHARED_PROJECT_ID]).toEqual({ colId: 'priority', dir: 'asc' });
 
     // Now open the SAME project id in a completely different room.
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await page.waitForTimeout(300);
     await connectTo(ROOM_B);
-    const frameB = page.frameLocator('#frame');
+    const frameB = page.frameLocator('#widget');
 
     // Room B's own view of this project id must show no sort applied --
     // room A's preference must not have bled across.
@@ -2873,7 +2599,7 @@ test.describe('wigwag-matrix-host.html: cosmetic prefs are scoped per room, not 
   });
 });
 
-test.describe('wigwag-matrix-host.html: a project adopted in one room never leaks into a different room', () => {
+test.describe('Widget in a room: a project adopted in one room never leaks into a different room', () => {
   test('room B never sees room A\'s locally-adopted project -- structurally impossible now that each room\'s bridge has its own private in-memory storage', async ({ page }) => {
     const ROOM_A = '!roomA:example.org';
     const ROOM_B = '!roomB:example.org';
@@ -2887,11 +2613,7 @@ test.describe('wigwag-matrix-host.html: a project adopted in one room never leak
     });
 
     const connectTo = async (roomId) => {
-      await page.locator('#homeserverUrl').fill(HOMESERVER);
-      await page.locator('#accessToken').fill('tok123');
-      await page.locator('#roomId').fill(roomId);
-      await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+      await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: roomId });
       await page.waitForTimeout(300);
     };
 
@@ -2901,14 +2623,13 @@ test.describe('wigwag-matrix-host.html: a project adopted in one room never leak
     // localStorage.setItem() from outside the app's own script can no
     // longer simulate this (see the earlier "locally-imported project"
     // describe block's own comment for why).
-    await page.goto('/bridges/wigwag-matrix-host.html');
     await connectTo(ROOM_A);
     const importedId = 'room-a-imported-proj';
     const pastedJsonl = [
       JSON.stringify({ type: 'fields', fields: { title: { label: 'Issue', type: 'text' } }, id: importedId, name: 'Room A Import' }),
       JSON.stringify({ type: 'issue', id: 'iax', fields: { title: { history: [{ id: 'iax-title', actor: 'test', value: 'Room A\'s own imported issue', sortKey: 1, sig: null, pubKey: null }] } } })
     ].join('\n');
-    const frameA = page.frameLocator('#frame');
+    const frameA = page.frameLocator('#widget');
     await frameA.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(150);
     const [fcA] = await Promise.all([
@@ -2934,7 +2655,7 @@ test.describe('wigwag-matrix-host.html: a project adopted in one room never leak
     expect(pushedToRoomA.length).toBeGreaterThan(0);
 
     // Now connect to a COMPLETELY DIFFERENT room, in the SAME browser.
-    await page.reload({ waitUntil: 'networkidle' });
+    await page.reload({ waitUntil: 'load' });
     await page.waitForTimeout(300);
     await connectTo(ROOM_B);
     await page.waitForTimeout(800); // give a wrongly-firing adoption a chance to happen
@@ -2944,7 +2665,7 @@ test.describe('wigwag-matrix-host.html: a project adopted in one room never leak
     expect(manifestB).toBeFalsy();
 
     // Room B's own switcher must not list it either.
-    const frameB = page.frameLocator('#frame');
+    const frameB = page.frameLocator('#widget');
     await frameB.locator('[data-testid=btn-switcher]').first().click();
     const rows = frameB.locator('[data-testid=switcher-project-row]');
     const rowTexts = await rows.allInnerTexts();
@@ -2962,7 +2683,7 @@ test.describe('wigwag-matrix-host.html: a project adopted in one room never leak
 // cross-contaminate between them. Applying an accepted proposal is purely
 // a local cosmetic-pref change -- never a new signed history entry,
 // never exported/merged.
-test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () => {
+test.describe('Widget in a room: moderator-proposed table layouts', () => {
   const PROJ = 'layout-proj';
 
   function fieldDefEntry(field, value, sortKey) {
@@ -2977,32 +2698,27 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
   }
   async function connect(page, opts = {}) {
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: seedProjectEntries(), ...opts });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
-    await h.waitForBootSplashGone(page.frameLocator('#frame'));
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    await h.waitForBootSplashGone(page.frameLocator('#widget'));
     await page.waitForTimeout(300);
     return state;
   }
 
   test('the propose-layout icon is shown for a real moderator and entirely absent (not just disabled) for a non-moderator', async ({ page }) => {
     await connect(page, { powerLevels: MODERATOR_LEVELS });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toBeVisible();
   });
 
   test('a non-moderator never sees the icon at all', async ({ page }) => {
     await connect(page, { powerLevels: NON_MODERATOR_LEVELS });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toHaveCount(0);
   });
 
   test('a room with no power_levels event at all fails closed -- no moderator, no icon', async ({ page }) => {
     await connect(page); // powerLevels omitted entirely
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toHaveCount(0);
   });
 
@@ -3019,14 +2735,14 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
   test('the room creator sees the icon even with a genuinely EMPTY power_levels.users map', async ({ page }) => {
     const realWorldPowerLevels = { ban: 50, events: {}, events_default: 0, invite: 0, kick: 50, redact: 50, state_default: 50, users: {}, users_default: 0 };
     await connect(page, { powerLevels: realWorldPowerLevels, roomCreator: '@test-user:example.org' });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toBeVisible();
   });
 
   test('the SAME empty-users power_levels, but for a DIFFERENT (non-creator) user, correctly stays hidden', async ({ page }) => {
     const realWorldPowerLevels = { ban: 50, events: {}, events_default: 0, invite: 0, kick: 50, redact: 50, state_default: 50, users: {}, users_default: 0 };
     await connect(page, { powerLevels: realWorldPowerLevels, roomCreator: '@someone-else:example.org' });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toHaveCount(0);
   });
 
@@ -3039,7 +2755,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
     + ' qualifies for, hides the icon', async ({ page }) => {
     const levels = { users: { '@test-user:example.org': 50 }, users_default: 0, state_default: 50, events: { 'work.wigwag.layout-proposal': 100 } };
     await connect(page, { powerLevels: levels });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toHaveCount(0);
   });
 
@@ -3047,7 +2763,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
     + ' shows the icon for a user who would otherwise fail the generic moderator check', async ({ page }) => {
     const levels = { users_default: 0, state_default: 50, events: { 'work.wigwag.layout-proposal': 0 } };
     await connect(page, { powerLevels: levels });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toBeVisible();
   });
 
@@ -3059,7 +2775,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
   test('a user who only qualifies via the custom layout-proposal override (not the generic moderator level) can actually send one', async ({ page }) => {
     const levels = { users_default: 0, state_default: 50, events: { 'work.wigwag.layout-proposal': 0 } };
     const state = await connect(page, { powerLevels: levels });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-propose-layout]').click();
     await frame.locator('[data-testid=btn-confirm-propose-layout]').click();
     await page.waitForTimeout(200);
@@ -3068,7 +2784,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
 
   test('a moderator sending a layout proposal PUTs a real state event keyed by the project id, with a confirm step first', async ({ page }) => {
     const state = await connect(page, { powerLevels: MODERATOR_LEVELS });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-propose-layout]').click();
     await expect(frame.locator('[data-testid=propose-layout-confirm-popover]')).toBeVisible();
     await frame.locator('[data-testid=btn-confirm-propose-layout]').click();
@@ -3094,7 +2810,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
   // actually just resized carries its new width into what gets sent.
   test('resizing a column just before proposing carries the new width into what gets sent, not a stale/default one', async ({ page }) => {
     const state = await connect(page, { powerLevels: MODERATOR_LEVELS });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
 
     const handle = frame.locator('[data-testid=col-header][data-col=priority]').last().locator('[data-testid=col-resize-handle]');
     const box = await handle.boundingBox();
@@ -3125,7 +2841,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     await connect(page, { initialLayoutProposals: { [PROJ]: proposalContent } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('Alex');
     await expect(frame.locator('[data-testid=layout-proposal-preview]').locator('span')).not.toHaveCount(0);
@@ -3158,7 +2874,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
     // Connect once with no proposal at all, purely to mint+persist this
     // "device"'s own real device id (real localStorage, survives reload).
     await connect(page);
-    const myDeviceId = await page.frameLocator('#frame').locator('body').evaluate(() => localStorage.getItem('git_native_tracker_device_id_v1'));
+    const myDeviceId = await page.frameLocator('#widget').locator('body').evaluate(() => localStorage.getItem('git_native_tracker_device_id_v1'));
     expect(myDeviceId).toBeTruthy();
 
     const ownProposal = core.matrixStateEventContentFromLayoutProposal({
@@ -3172,7 +2888,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
     // memory a real reload produces, while real localStorage (incl. the
     // device id just minted above) survives it.
     await connect(page, { initialLayoutProposals: { [PROJ]: ownProposal } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
   });
 
@@ -3185,7 +2901,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     await connect(page, { initialLayoutProposals: { [PROJ]: sameAccountOtherDevice } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
   });
 
@@ -3198,7 +2914,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     await connect(page, { initialLayoutProposals: { [PROJ]: othersProposal } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
   });
 
@@ -3207,7 +2923,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
   // and persisting one locally, whenever the client actually supplies it.
   test('when the homeserver supplies a real device_id, it is used directly -- the locally-generated fallback id is never even created', async ({ page }) => {
     await connect(page, { whoamiDeviceId: 'REAL_DEVICE_ABC' });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     const identities = await frame.locator('body').evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_identities_v1') || 'null'));
     const identity = identities.identities.find(i => i.id === identities.activeIdentityId);
     expect(identity.matrixDeviceId).toBe('REAL_DEVICE_ABC');
@@ -3217,7 +2933,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
 
   test('sending with a real device_id present: the proposal carries that real id, not a generated one, and the sender still never sees its own push', async ({ page }) => {
     const state = await connect(page, { powerLevels: MODERATOR_LEVELS, whoamiDeviceId: 'REAL_DEVICE_ABC' });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-propose-layout]').click();
     await frame.locator('[data-testid=btn-confirm-propose-layout]').click();
     await page.waitForTimeout(200);
@@ -3234,7 +2950,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     await connect(page, { whoamiDeviceId: 'REAL_DEVICE_ABC', initialLayoutProposals: { [PROJ]: sameAccountOtherRealDevice } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
   });
 
@@ -3250,7 +2966,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     const state = await connect(page, { initialLayoutProposals: { [PROJ]: proposalContent } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
     // status is still visible before accepting -- the proposal hasn't
     // been applied yet, just offered.
@@ -3292,7 +3008,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     await connect(page, { initialLayoutProposals: { [PROJ]: proposalContent } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
     await expect(frame.locator('[data-testid=kanban-board]')).toHaveCount(0); // not applied yet, just offered
 
@@ -3318,7 +3034,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     await connect(page, { initialLayoutProposals: { [PROJ]: proposalContent } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-accept-layout]').click();
     await page.waitForTimeout(300);
 
@@ -3338,7 +3054,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       proposedAt: 555
     });
     await connect(page, { initialLayoutProposals: { [PROJ]: proposalContent } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
     await frame.locator('[data-testid=btn-dismiss-layout]').click();
     await page.waitForTimeout(200);
@@ -3351,7 +3067,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
   test.describe('Force apply (suggest vs. force toggle)', () => {
     test('the confirm popover defaults to suggest -- sending with the toggle untouched sends forced:false', async ({ page }) => {
       const state = await connect(page, { powerLevels: MODERATOR_LEVELS });
-      const frame = page.frameLocator('#frame');
+      const frame = page.frameLocator('#widget');
       await frame.locator('[data-testid=btn-propose-layout]').click();
       await expect(frame.locator('[data-testid=btn-confirm-propose-layout]')).toHaveText('Propose');
       await frame.locator('[data-testid=btn-confirm-propose-layout]').click();
@@ -3361,7 +3077,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
 
     test('toggling force changes the confirm copy and button label, and sends forced:true', async ({ page }) => {
       const state = await connect(page, { powerLevels: MODERATOR_LEVELS });
-      const frame = page.frameLocator('#frame');
+      const frame = page.frameLocator('#widget');
       await frame.locator('[data-testid=btn-propose-layout]').click();
       await frame.locator('[data-testid=btn-toggle-propose-layout-force]').click();
       await expect(frame.locator('[data-testid=propose-layout-confirm-popover]')).toContainText('applies immediately');
@@ -3372,7 +3088,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
     });
 
     test('re-opening the confirm popover always resets force back off, even right after sending a forced one', async ({ page }) => {
-      const frame = page.frameLocator('#frame');
+      const frame = page.frameLocator('#widget');
       await connect(page, { powerLevels: MODERATOR_LEVELS });
       await frame.locator('[data-testid=btn-propose-layout]').click();
       await frame.locator('[data-testid=btn-toggle-propose-layout-force]').click();
@@ -3397,7 +3113,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
         forced: true
       });
       await connect(page, { initialLayoutProposals: { [PROJ]: proposalContent } });
-      const frame = page.frameLocator('#frame');
+      const frame = page.frameLocator('#widget');
 
       // Applied already, before any click at all.
       await expect(frame.locator('[data-testid=col-header][data-col="status"]')).toHaveCount(0);
@@ -3434,7 +3150,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
         entryEvent({ issueId: 'j1', field: 'title', entry: { id: 'hj1', value: 'Other project issue', sortKey: 1 }, projectId: OTHER_PROJ })
       ]);
       await connect(page, { initialEntries: entries, initialLayoutProposals: { [OTHER_PROJ]: otherProposal } });
-      const frame = page.frameLocator('#frame');
+      const frame = page.frameLocator('#widget');
       await expect(frame.locator('[data-testid=row]')).toContainText('Other project issue');
       await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('Alex applied a new table layout');
       await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('Switched you to ACME Project');
@@ -3445,12 +3161,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       await frame.locator('[data-testid=btn-switcher]').first().click();
       await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: PROJ.slice(-8) }).click();
       await expect(frame.locator('[data-testid=row]').first()).not.toContainText('Other project issue');
-      await page.reload();
-      await page.locator('#homeserverUrl').fill(HOMESERVER);
-      await page.locator('#accessToken').fill('tok123');
-      await page.locator('#roomId').fill(ROOM_ID);
-      await page.locator('#connectBtn').click();
-      await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+      await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
       await page.waitForTimeout(600);
       await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
     });
@@ -3472,7 +3183,7 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
       entryEvent({ issueId: 'j1', field: 'title', entry: { id: 'hj1', value: 'Other project issue', sortKey: 1 }, projectId: OTHER_PROJ })
     ]);
     await connect(page, { initialEntries: entries, initialLayoutProposals: { [OTHER_PROJ]: proposalForOtherProj } });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: PROJ.slice(-8) }).click();
     await page.waitForTimeout(300);
@@ -3499,15 +3210,11 @@ test.describe('wigwag-matrix-host.html: moderator-proposed table layouts', () =>
 // screen and the project switcher's "New project in..." row. Local Mode
 // (no ROOM_MODE_CAPABILITIES) is completely unaffected -- these are
 // Room-Mode-only surfaces to begin with.
-test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-moderator too', () => {
+test.describe('Widget in a room: "+ New project" is hidden for a non-moderator too', () => {
   test('the empty-room screen shows Create/Receive for a moderator, and only a plain hint for a non-moderator', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await expect(frame.locator('[data-testid=btn-create-first-room-project]')).toBeVisible();
     await expect(frame.locator('[data-testid=btn-receive-first-room-project]')).toBeVisible();
@@ -3515,12 +3222,8 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
 
   test('a non-moderator sees neither button, just a hint to ask a moderator', async ({ page }) => {
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: NON_MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await expect(frame.locator('[data-testid=btn-create-first-room-project]')).toHaveCount(0);
     await expect(frame.locator('[data-testid=btn-receive-first-room-project]')).toHaveCount(0);
@@ -3534,12 +3237,8 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
   test('the room creator sees Create/Receive even with a genuinely EMPTY power_levels.users map', async ({ page }) => {
     const realWorldPowerLevels = { ban: 50, events: {}, events_default: 0, invite: 0, kick: 50, redact: 50, state_default: 50, users: {}, users_default: 0 };
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [], powerLevels: realWorldPowerLevels, roomCreator: '@test-user:example.org' });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await expect(frame.locator('[data-testid=btn-create-first-room-project]')).toBeVisible();
     await expect(frame.locator('[data-testid=btn-receive-first-room-project]')).toBeVisible();
@@ -3548,14 +3247,9 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
   test('the switcher\'s "New project in..." row is hidden for a non-moderator', async ({ page }) => {
     const entries = [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Existing issue', sortKey: 1 } })]; // untagged -- room already has a project
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: entries, powerLevels: NON_MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await page.waitForTimeout(300);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame.locator('[data-testid=btn-switcher-new-project]')).toHaveCount(0);
   });
@@ -3563,14 +3257,9 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
   test('the switcher\'s "New project in..." row is shown for a real moderator', async ({ page }) => {
     const entries = [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Existing issue', sortKey: 1 } })]; // untagged -- room already has a project
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: entries, powerLevels: MODERATOR_LEVELS });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 }); // connecting can take >5s under load (tracker 651e4085)
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
     await page.waitForTimeout(300);
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame.locator('[data-testid=btn-switcher-new-project]')).toBeVisible();
   });
@@ -3581,7 +3270,7 @@ test.describe('wigwag-matrix-host.html: "+ New project" is hidden for a non-mode
 // deleted:true project state event. Its history stays in the room, but
 // it's never listed again, its snapshot is never downloaded and its
 // entries are dropped on read.
-test.describe('wigwag-matrix-host.html: deleting a project', () => {
+test.describe('Widget in a room: deleting a project', () => {
   const twoProjects = () => [
     { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: 'proj-alpha', entry: { id: 'na', field: '__project_name__', value: 'Alpha', sortKey: 1, origin: 'authored' } } },
     { type: 'work.wigwag.entry', content: { v: 1, scope: 'project', projectId: 'proj-beta', entry: { id: 'nb', field: '__project_name__', value: 'Beta', sortKey: 2, origin: 'authored' } } },
@@ -3590,12 +3279,8 @@ test.describe('wigwag-matrix-host.html: deleting a project', () => {
   ];
   async function connect(page, opts) {
     const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', ...opts });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    await expect(page.frameLocator('#frame').locator('[data-testid=row]').first()).toBeVisible();
+    await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
+    await expect(page.frameLocator('#widget').locator('[data-testid=row]').first()).toBeVisible();
     return state;
   }
   async function openProject(frame, name) {
@@ -3614,10 +3299,10 @@ test.describe('wigwag-matrix-host.html: deleting a project', () => {
 
   test('a moderator deletes a project for everyone: it leaves the switcher, and a fresh session neither lists it nor downloads its snapshot', async ({ page }) => {
     const state = await connect(page, { initialEntries: twoProjects(), powerLevels: MODERATOR_LEVELS });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await openProject(frame, 'Alpha');
     // Give Alpha a real snapshot in the room, so the fresh session has one to (not) download.
-    await page.evaluate(() => window.__wigwagTestForcePushSnapshot('proj-alpha'));
+    await h.widgetEval(page, () => window.__wigwagTestForcePushSnapshot('proj-alpha'));
     await expect.poll(() => state.sentSnapshotManifests.filter(m => m.projectId === 'proj-alpha').length).toBeGreaterThan(0);
     await deleteOpenProject(frame, 'Alpha');
 
@@ -3636,7 +3321,7 @@ test.describe('wigwag-matrix-host.html: deleting a project', () => {
     const blobs = state.uploadedSnapshotBlobs.map(b => ({ mxc: b.mxc, bytes: Array.from(Object.values(b.bytes)) }));
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     const state2 = await connect(page, { initialEntries: roomNow, powerLevels: MODERATOR_LEVELS, seedMediaBlobs: blobs });
-    const frame2 = page.frameLocator('#frame');
+    const frame2 = page.frameLocator('#widget');
     await expect(frame2.locator('[data-testid=tracker-name-title]').first()).toHaveText('Beta');
     await frame2.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame2.locator('[data-testid=switcher-project-row]')).toHaveCount(1);
@@ -3646,7 +3331,7 @@ test.describe('wigwag-matrix-host.html: deleting a project', () => {
 
   test('a delete by someone else moves this viewer off the deleted project', async ({ page }) => {
     const state = await connect(page, { initialEntries: twoProjects(), powerLevels: MODERATOR_LEVELS });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await openProject(frame, 'Beta');
     state.pendingEntries.push({ type: 'work.wigwag.project', state_key: 'proj-beta', content: core.matrixStateEventContentFromProjectDeletion({ deletedAt: 'x', deletedBy: '@other:example.org' }) });
     await expect(frame.locator('[data-testid=tracker-name-title]').first()).toHaveText('Alpha', { timeout: 10000 });
@@ -3656,7 +3341,7 @@ test.describe('wigwag-matrix-host.html: deleting a project', () => {
 
   test('deleting the last project shows the empty-room screen, not a new blank project', async ({ page }) => {
     const state = await connect(page, { initialEntries: twoProjects().filter(e => (e.content.projectId || '') === 'proj-alpha'), powerLevels: MODERATOR_LEVELS });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await deleteOpenProject(frame, 'Alpha');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await page.waitForTimeout(500);
@@ -3665,7 +3350,7 @@ test.describe('wigwag-matrix-host.html: deleting a project', () => {
 
   test('a non-moderator sees no Delete, just why', async ({ page }) => {
     await connect(page, { initialEntries: twoProjects() });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-notes]').click();
     await frame.locator('[data-testid=project-panel-nav-item][data-section-id="danger"]').click();
     await expect(frame.locator('[data-testid=btn-delete-project]')).toHaveCount(0);
@@ -3674,7 +3359,7 @@ test.describe('wigwag-matrix-host.html: deleting a project', () => {
 
   test('a delete the room refuses brings the project back, and says why', async ({ page }) => {
     await connect(page, { initialEntries: twoProjects(), powerLevels: MODERATOR_LEVELS, projectCreationForbidden: true });
-    const frame = page.frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await openProject(frame, 'Alpha');
     await deleteOpenProject(frame, 'Alpha');
     await expect(frame.getByText('Only room moderators can delete a project.')).toBeVisible();

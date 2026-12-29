@@ -1,10 +1,11 @@
 // Content-Security-Policy for the web and widget builds (wigwag.work).
 //
 // GitHub Pages can't set response headers, so the policy is a <meta> tag,
-// written by build-wigwag-html.js into wigwag.html and into the widget
-// host page (bridges/wigwag-matrix-host.html). Inline scripts are allowed
-// by hash, never by 'unsafe-inline', so HTML injected into either page
-// can't run script. The desktop bundle carries a variant of the app's
+// written by build-wigwag-html.js into wigwag.html -- which is also the
+// Element widget (tracker 6d5ce852): it talks to Element by postMessage
+// only, so it needs nothing more. Inline scripts are allowed by hash,
+// never by 'unsafe-inline', so HTML injected into the page can't run
+// script. The desktop bundle carries a variant of the app's
 // policy (toDesktopCsp, applied by src-tauri/copy-dist.js) whose
 // connect-src allows Tauri's IPC.
 //
@@ -54,29 +55,6 @@ function appPolicy(hashes) {
   ]).join('; ');
 }
 
-// The widget host page. connect-src allows any https origin because the
-// standalone (direct-homeserver) transport talks to whatever homeserver
-// the user enters; in widget mode it only talks to Element by postMessage.
-function hostPolicy(hashes) {
-  return COMMON.concat([
-    "script-src 'self' " + hashes.join(' '),
-    "connect-src 'self' https:",
-    "frame-src 'self'"
-  ]).join('; ');
-}
-
-// A desktop room window (room.html, staged by src-tauri/copy-dist.js from
-// the widget host page). It reaches Matrix only through Tauri's IPC: the
-// Rust Matrix client (src-tauri/src/matrix.rs) makes every request, so
-// no https origin is allowed at all.
-function desktopRoomPolicy(hashes) {
-  return COMMON.concat([
-    "script-src 'self' " + hashes.join(' '),
-    "connect-src 'self' ipc: http://ipc.localhost",
-    "frame-src 'self'"
-  ]).join('; ');
-}
-
 function stripCsp(html) { return html.replace(META_RE, ''); }
 
 // The desktop app's policy: the web build's, with connect-src swapped for
@@ -115,4 +93,4 @@ function withCsp(html, policyFor) {
   return bare.slice(0, at) + '\n<meta http-equiv="Content-Security-Policy" content="' + policy + '">' + bare.slice(at);
 }
 
-module.exports = { scriptHash, inlineScriptHashes, appPolicy, hostPolicy, desktopRoomPolicy, withCsp, stripCsp, desktopPolicyFrom, toDesktopCsp };
+module.exports = { scriptHash, inlineScriptHashes, appPolicy, withCsp, stripCsp, desktopPolicyFrom, toDesktopCsp };

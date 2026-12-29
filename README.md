@@ -21,6 +21,21 @@ The very first open starts genuinely blank; use "+ New project" or paste
 in a `.wigwag` export to load a real dataset. The desktop app opens
 `.wigwag` files directly (double-click, or drop one on the window).
 
+## In a Matrix room
+
+A project can live in a Matrix room, where the room's members see and
+edit it. In Element, type this in the room (Element adds the widget id
+itself):
+
+```
+/addwidget https://wigwag.work/widget?matrix_room_id=$matrix_room_id&matrix_user_id=$matrix_user_id&matrix_display_name=$matrix_display_name
+```
+
+That page is `wigwag.html` itself, keeping the room's content in memory
+only. The desktop app reaches the same rooms in its own window, signed in
+through its built-in Matrix client (identity settings, "Add a room…"),
+and only connects to encrypted rooms.
+
 ## Browser versus desktop
 
 The browser builds (the web app and the Element widget) hold no
@@ -92,9 +107,6 @@ Everything in `bridges/` is an optional way to connect wigwag to
 something external; wigwag.html works completely fine with none of them
 running.
 
-- **`wigwag-matrix-host.html`** — embeds wigwag as a Matrix/Element
-  widget (Room Scoped Widget Mode): a room's timeline becomes the shared,
-  synced backing store instead of local files or GitHub.
 - **`*-proxy.js` / `push-relay.js`** — small local relay servers backing
   GitHub/Jira/Salesforce/Google Drive integrations, OAuth, and web push.
   Each has a matching `npm run` script (see `package.json`'s `scripts`).

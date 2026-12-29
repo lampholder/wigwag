@@ -617,8 +617,11 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
     // confirm the actual entry survived the round trip through MSC4039.
     const blobBytesArray = fakeHostState.uploadedSnapshotBlobs[0].bytes;
     const plaintextBytes = await core.decryptSnapshotPayload({ ciphertext: new Uint8Array(Object.values(blobBytesArray)), encryption: manifest.encryption });
-    const parsed = JSON.parse(new TextDecoder().decode(plaintextBytes));
-    const items = parsed.map(item => core.entryFromMatrixEvent({ content: item })).filter(Boolean);
+    // A snapshot is the project's .wigwag file (tracker 6d5ce852).
+    const text = new TextDecoder().decode(plaintextBytes);
+    expect(manifest.format).toBe('wigwag');
+    expect(core.parseJsonl(text).projectId).toBe('widget-snapshot-proj');
+    const items = core.matrixItemsFromWigwagFile(text, manifest.projectId);
     const titlePush = items.find(i => i.scope === 'issue' && i.field === 'title');
     expect(titlePush.entry.value).toBe('Widget-imported issue');
   });
@@ -2032,8 +2035,11 @@ async function decryptedSnapshotItems(state, manifest) {
   const blob = state.uploadedSnapshotBlobs.find(b => b.mxc === manifest.mxc);
   if (!blob) return [];
   const plaintextBytes = await core.decryptSnapshotPayload({ ciphertext: blob.bytes, encryption: manifest.encryption });
-  const parsed = JSON.parse(new TextDecoder().decode(plaintextBytes));
-  return parsed.map(item => core.entryFromMatrixEvent({ content: item })).filter(Boolean);
+  const text = new TextDecoder().decode(plaintextBytes);
+  // A snapshot is the project's .wigwag file (tracker 6d5ce852); a
+  // manifest without a format holds the original list of event contents.
+  if (manifest.format === 'wigwag') return core.matrixItemsFromWigwagFile(text, manifest.projectId);
+  return JSON.parse(text).map(item => core.entryFromMatrixEvent({ content: item })).filter(Boolean);
 }
 
 // Room snapshot (tracker f6b39bf0/#153, f1c7098f/#154): a project's full
@@ -2082,6 +2088,34 @@ test.describe('wigwag-matrix-host.html: room snapshot', () => {
     await frame.locator('[data-testid=switcher-project-row]').filter({ hasText: 'Snapshotted Project' }).click();
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=row]')).toContainText('From the snapshot');
+  });
+
+  // Tracker 6d5ce852, step 1: snapshots are .wigwag files now. A room
+  // whose latest snapshot is still the original list format gets a new
+  // one shortly after connecting, holding exactly the same entries, so
+  // the old reader can be removed once every room has been through this.
+  test('a room whose latest snapshot is the original format gets it rewritten as a .wigwag file', async ({ page }) => {
+    const items = [
+      { scope: 'project', entry: { id: 'ph1', field: '__project_name__', value: 'Legacy Snapshot Project', sortKey: 1, origin: 'authored' }, projectId: 'legacy-snap' },
+      { scope: 'issue', issueId: 'li1', field: 'title', entry: { id: 'lh1', value: 'Kept through the rewrite', sortKey: 2 }, projectId: 'legacy-snap' }
+    ];
+    const { manifestEvent, mediaBlob } = await snapshotEvent({ projectId: 'legacy-snap', snapshotId: 'snap-old', items, cutoffSortKey: 2, mxc: 'mxc://example.org/legacy1' });
+    expect(manifestEvent.content.format).toBeUndefined(); // the original format
+    const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Bridge Room', initialEntries: [manifestEvent], seedMediaBlobs: [mediaBlob] });
+    await page.goto('/bridges/wigwag-matrix-host.html');
+    await page.locator('#homeserverUrl').fill(HOMESERVER);
+    await page.locator('#accessToken').fill('tok123');
+    await page.locator('#roomId').fill(ROOM_ID);
+    await page.locator('#connectBtn').click();
+    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 });
+    await expect.poll(() => state.sentSnapshotManifests.filter(m => m.format === 'wigwag').length, { timeout: 20000 }).toBe(1);
+    const manifest = state.sentSnapshotManifests.find(m => m.format === 'wigwag');
+    const rewritten = await decryptedSnapshotItems(state, manifest);
+    const ids = rewritten.map(i => i.entry.id);
+    expect(ids).toEqual(expect.arrayContaining(['ph1', 'lh1']));
+    // Only once: the next checks are the usual threshold and age ones.
+    await page.waitForTimeout(6000);
+    expect(state.sentSnapshotManifests.filter(m => m.format === 'wigwag').length).toBe(1);
   });
 
   test('a snapshot plus a newer "tail" entry combines correctly -- the tail is not swallowed by the snapshot', async ({ page }) => {

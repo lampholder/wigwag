@@ -1558,7 +1558,7 @@ event), almost entirely avoiding the per-room event-send rate limiter this
 incident actually hit.
 
 - **`work.wigwag.snapshot`** (manifest, one event, unchanged type):
-  `{ v, projectId, snapshotId, cutoffSortKey, mxc, size, encryption }`.
+  `{ v, projectId, snapshotId, cutoffSortKey, mxc, size, encryption, format }`.
   `cutoffSortKey` is the highest `sortKey` among included entries, so a
   "tail" pull afterward knows to fetch only entries newer than this.
   `mxc` is the uploaded blob's own `mxc://` URI; `encryption` is
@@ -1566,9 +1566,24 @@ incident actually hit.
   already uses for encrypted images/files in E2EE rooms (AES-CTR, a JWK
   key, base64 iv/counter), not a bespoke format. `work.wigwag.snapshot.chunk`
   no longer exists.
-- The blob itself is the JSON-encoded array of `matrixEventContentFromEntry`
-  outputs (exactly what a chunk's `items` used to hold, now all of them at
-  once), AES-CTR encrypted. The media repo provides no confidentiality on
+- **The blob is the project's `.wigwag` file** (tracker `6d5ce852`,
+  step 1 of one sync architecture across every surface): exactly the bytes
+  "Save project file" writes — the export header line, then the records —
+  AES-CTR encrypted. The manifest says so with `format: "wigwag"`. One way
+  to write a project and one way to read it, whether it lives in a file, a
+  GitHub repo or a room. Written by `buildWigwagSnapshotFile` from the
+  room's own records (`wigwagFileBodyFromMatrixItems`, through the same
+  `buildSourceText` every export uses), and read back with
+  `matrixItemsFromWigwagFile`, which takes the records straight from the
+  file's lines (not `parseJsonl`, which builds the app's working objects)
+  with every entry's public key inline again. The header names the Matrix
+  user; it isn't signed while the room bridge lives in the host page,
+  which has no signing key — every entry inside carries its own signature.
+- A manifest **without** `format` holds the original blob: a JSON array of
+  `matrixEventContentFromEntry` outputs. It's still read, and a room whose
+  latest snapshot is in that format gets a new `.wigwag` one at the first
+  snapshot check after connecting. Once every room has been through that,
+  the old reader goes. The media repo provides no confidentiality on
   its own — the manifest event carrying the key material is what's
   actually protected (an ordinary Megolm-encrypted room event like any
   other), so only a current room member who can decrypt the manifest ever

@@ -2797,7 +2797,7 @@ test('matrixEventContentFromSnapshotManifest / snapshotManifestFromMatrixEvent: 
   const encryption = { key: { kty: 'oct', k: 'x' }, iv: 'aXY=', hashes: { sha256: 'aGFzaA==' }, v: 'v2' };
   const content = core.matrixEventContentFromSnapshotManifest({ projectId: 'p1', snapshotId: 'snap-1', cutoffSortKey: 500, mxc: 'mxc://example.org/abc123', size: 4096, encryption, createdAt: 1700000000000 });
   const decoded = core.snapshotManifestFromMatrixEvent({ type: 'work.wigwag.snapshot', content });
-  assert.deepEqual(decoded, { projectId: 'p1', snapshotId: 'snap-1', cutoffSortKey: 500, mxc: 'mxc://example.org/abc123', size: 4096, encryption, createdAt: 1700000000000 });
+  assert.deepEqual(decoded, { projectId: 'p1', snapshotId: 'snap-1', cutoffSortKey: 500, mxc: 'mxc://example.org/abc123', size: 4096, encryption, createdAt: 1700000000000, format: null });
 });
 
 test('snapshotManifestFromMatrixEvent: tolerant of malformed/foreign events', () => {
@@ -4512,4 +4512,67 @@ test('pushGithubFile in single-commit mode makes a parentless commit and force-u
   assert.strictEqual(commit.body.parents, undefined);
   const ref = calls.find(c => c.url.includes('/git/refs/heads/'));
   assert.deepStrictEqual(ref.body, { sha: 'commit1', force: true });
+});
+
+// --- Room snapshots are .wigwag files (tracker 6d5ce852, step 1) ---
+function sampleSnapshotItems() {
+  const pubKey = { kty: 'EC', crv: 'P-256', x: 'xx', y: 'yy' };
+  return [
+    { scope: 'project', issueId: null, field: null, entry: { id: 'p1', field: 'name', value: 'Rollout', sortKey: 1, sig: 's1', pubKey }, projectId: 'proj-1' },
+    { scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'First', sortKey: 2, sig: 's2', pubKey }, projectId: 'proj-1' },
+    { scope: 'issue', issueId: 'i1', field: 'status', entry: { id: 'h2', value: 'todo', sortKey: 3, sig: 's3', pubKey }, projectId: 'proj-1' },
+    { scope: 'issue', issueId: 'i2', field: 'comments', entry: { id: 'c1', text: 'hi', sortKey: 4, sig: 's4', pubKey }, projectId: 'proj-1' }
+  ];
+}
+const itemKey = it => JSON.stringify([it.scope, it.issueId, it.field, it.entry, it.projectId]);
+
+test('a room snapshot is a .wigwag file, and reads back to exactly the same entries', async () => {
+  const items = sampleSnapshotItems();
+  const text = await core.buildWigwagSnapshotFile(items, { projectId: 'proj-1', projectName: 'Rollout', fieldDefs: {}, exportedBy: '@tom:example.org' });
+  const lines = text.split('\n').map(l => JSON.parse(l));
+  assert.strictEqual(lines[0].type, core.WIGWAG_EXPORT_TYPE || lines[0].type); // a header line first
+  assert.ok(lines[0].content_sha256);
+  assert.strictEqual(lines[0].exported_by, '@tom:example.org');
+  assert.strictEqual(lines[1].type, 'fields');
+  assert.strictEqual(lines[1].id, 'proj-1');
+  // The shared public key is written once, in the file's key registry...
+  assert.ok(lines[1].keys && Object.keys(lines[1].keys).length === 1);
+  // ...and every entry comes back with it inline, never a keyRef.
+  const back = core.matrixItemsFromWigwagFile(text, 'proj-1');
+  for (const it of back) { assert.ok(it.entry.pubKey); assert.strictEqual(it.entry.keyRef, undefined); }
+  assert.deepStrictEqual(back.map(itemKey).sort(), items.map(it => itemKey({ ...it, isCommentStream: undefined })).sort());
+  // And it opens as an ordinary project file.
+  const parsed = core.parseJsonl(text);
+  assert.strictEqual(parsed.projectId, 'proj-1');
+  assert.deepStrictEqual(parsed.issues.map(i => i.id).sort(), ['i1', 'i2']);
+});
+
+test('resolveSnapshotPayload reads a .wigwag snapshot, and still reads the original list format', async () => {
+  const items = sampleSnapshotItems();
+  const download = bytes => async () => ({ status: 'ok', bytes });
+  const text = await core.buildWigwagSnapshotFile(items, { projectId: 'proj-1', projectName: 'Rollout', fieldDefs: {} });
+  const sealed = await core.encryptSnapshotPayload(new TextEncoder().encode(text));
+  const manifest = { projectId: 'proj-1', mxc: 'mxc://x/1', encryption: sealed.encryption, format: core.WIGWAG_SNAPSHOT_FORMAT };
+  const got = await core.resolveSnapshotPayload(manifest, { downloadFn: download(sealed.ciphertext) });
+  assert.strictEqual(got.items.length, 4);
+  assert.ok(got.file.includes('"type":"fields"'));
+  const legacyBytes = new TextEncoder().encode(JSON.stringify(items.map(it => core.matrixEventContentFromEntry(it))));
+  const legacy = await core.encryptSnapshotPayload(legacyBytes);
+  const old = await core.resolveSnapshotPayload({ projectId: 'proj-1', mxc: 'mxc://x/2', encryption: legacy.encryption }, { downloadFn: download(legacy.ciphertext) });
+  assert.strictEqual(old.items.length, 4);
+});
+
+test('a snapshot manifest carries its format through the room event', () => {
+  const content = core.matrixEventContentFromSnapshotManifest({ projectId: 'p', snapshotId: 's', cutoffSortKey: 5, mxc: 'mxc://a/b', size: 10, encryption: { key: {} }, createdAt: 1, format: 'wigwag' });
+  assert.strictEqual(content.format, 'wigwag');
+  assert.strictEqual(core.snapshotManifestFromMatrixEvent({ content }).format, 'wigwag');
+  const old = core.matrixEventContentFromSnapshotManifest({ projectId: 'p', snapshotId: 's', cutoffSortKey: 5, mxc: 'mxc://a/b', size: 10, encryption: { key: {} }, createdAt: 1 });
+  assert.strictEqual(old.format, undefined);
+  assert.strictEqual(core.snapshotManifestFromMatrixEvent({ content: old }).format, null);
+});
+
+test('matrixItemsFromDoc walks project history and every issue field', () => {
+  const doc = { fieldDefs: { comments: { type: 'commentStream' } }, projectHistory: [{ id: 'p1' }], issues: [{ id: 'i1', fields: { title: { history: [{ id: 'h1' }] }, comments: { history: [{ id: 'c1' }] } } }] };
+  const items = core.matrixItemsFromDoc(doc, 'proj');
+  assert.deepStrictEqual(items.map(i => [i.scope, i.field, i.entry.id, !!i.isCommentStream]), [['project', null, 'p1', false], ['issue', 'title', 'h1', false], ['issue', 'comments', 'c1', true]]);
 });

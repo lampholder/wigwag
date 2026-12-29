@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'sha256-9WyPWEMO6p5rU7huluMeMH2qFd1riCD8IjH7SJcwjpk=' 'sha256-Npf87YIvyIs5p9c7Bk8dp69Q7X0cxHSU/OvuvqBoq6Q=' 'sha256-6w+XChP/sBHHIkCOsyIKHOxiPiVxrfL9CWwpwRk4zSc=' 'sha256-v1Cdb/W1TBfCJUkzdCLNi+9x70+qhFXxqFeoH2ufff0=' 'sha256-37OZxK4e2a2rlAO7Vgv6ZZpR4hTcIHHgresP7SXQyiM=' 'sha256-XG+/mD9O5KDDo3p44tuuCZgi6diS/fhFtZ4zaPOH3BE=' 'sha256-mDk120zT4yvtDW1RwuRwLfKAYqRXao2x2OP3bVIHqpw=' blob:; connect-src 'self' https://api.github.com; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'sha256-9WyPWEMO6p5rU7huluMeMH2qFd1riCD8IjH7SJcwjpk=' 'sha256-Npf87YIvyIs5p9c7Bk8dp69Q7X0cxHSU/OvuvqBoq6Q=' 'sha256-6w+XChP/sBHHIkCOsyIKHOxiPiVxrfL9CWwpwRk4zSc=' 'sha256-InNy/ZDgU5yIqvRTdOoMir90gqvkQPluw4VkHAX397o=' 'sha256-37OZxK4e2a2rlAO7Vgv6ZZpR4hTcIHHgresP7SXQyiM=' 'sha256-XG+/mD9O5KDDo3p44tuuCZgi6diS/fhFtZ4zaPOH3BE=' 'sha256-mDk120zT4yvtDW1RwuRwLfKAYqRXao2x2OP3bVIHqpw=' blob:; connect-src 'self' https://api.github.com; frame-src 'self' blob:; worker-src 'self'; manifest-src 'self'">
   <script>try { var __wm = localStorage.getItem('wigwag.appearance'); if (__wm === 'dark' || __wm === 'light') document.documentElement.setAttribute('data-appearance', __wm); } catch (e) {}</script>
   <script>(function() {
     function ensureStyle() {
@@ -6583,15 +6583,17 @@ async function decryptSnapshotPayload({ ciphertext, encryption }) {
 // long ago even on a snapshot taken today. Lets a reconnecting bridge
 // seed its own "when did we last snapshot this project" bookkeeping
 // accurately, without needing to have been the one that wrote it.
-function matrixEventContentFromSnapshotManifest({ projectId, snapshotId, cutoffSortKey, mxc, size, encryption, createdAt }) {
-  return { v: WIGWAG_MATRIX_EVENT_VERSION, projectId, snapshotId, cutoffSortKey, mxc, size, encryption, createdAt };
+function matrixEventContentFromSnapshotManifest({ projectId, snapshotId, cutoffSortKey, mxc, size, encryption, createdAt, format }) {
+  const content = { v: WIGWAG_MATRIX_EVENT_VERSION, projectId, snapshotId, cutoffSortKey, mxc, size, encryption, createdAt };
+  if (format) content.format = format;
+  return content;
 }
 function snapshotManifestFromMatrixEvent(rawEvent) {
   try {
     const content = rawEvent && rawEvent.content;
     if (!content || content.v !== WIGWAG_MATRIX_EVENT_VERSION) return null;
     if (!content.snapshotId || !content.projectId || !content.mxc || !content.encryption) return null;
-    return { projectId: content.projectId, snapshotId: content.snapshotId, cutoffSortKey: content.cutoffSortKey || 0, mxc: content.mxc, size: content.size || 0, encryption: content.encryption, createdAt: content.createdAt || 0 };
+    return { projectId: content.projectId, snapshotId: content.snapshotId, cutoffSortKey: content.cutoffSortKey || 0, mxc: content.mxc, size: content.size || 0, encryption: content.encryption, createdAt: content.createdAt || 0, format: content.format || null };
   } catch (e) { return null; }
 }
 // Pure and synchronous, unlike resolving a snapshot's actual payload
@@ -6621,13 +6623,93 @@ function findLatestSnapshotManifests(rawEvents) {
 // hash/decrypt failure (see decryptSnapshotPayload), or malformed JSON
 // are all treated identically by the caller: this snapshot doesn't
 // count, fall back to a full replay for this project.
+// Room snapshots are .wigwag files (tracker 6d5ce852, step 1): the
+// encrypted blob a work.wigwag.snapshot manifest points at holds exactly
+// the bytes "Save project file" writes -- a header line, then the
+// records -- rather than a bespoke list of event contents. One way to
+// write a project and one way to read it, on every remote. A manifest
+// says which it holds with `format`; one without it holds the original
+// list (read until Tom's rooms have rewritten their snapshots, then this
+// fallback goes).
+const WIGWAG_SNAPSHOT_FORMAT = 'wigwag';
+
+// A project's entries as the room's records ({ scope, issueId, field,
+// entry }): its project-level history, then every issue field's. The
+// same walk the room bridge has always used to compare what's here with
+// what's in the room.
+function matrixItemsFromDoc(doc, projectId) {
+  const fieldDefs = doc.fieldDefs || doc.fields || {};
+  const out = (doc.projectHistory || []).map(entry => ({ scope: 'project', issueId: null, field: null, entry, projectId: projectId || null }));
+  for (const iss of doc.issues || []) {
+    for (const colId in (iss.fields || {})) {
+      const isCommentStream = !!(fieldDefs[colId] && fieldDefs[colId].type === 'commentStream');
+      for (const entry of (iss.fields[colId].history || [])) out.push({ scope: 'issue', issueId: iss.id, field: colId, entry, isCommentStream, projectId: projectId || null });
+    }
+  }
+  return out;
+}
+
+// The records, as a .wigwag file's body: the entries regrouped into the
+// file's own shape (project history, issues with per-field histories)
+// and written by buildSourceText, the same writer every export uses.
+function wigwagFileBodyFromMatrixItems(items, { projectId, projectName, fieldDefs }) {
+  const projectHistory = [];
+  const issuesById = new Map();
+  for (const item of items) {
+    if (item.scope === 'project') { projectHistory.push(item.entry); continue; }
+    if (!issuesById.has(item.issueId)) issuesById.set(item.issueId, { id: item.issueId, fields: {} });
+    const fields = issuesById.get(item.issueId).fields;
+    const colId = item.field || 'unknown';
+    if (!fields[colId]) fields[colId] = { history: [] };
+    fields[colId].history.push(item.entry);
+  }
+  return buildSourceText('full', { projectId, projectName, fieldDefs: fieldDefs || {}, projectHistory, projectNotes: '', projectComments: [], issues: [...issuesById.values()] });
+}
+
+async function buildWigwagSnapshotFile(items, { projectId, projectName, fieldDefs, exportedBy, publicKeyJwk, privateKey }) {
+  const recordsBody = wigwagFileBodyFromMatrixItems(items, { projectId, projectName, fieldDefs });
+  const envelope = await buildExportEnvelope({ exportedBy: exportedBy || '', exportedAt: new Date().toISOString(), project: projectName || undefined, tracker: 'Issues', recordsBody, publicKeyJwk, privateKey });
+  return JSON.stringify(envelope) + '\n' + recordsBody;
+}
+
+// The other way: a .wigwag file's entries as room records, read straight
+// from its lines. Deliberately not parseJsonl, which builds the app's
+// working objects and can add derived entries along the way; a room
+// reader needs exactly what the file holds, with inline public keys
+// (room entries never carry a keyRef).
+function matrixItemsFromWigwagFile(text, projectId) {
+  const items = [];
+  let keyRegistry = null;
+  const lines = String(text || '').split('\n').map(l => l.trim()).filter(Boolean);
+  const records = [];
+  for (const line of lines) {
+    let obj;
+    try { obj = JSON.parse(line); } catch (e) { continue; }
+    if (!obj || typeof obj !== 'object') continue;
+    if (obj.type === 'fields') keyRegistry = obj.keys || null;
+    if (obj.type === 'fields' || obj.type === 'issue') records.push(obj);
+  }
+  for (const obj of records) {
+    if (obj.type === 'fields') {
+      for (const h of obj.projectHistory || []) items.push({ scope: 'project', issueId: null, field: null, entry: rehydrateKeyRef(h, keyRegistry), projectId: projectId || null });
+    } else {
+      for (const colId in (obj.fields || {})) {
+        for (const h of (obj.fields[colId].history || [])) items.push({ scope: 'issue', issueId: obj.id, field: colId, entry: rehydrateKeyRef(h, keyRegistry), projectId: projectId || null });
+      }
+    }
+  }
+  return items;
+}
+
 async function resolveSnapshotPayload(manifest, { downloadFn }) {
   try {
     const downloadResult = await downloadFn(manifest.mxc);
     if (!downloadResult || downloadResult.status !== 'ok' || !downloadResult.bytes) return null;
     const plaintextBytes = await decryptSnapshotPayload({ ciphertext: downloadResult.bytes, encryption: manifest.encryption });
     if (!plaintextBytes) return null;
-    const parsed = JSON.parse(new TextDecoder().decode(plaintextBytes));
+    const text = new TextDecoder().decode(plaintextBytes);
+    if (manifest.format === WIGWAG_SNAPSHOT_FORMAT) return { items: matrixItemsFromWigwagFile(text, manifest.projectId), file: text };
+    const parsed = JSON.parse(text);
     if (!Array.isArray(parsed)) return null;
     const items = parsed.map(item => entryFromMatrixEvent({ content: item })).filter(Boolean);
     return { items };
@@ -7073,7 +7155,7 @@ const WigwagCoreExports = {
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,
-  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
+  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, WIGWAG_SNAPSHOT_FORMAT, matrixItemsFromDoc, wigwagFileBodyFromMatrixItems, buildWigwagSnapshotFile, matrixItemsFromWigwagFile, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
   parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope,

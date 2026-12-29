@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-tX8MlLjSMa3Q9MTeqnQKZakavEKH/iVFAK1NRnd9Cn8=' 'sha256-3HjV6Wesxj0i+0aXqrbVRff3Y2fBTqW/nqcj+jGVvz0=' 'sha256-nUQ804XGiAlWIDca01lhDQfIeQev7qopk9dD0hCcONY='; connect-src 'self' https:; frame-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; script-src 'self' 'sha256-tX8MlLjSMa3Q9MTeqnQKZakavEKH/iVFAK1NRnd9Cn8=' 'sha256-3HjV6Wesxj0i+0aXqrbVRff3Y2fBTqW/nqcj+jGVvz0=' 'sha256-M6PAqgk5UYthu9NScf0cRKQLMN2YW6d1Q2yUjso7sMc='; connect-src 'self' https:; frame-src 'self'">
 <title>wigwag — Matrix</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 44 44'%3E%3Cpath d='M0 0h44v44H0z' fill='%23EF4755'/%3E%3Cpath d='M14 14h16v16H14z' fill='%23fff'/%3E%3C/svg%3E">
 <script>
@@ -1198,21 +1198,11 @@ if (new URLSearchParams(location.search).get('widgetId')) {
   // (computePendingSummary) have no other cheap way to ask once an entry
   // itself no longer carries .field.
   function flattenEntries(hydrated) {
-    // readCurrentLocalDoc's return uses .fieldDefs (matching the local
-    // app doc's own naming); computeRemoteDocFor's return is whatever
-    // hydrateProjectFromMatrixTimeline produces, which names the same
-    // map .fields instead -- this is the one function that has to read
-    // both shapes, since it's called on either.
-    const fieldDefs = hydrated.fieldDefs || hydrated.fields || {};
-    const out = hydrated.projectHistory.map(entry => ({ scope: 'project', issueId: null, entry }));
-    for (const iss of hydrated.issues) {
-      for (const colId in (iss.fields || {})) {
-        const isCommentStream = !!(fieldDefs[colId] && fieldDefs[colId].type === 'commentStream');
-        for (const entry of (iss.fields[colId].history || [])) out.push({ scope: 'issue', issueId: iss.id, field: colId, entry, isCommentStream });
-      }
-    }
-    return out;
+    // Moved to core (tracker 6d5ce852): the same walk every room record
+    // and snapshot uses.
+    return core.matrixItemsFromDoc(hydrated).map(({ projectId, ...item }) => item);
   }
+
 
   // Tracker #149: a room can hold more than one project's history (an
   // imported project keeps its own id rather than getting mangled into
@@ -1359,6 +1349,11 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // project this browser ever comes to hold locally while connected
     // gets bridged, not just the one originally opened.
     const bridgedProjects = new Map(); // id -> { name, includeUntagged }
+    // Projects whose latest snapshot is still the original list format
+    // (tracker 6d5ce852, step 1): rewritten as a .wigwag file at the first
+    // snapshot check after connecting, so the old reader can be deleted
+    // once Tom's rooms have all been through it.
+    const legacySnapshotProjects = new Set();
     // Each bridged project's real name as last derived from its merged
     // history (reconcileIntoLocal) -- what applyDerivedNamesToProjectList
     // re-applies to the switcher's project list.
@@ -2137,7 +2132,14 @@ if (new URLSearchParams(location.search).get('widgetId')) {
       sendPendingUpdate(projectId);
       const cutoffSortKey = items.reduce((max, item) => Math.max(max, item.entry.sortKey || 0), 0);
       const snapshotId = crypto.randomUUID ? crypto.randomUUID() : ('snap-' + Date.now() + '-' + Math.random().toString(36).slice(2));
-      const plaintextBytes = new TextEncoder().encode(JSON.stringify(items.map(item => core.matrixEventContentFromEntry(item))));
+      // The snapshot is the project's .wigwag file (tracker 6d5ce852): the
+      // same bytes "Save project file" writes, so a snapshot can be opened
+      // as a project file and a project file can become a snapshot. The
+      // header names the Matrix user; it isn't signed here (this page has
+      // no signing key) -- every entry inside carries its own signature.
+      const bridged = bridgedProjects.get(projectId);
+      const fileText = await core.buildWigwagSnapshotFile(items, { projectId, projectName: bridged && bridged.name, fieldDefs: current.fieldDefs, exportedBy: resolvedMatrixUserId || '' });
+      const plaintextBytes = new TextEncoder().encode(fileText);
       const { ciphertext, encryption } = await core.encryptSnapshotPayload(plaintextBytes);
       const uploadResult = await transport.uploadSnapshotBlob(ciphertext);
       if (uploadResult.status !== 'ok') {
@@ -2146,7 +2148,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
         sendPendingUpdate(projectId);
         return;
       }
-      const manifestContent = core.matrixEventContentFromSnapshotManifest({ projectId, snapshotId, cutoffSortKey, mxc: uploadResult.mxc, size: ciphertext.length, encryption, createdAt: Date.now() });
+      const manifestContent = core.matrixEventContentFromSnapshotManifest({ projectId, snapshotId, cutoffSortKey, mxc: uploadResult.mxc, size: ciphertext.length, encryption, createdAt: Date.now(), format: core.WIGWAG_SNAPSHOT_FORMAT });
       const manifestResult = await transport.sendSnapshotManifest(manifestContent);
       if (manifestResult.status === 'ok') {
         lastSnapshotEntryCount.set(projectId, items.length);
@@ -2201,6 +2203,11 @@ if (new URLSearchParams(location.search).get('widgetId')) {
     // crossing the threshold around the same time is wasteful but
     // harmless (idempotent, newest-wins on read).
     async function pushSnapshotIfDue(projectId) {
+      if (legacySnapshotProjects.has(projectId)) {
+        legacySnapshotProjects.delete(projectId);
+        await pushSnapshotForProject(projectId);
+        return;
+      }
       const current = readCurrentLocalDoc(projectId);
       const entryCount = flattenEntries(current).length;
       const sinceLastCount = entryCount - (lastSnapshotEntryCount.get(projectId) || 0);
@@ -2533,6 +2540,7 @@ if (new URLSearchParams(location.search).get('widgetId')) {
           if (deletedProjectIds.has(projectId)) continue; // tracker 5adde8ac: never downloaded
           const resolved = await core.resolveSnapshotPayload(manifest, { downloadFn: transport.downloadSnapshotBlob });
           if (resolved) snapshotsByProject.set(projectId, { cutoffSortKey: manifest.cutoffSortKey, createdAt: manifest.createdAt, items: resolved.items });
+          if (resolved && manifest.format !== core.WIGWAG_SNAPSHOT_FORMAT) legacySnapshotProjects.add(projectId);
         }
         const tailItems = core.decodeAllMatrixEntryItems(initialPull.events).filter(item => {
           const pid = item.projectId || legacyDefaultProjectId;

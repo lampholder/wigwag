@@ -7,7 +7,7 @@ const REPO = 'owner/chip-repo';
 const chip = page => page.locator('[data-testid=remote-chip]');
 
 test.describe('Remote chip: local projects', () => {
-  test('a local project shows "Local", and its details offer Send', async ({ page }) => {
+  test('a local project shows "Local", and its details explain it, with no Send button', async ({ page }) => {
     await h.gotoTracker(page);
     await expect(chip(page)).toHaveAttribute('data-kind', 'local');
     await expect(page.locator('[data-testid=remote-chip-label]')).toHaveText('Local');
@@ -17,9 +17,8 @@ test.describe('Remote chip: local projects', () => {
     await expect(page.locator('[data-testid=remote-chip-row-value]').first()).toHaveText('Never');
     // The browser build can't connect a project anywhere.
     await expect(page.locator('[data-testid=remote-chip-btn-connect]')).toHaveCount(0);
-    await page.locator('[data-testid=remote-chip-btn-send]').click();
-    await expect(page.locator('[data-testid=remote-chip-popover]')).toHaveCount(0);
-    await expect(page.locator('[data-testid=btn-export-jsonl]')).toBeVisible();
+    // No Send here: Send stays in the band (Tom, 2026-12-29).
+    await expect(page.locator('[data-testid=remote-chip-btn-send]')).toHaveCount(0);
   });
 
   test('after an export, changes since then are counted in the chip', async ({ page }) => {

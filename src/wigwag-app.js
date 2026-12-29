@@ -16804,13 +16804,11 @@ class Component extends DCLogic {
       let title = remote.kind === 'local' ? 'Local' : remote.name;
       let body = '';
       const close = () => this.setState({ remoteChipOpen: false });
-      const openSend = () => this.setState({ remoteChipOpen: false, exportMenuOpen: true, sendCopied: false });
       const openWhere = () => { close(); this.openProjectPanelSection('sync'); };
       if (remote.kind === 'local') {
         body = 'Only on this computer. To share it, send the project file; others merge it into theirs.';
         rows.push({ label: 'Last exported', value: since ? new Date(since.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never' });
         if (since) rows.push({ label: 'Since then', value: pluralChanges(since.count) });
-        buttons.push({ id: 'send', label: 'Send…', primary: true, onClick: openSend });
         if (this.githubSyncAvailable()) buttons.push({ id: 'connect', label: 'Connect…', primary: false, onClick: openWhere });
       } else if (state === 'pending') {
         const secs = Math.max(0, Math.ceil(pendingSeconds));

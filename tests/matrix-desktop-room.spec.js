@@ -1,89 +1,99 @@
-// Desktop room windows (tracker 97107a86): the widget host page, run as
-// room.html in the desktop app, reaches Matrix only through the Rust
-// Matrix client's matrix_cs_request command. Here that command is a stub
-// that forwards to the same mocked homeserver the direct-transport tests
-// use (helpers.mockMatrixClientApi), so the whole room bridge runs for
-// real: connect, read, write and the one-time project handoff.
+// Desktop: projects in Matrix rooms, in the same window (tracker
+// 6d5ce852, step 3c). The Rust Matrix client is stood in for: its
+// commands answer from a fake identity, and matrix_cs_request forwards
+// each request (a path only -- never a token) to the same mocked
+// homeserver the room tests use, so the whole room connection runs for
+// real: connect, the project going in as a snapshot, later edits as
+// events, someone else's edits arriving.
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
 
-const HOMESERVER = 'https://matrix.example.org';
+// The fake homeserver sits under the test server's own address: in tests
+// the stand-in Rust client fetches from inside the page, where the app's
+// security policy only allows its own origin (the real Rust client isn't
+// subject to it).
+const hsFor = h.sameOriginHomeserver;
 const ROOM_ID = '!desktoproom:example.org';
 
-async function stubRustMatrixClient(page, { handoffText = null } = {}) {
-  await page.addInitScript(({ HOMESERVER, handoffText }) => {
-    window.__rustCalls = [];
-    const toB64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); };
-    const fromB64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
-    let handoff = handoffText;
-    window.__TAURI__ = {
-      core: {
-        invoke: async (cmd, args) => {
-          window.__rustCalls.push({ cmd, args });
-          if (cmd === 'take_room_handoff') { const t = handoff; handoff = null; return t; }
-          if (cmd !== 'matrix_cs_request') throw new Error('unexpected ' + cmd);
-          const r = args.request;
-          // The page must never send a token or a full URL: only a path.
-          if (!r.path.startsWith('/_matrix/')) throw new Error('not a Matrix path: ' + r.path);
-          const res = await fetch(HOMESERVER + r.path, {
-            method: r.method,
-            headers: Object.assign({ Authorization: 'Bearer tok123' }, r.contentType ? { 'Content-Type': r.contentType } : {}),
-            body: r.body ? fromB64(r.body) : undefined
-          });
-          const bytes = new Uint8Array(await res.arrayBuffer());
-          return { status: res.status, contentType: res.headers.get('content-type') || 'application/json', body: toB64(bytes) };
-        }
-      }
-    };
-  }, { HOMESERVER, handoffText });
+const stubRustMatrix = (page, homeserver) => h.stubRustMatrixClient(page, { homeserver, roomId: ROOM_ID, roomName: 'Desktop Room' });
+
+async function connectToRoom(page) {
+  await h.openProjectPanel(page);
+  await h.selectProjectPanelSection(page, 'where');
+  await page.locator('[data-testid=where-connect-room-btn]').click();
+  await page.locator('[data-testid=room-connect-room]').first().click();
+  await expect(page.locator('[data-testid=room-connect-visible-to]')).toContainText('2 members');
+  await page.locator('[data-testid=room-connect-btn]').click();
+  await expect(page.locator('[data-testid=room-connect-modal]')).toHaveCount(0);
 }
 
-async function exportProjectFile(browser) {
-  const page = await browser.newPage();
-  await h.gotoTracker(page);
-  await page.locator('[data-testid=btn-export]').click();
-  const [dl] = await Promise.all([page.waitForEvent('download'), page.locator('[data-testid=btn-export-jsonl]').click()]);
-  const text = require('fs').readFileSync(await dl.path(), 'utf8');
-  await page.close();
-  return text;
-}
+test.describe('Desktop: a project in a Matrix room, in this window', () => {
+  test.beforeEach(async ({ page, baseURL }) => { await h.stubDesktopRuntime(page); await stubRustMatrix(page, hsFor(baseURL)); });
 
-test.describe('Desktop room window (Rust Matrix client transport)', () => {
-  test('connects through matrix_cs_request only, and shows what is in the room', async ({ page }) => {
-    h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Desktop Room', initialEntries: [] });
-    await stubRustMatrixClient(page);
-    // Any direct network request to the homeserver from the page itself
-    // would bypass Rust: count them.
-    const direct = [];
-    page.on('request', req => { if (req.url().startsWith(HOMESERVER) && !req.frame().url().includes('nothing')) direct.push(req.url()); });
-    await page.goto('/bridges/wigwag-matrix-host.html?desktopIdentity=id_tom&roomId=' + encodeURIComponent(ROOM_ID));
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 });
-    await expect(page.locator('#setup')).toBeHidden();
-    const calls = await page.evaluate(() => window.__rustCalls.map(c => c.cmd + ' ' + (c.args.request ? c.args.request.method + ' ' + c.args.request.path.split('?')[0] : '')));
-    expect(calls.some(c => c.includes('/messages'))).toBe(true);
-    expect(calls.every(c => c.startsWith('matrix_cs_request') || c.startsWith('take_room_handoff'))).toBe(true);
-    // Every homeserver request the page saw came from the stub (which
-    // stands in for Rust); the requests carry only paths from the page.
-    const paths = await page.evaluate(() => window.__rustCalls.filter(c => c.args.request).map(c => c.args.request.path));
-    expect(paths.every(p => p.startsWith('/_matrix/'))).toBe(true);
+  test('connecting puts the project in the room as one snapshot, and it stays in this window', async ({ page, baseURL }) => {
+    const state = h.mockMatrixClientApi(page, { homeserverUrl: hsFor(baseURL), roomId: ROOM_ID, roomName: 'Desktop Room', initialEntries: [] });
+    await h.gotoTracker(page);
+    const rows = await page.locator('[data-testid=row]').count();
+    await connectToRoom(page);
+    // Added to the room's project index, then written in as one snapshot.
+    await expect.poll(() => state.sentProjectStateEvents.length, { timeout: 15000 }).toBeGreaterThan(0);
+    await expect.poll(() => state.sentSnapshotManifests.length, { timeout: 15000 }).toBeGreaterThan(0);
+    expect(state.sentSnapshotManifests[0].format).toBe('wigwag');
+    await h.closeProjectPanel(page);
+    // Same window, same table, now with the room's chip.
+    await expect(page.locator('[data-testid=row]')).toHaveCount(rows);
+    await expect(page.locator('[data-testid=remote-chip]')).toHaveAttribute('data-kind', 'room');
+    await expect(page.locator('[data-testid=remote-chip] svg[data-mark=matrix]')).toHaveCount(1);
+    // Every request went through the Rust client, as paths.
+    const paths = await page.evaluate(() => window.__rustPaths);
+    expect(paths.length).toBeGreaterThan(0);
   });
 
-  test('a connected local project is handed over once and written to the room', async ({ page, browser }) => {
-    const text = await exportProjectFile(browser);
-    const state = h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Desktop Room', initialEntries: [] });
-    await stubRustMatrixClient(page, { handoffText: text });
-    await page.goto('/bridges/wigwag-matrix-host.html?desktopIdentity=id_tom&roomId=' + encodeURIComponent(ROOM_ID) + '&handoff=abc123');
-    await expect(page.locator('#frame')).toBeVisible({ timeout: 15000 });
-    const frame = page.frameLocator('#frame');
-    await expect(frame.locator('[data-testid=row]').first()).toBeVisible({ timeout: 15000 });
-    await expect(frame.locator('[data-testid=row]')).toHaveCount(9); // the demo project, all of it
-    // The project went to the room: entries or a snapshot were sent.
-    await expect.poll(() => state.sentEntries.length + state.sentSnapshotManifests.length + state.sentProjectStateEvents.length, { timeout: 20000 }).toBeGreaterThan(0);
-    // Created in the room as a project (the room's own project index),
-    // and its content written as a snapshot uploaded through Rust.
-    await expect.poll(() => state.sentProjectStateEvents.length).toBeGreaterThan(0);
-    await expect.poll(() => state.uploadedSnapshotBlobs.length, { timeout: 20000 }).toBeGreaterThan(0);
-    const takes = await page.evaluate(() => window.__rustCalls.filter(c => c.cmd === 'take_room_handoff').map(c => c.args.token));
-    expect(takes).toEqual(['abc123']);
+  test('after connecting, an edit is written to the room after the write delay', async ({ page, baseURL }) => {
+    const state = h.mockMatrixClientApi(page, { homeserverUrl: hsFor(baseURL), roomId: ROOM_ID, roomName: 'Desktop Room', initialEntries: [] });
+    await h.gotoTracker(page);
+    await connectToRoom(page);
+    await expect.poll(() => state.sentSnapshotManifests.length, { timeout: 15000 }).toBeGreaterThan(0);
+    await h.closeProjectPanel(page);
+    const before = state.sentEntries.length;
+    await h.clickFieldToEdit(page, 1, 'rag');
+    await page.locator('div[style*="z-index: 75"]').getByText('Off track').click();
+    await expect.poll(() => state.sentEntries.length, { timeout: 15000 }).toBeGreaterThan(before);
+    const sent = state.sentEntries.slice(before).find(c => c.entry && c.field === 'rag');
+    expect(sent).toBeTruthy();
+  });
+
+  test('the room stays connected across a reload, and someone else’s edit shows up', async ({ page, baseURL }) => {
+    const state = h.mockMatrixClientApi(page, { homeserverUrl: hsFor(baseURL), roomId: ROOM_ID, roomName: 'Desktop Room', initialEntries: [] });
+    await page.addInitScript(() => { window.__wigwagRoomPollMs = 300; });
+    await h.gotoTracker(page);
+    await connectToRoom(page);
+    await expect.poll(() => state.sentSnapshotManifests.length, { timeout: 15000 }).toBeGreaterThan(0);
+    await h.closeProjectPanel(page);
+    await page.reload({ waitUntil: 'load' });
+    await expect(page.locator('[data-testid=remote-chip]')).toHaveAttribute('data-kind', 'room');
+    const projectId = await page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1') || '{}').activeMilestoneId);
+    // Ann renames issue i2 (a plain title; i1's is linked to GitHub) from
+    // another device.
+    state.pendingEntries.push({ type: 'work.wigwag.entry', content: { v: 1, scope: 'issue', issueId: 'i2', field: 'title', projectId, entry: { id: 'ann-1', value: 'Renamed by Ann', sortKey: Date.now(), actor: '@ann:example.org' } } });
+    await expect(page.locator('[data-testid=row]', { hasText: 'Renamed by Ann' })).toHaveCount(1, { timeout: 15000 });
+  });
+
+  test('adding a room from identity settings brings in all its projects, and each opens in this window', async ({ page, baseURL }) => {
+    const ev = (projectId, issueId, value, sortKey) => ({ type: 'work.wigwag.entry', content: { v: 1, scope: 'issue', issueId, field: 'title', projectId, entry: { id: projectId + issueId, value, sortKey, actor: '@ann:example.org' } } });
+    h.mockMatrixClientApi(page, { homeserverUrl: hsFor(baseURL), roomId: ROOM_ID, roomName: 'Desktop Room', initialEntries: [ev('room-proj-one', 'x1', 'First project issue', 1), ev('room-proj-two', 'y1', 'Second project issue', 2)] });
+    await h.gotoTracker(page);
+    await h.openSettingsSection(page, 'identity');
+    await page.locator('[data-testid=settings-matrix-add-room]').click();
+    await page.locator('[data-testid=room-connect-room]').first().click();
+    await expect(page.locator('[data-testid=room-connect-btn]')).toHaveText('Add room');
+    await page.locator('[data-testid=room-connect-btn]').click();
+    await expect(page.locator('[data-testid=room-connect-modal]')).toHaveCount(0);
+    // One of the room's projects opens here, with its issues.
+    await expect(page.locator('[data-testid=remote-chip]')).toHaveAttribute('data-kind', 'room', { timeout: 15000 });
+    await expect(page.locator('[data-testid=row]')).toHaveCount(1);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1') || '{}'));
+    const roomIds = (stored.milestones || stored.projects || []).filter(m => m.room && m.room.roomId).map(m => m.id).sort();
+    expect(roomIds).toEqual(['room-proj-one', 'room-proj-two']);
   });
 });

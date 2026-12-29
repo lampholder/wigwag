@@ -73,7 +73,7 @@
   for (const seed of (cfg.seedMediaBlobs || [])) mediaStore.set(seed.mxc, new Uint8Array(seed.bytes));
 
   const iframe = document.getElementById('widget');
-  const url = new URL('../../bridges/wigwag-matrix-host.html', location.href);
+  const url = new URL('../../wigwag.html', location.href);
   url.searchParams.set('widgetId', cfg.widgetId);
   url.searchParams.set('matrix_room_id', cfg.roomId);
   url.searchParams.set('matrix_user_id', cfg.userId);

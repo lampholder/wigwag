@@ -15,7 +15,7 @@ const {
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
   CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, newFieldId, newOptionId, pickConnectorFields, connectorLinkText,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
-  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, countChangeEntries, createProjectSync, remoteChipModel, middleTruncate, formatCountdown, pluralChanges, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
+  squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, humanFileSize, isImageFilename, parseJsonl, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeMergeStaleWarnings, computeDerivedChangeEntries, buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, countChangeEntries, createProjectSync, createRoomConnection, createDirectTransport, createTauriMatrixFetch, DESKTOP_MATRIX_HOMESERVER, matrixItemsFromDoc, matrixItemsFromWigwagFile, createWidgetTransport, getWidgetContext, remoteChipModel, middleTruncate, formatCountdown, pluralChanges, pullGithubFile, pushGithubFile, probeGithubRepoAccess, issueCreatedAt, computeHeaderMeshTriangles, computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   diff3Merge, formatDateLabel, provenanceMarkerSuffix, conflictMarkerLines, hasUnresolvedMergeMarkers, computeMergeProseEntries, MERGE_LOG_TYPE, MERGE_LOG_VERSION, mergeLogStorageKey, buildMergeRecord, buildMergeIssueSummary, latestEntryIdsByField,
   patchMergeSummaryResultEntryId, fieldStillSafeToRevert, computeMergeRollbackEntries, buildMergePreviewViewModel, buildMergeFieldTimeline, mergeRecordNeedsAttention, buildMergeFieldDiffLines, mergeSettledValueView, buildMergeIssueTimeline, mergeFieldRowEditCount, resolveFieldValueView,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope, EXPORT_TRUST_KEY, lookupSenderTrust, classifySenderTrust, rememberSenderTrust, classifyExportProvenance
@@ -120,12 +120,10 @@ function createRoomModeStorageShim() {
       // announceRoomProjectChanges.
       if (key === PROJECTS_KEY) return;
       mem.set(key, value);
-      window.parent.postMessage({ type: 'wigwag:local-write', key, newValue: value }, '*');
     },
     removeItem(key) {
       if (!isRoomModeContentKey(key)) { real.removeItem(key); return; }
       mem.delete(key);
-      window.parent.postMessage({ type: 'wigwag:local-write', key, newValue: null }, '*');
     },
     // Applies a remote-originated change (from the parent frame) and
     // dispatches a real StorageEvent shaped exactly like the native
@@ -275,7 +273,6 @@ function buildProjectSummaryFromDoc(doc) {
     githubRepo: (doc && doc.githubRepo) || '',
     githubRepoPath: (doc && doc.githubRepoPath) || 'tracker.jsonl',
     githubRepoBranch: (doc && doc.githubRepoBranch) || '',
-    movedToRoom: (doc && doc.movedToRoom) || null,
     // resolveIssuePillLabel's own cross-project case reads this to show
     // "<code>-<issue-suffix>" for a project that's set one, the same
     // way it already does for the active project via s.projectCode.
@@ -715,166 +712,186 @@ class Component extends DCLogic {
     // project-creation-specific level. The two only ever agree in the
     // common case (no custom per-event power_levels override).
     this.state.canProposeLayout = false;
-    // ?storageNamespace= was the OLD (now fully removed) widget host's
-    // own signal that it was about to poke this frame's shared-origin
-    // localStorage directly and expected an immediate, normal boot --
-    // exactly like Local Mode (see docs/FORMAT.md's "Migration note").
-    // wigwag-matrix-host.html no longer sets this param at all -- kept
-    // here as a defensive, low-cost guard (discovered live via the full
-    // suite: without something like it, a stray/older embedder passing
-    // this param would otherwise stall the full handshake timeout below
-    // on every visit for no reason) rather than assuming nothing will
-    // ever pass it again.
-    let legacyStorageNamespace = false;
-    try { legacyStorageNamespace = new URLSearchParams(location.search).has('storageNamespace'); } catch (e) {}
-    if (window.parent !== window && !legacyStorageNamespace) {
-      // Embedded in a frame, and NOT the current legacy host -- could be
-      // a real new-protocol wigwag host or an unrelated iframe. Either
-      // way, don't run the normal boot sequence (which would read empty
-      // content keys and synthesize a phantom blank project/identity --
-      // the "placeholder pollution" failure mode) until a real host
-      // actually confirms itself, or a generous timeout proves there
-      // isn't one.
+    // Element loads Wigwag itself as a room's widget, with the room and
+    // the user in the URL (tracker 6d5ce852, step 3c). Anything else --
+    // the web app, the desktop app, an unrelated frame -- boots normally.
+    const widget = window.parent !== window ? getWidgetContext(location.search) : null;
+    if (widget && widget.roomId) {
       this.state.roomModeBootstrapping = true;
-      this.beginRoomModeHandshake();
+      this.beginWidgetRoomMode(widget).catch(err => {
+        console.warn('[tracker] failed to start in the room:', err);
+        this.setState({ bootOverlayPhase: 'hidden', roomBootError: 'Could not start in this room: ' + ((err && err.message) || err) });
+      });
     } else {
       this.state.localDocLoading = true;
       this.runBootSequence();
     }
   }
-  // Sends a one-shot handshake to the parent frame and waits for
-  // wigwag:hello-ack (which carries both capabilities and the initial
-  // content-key snapshot together -- a real host may take a few seconds
-  // to finish its own Matrix hydration before it can answer, so this
-  // timeout is generous, not a fast round-trip check). No answer in time
-  // means "not actually a wigwag host" -- fall back to normal Local Mode
-  // rather than block boot forever.
-  beginRoomModeHandshake() {
-    let settled = false;
-    const onMessage = (e) => {
-      if (settled || !e.data || e.data.type !== 'wigwag:hello-ack') return;
-      settled = true;
-      window.removeEventListener('message', onMessage);
-      clearTimeout(timer);
-      this.activateRoomMode(e.data).catch(err => console.warn('[tracker] failed to activate Room Mode:', err));
-    };
-    window.addEventListener('message', onMessage);
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener('message', onMessage);
-      Promise.resolve(this.runBootSequence()).then(() => {
-        this.setState(Object.assign({}, this.state, { roomModeBootstrapping: false }));
-        if (window.parent !== window) window.parent.postMessage({ type: 'wigwag:ready' }, '*');
-      });
-    }, 8000);
-    window.parent.postMessage({ type: 'wigwag:hello' }, '*');
-  }
-  // Activates the in-memory storage shim from a confirmed host's initial
-  // snapshot, then runs the (otherwise-identical) boot sequence against
-  // it, then triggers a real re-render via setState -- runBootSequence()
-  // mutates this.state directly (exactly as it does for the constructor's
-  // own pre-mount use), so this passes the whole, already-mutated state
-  // back through setState rather than relying on an empty patch to
-  // trigger the framework's re-render.
-  async activateRoomMode(ackData) {
+  // ---- Room Scoped Widget Mode, without a host page (tracker 6d5ce852,
+  // step 3c). Element loads Wigwag itself as the room's widget: it talks
+  // the widget API through createWidgetTransport and keeps the room in a
+  // createRoomConnection (both wigwag-core.js). The room's content lives
+  // only in the in-memory store (createRoomModeStorageShim), never in
+  // browser storage -- the room stays where the data is kept.
+  async beginWidgetRoomMode(widget) {
     const shim = createRoomModeStorageShim();
-    const snapshot = (ackData && ackData.snapshot) || {};
-    Object.keys(snapshot).forEach(k => { if (snapshot[k] != null) shim._mem.set(k, snapshot[k]); });
     localStorage = shim;
-    ROOM_MODE_CAPABILITIES = (ackData && ackData.capabilities) || null;
-    ROOM_MODE_ROOM_ID = (ackData && ackData.roomId) || null;
-    // Tracker #158: replays whatever the host's own in-memory outbox
-    // still has outstanding across a plain iframe reload -- only this
-    // iframe's own render state reset, the host (and its outbox) did not.
-    this.state.pendingEditsByProject = (ackData && ackData.pendingSummaries) || {};
-    this.state.isRoomModerator = !!(ackData && ackData.isModerator);
-    this.state.canProposeLayout = !!(ackData && ackData.canProposeLayout);
-    window.addEventListener('message', (e) => {
-      if (!e.data) return;
-      if (e.data.type === 'wigwag:storage-changed') { shim._applyRemote(e.data.key, e.data.newValue); return; }
-      // Desktop room window (tracker 97107a86): the host hands over a local
-      // project the user connected to this room, once, to import here --
-      // the same path as "Import project file", which also adds it to
-      // the room. Only ever from the host page that embeds this frame.
-      if (e.data.type === 'wigwag:import-project-file' && e.source === window.parent && typeof e.data.text === 'string') {
-        const parsed = this.parseJsonl(e.data.text);
-        this.handleImportParsed(parsed, e.data.name || 'Project');
-        return;
-      }
-      // Moderator-gate rejection (tracker f6b39bf0, live-reported rate-
-      // limit incident): the host already rolled back the optimistic
-      // local write on its own side -- this only surfaces WHY to the
-      // user, never a silent failure.
-      if (e.data.type === 'wigwag:room-write-rejected') {
-        // A rejected add/delete (tracker 37e70ad4/5adde8ac) is no longer
-        // pending -- the host's next list (sent right after this) is
-        // taken as-is for it, so a refused delete brings the project back.
-        if (e.data.projectId) {
-          if (this._pendingProjectAdds) this._pendingProjectAdds.delete(e.data.projectId);
-          if (this._pendingProjectRemoves) this._pendingProjectRemoves.delete(e.data.projectId);
-        }
-        this.setState({ roomWriteRejectedMessage: e.data.reason || 'Could not add this project to the room.' });
-        return;
-      }
-      // Tracker #158: purely local, per-device "have my own edits landed
-      // yet" state -- see wigwag-matrix-host.html's pendingOutboxByProject
-      // comment for the full design. Never broadcast to other room
-      // viewers, by design (Tom's own call).
-      if (e.data.type === 'wigwag:pending-update') { this.setState(s => ({ pendingEditsByProject: { ...(s.pendingEditsByProject || {}), [e.data.projectId]: e.data.summary } })); return; }
-      // Tracker #169/4f07e72b: re-derived fresh on every poll tick that
-      // found anything new (see wigwag-matrix-host.html's own comment) --
-      // processIncomingLayoutProposals is what keeps an already-accepted/
-      // dismissed proposal from reopening its own banner on a redundant
-      // re-delivery of the same still-current state event, and (new)
-      // force-applies a forced proposal targeting the active project.
-      if (e.data.type === 'wigwag:layout-proposals') { this.setState(this.processIncomingLayoutProposals(e.data.proposalsByProjectId || {})); return; }
-      if (e.data.type === 'wigwag:moderator-status') { this.setState({ isRoomModerator: !!e.data.isModerator, canProposeLayout: !!e.data.canProposeLayout }); return; }
-      // Tracker #167/2275c4a6 follow-up, live-reported "table resizes
-      // itself after rendering": wigwag-matrix-host.html's revealFrame
-      // posts this right after actually setting #frame's display to
-      // block, so there's a guaranteed correct remeasure against real
-      // (non-zero) layout -- see measureTableOverflow's own guard above
-      // for why one while still hidden can't be trusted.
-      if (e.data.type === 'wigwag:revealed') { this.measureTableOverflow(); return; }
-    });
-    if (ackData && ackData.matrixUserId) await this.resolveRoomModeIdentity(ackData.matrixUserId, ackData.fallbackDisplayName, ackData.matrixDeviceId);
-    // Test-only introspection hook, mirroring wigwag-matrix-host.html's
-    // own window.__wigwagHostStorage -- content lives only in this
-    // in-memory shim now, nowhere a test could otherwise observe or seed
-    // it (page.evaluate()'s injected code runs at the page's true global
-    // scope, which never sees this script tag's own shadowed
-    // `let localStorage`, by design -- real window.localStorage is a
-    // DIFFERENT object entirely). Read-only in spirit; harmless in
-    // production, exposing nothing a real client couldn't already see by
-    // watching the postMessage traffic itself.
     window.__wigwagRoomStorageShim = shim;
+    ROOM_MODE_CAPABILITIES = { mode: 'room', multiIdentity: false, sharedProjectContext: true, postToRoom: true, roomName: null };
+    ROOM_MODE_ROOM_ID = widget.roomId;
+    let conn = null;
+    try {
+      const transport = createWidgetTransport({ widgetId: widget.widgetId, roomId: widget.roomId, deviceId: widget.deviceId });
+      conn = createRoomConnection({ transport, roomId: widget.roomId, userId: widget.userId, deviceId: widget.deviceId, onEvent: ev => this.onRoomEvent(ev) });
+      this._room = conn;
+      const result = await conn.connect();
+      if (result.status !== 'ok') {
+        // Element asks the user to approve each permission the first time
+        // a widget loads; a dismissed prompt looks like any other refusal.
+        this.setState({ bootOverlayPhase: 'hidden', roomBootError: 'Could not connect to the room (' + result.status + (result.message ? ': ' + result.message : '') + '). If this is the first time Wigwag has loaded in this room, check that Element’s permission prompt was approved -- try removing and re-adding the widget if you’re not sure one appeared.' });
+        return;
+      }
+    } catch (e) {
+      this.setState({ bootOverlayPhase: 'hidden', roomBootError: 'Could not connect to the room: ' + ((e && e.message) || e) });
+      return;
+    }
+    ROOM_MODE_CAPABILITIES.roomName = conn.roomName;
+    ROOM_MODE_CAPABILITIES.postToRoom = conn.canPostToRoom();
+    this.seedRoomProjects(conn);
+    await this.resolveRoomModeIdentity(conn.matrixUserId, widget.displayName, conn.deviceId);
     await this.runBootSequence();
-    // Tracker #169/4f07e72b: a proposal already live before this viewer
-    // even connected (or a moderator status that already applies) must
-    // show up immediately -- same treatment as pendingSummaries above.
-    // Keyed by project id since a room can hold more than one (#149).
-    // Filtered down here, AFTER runBootSequence() (not alongside
-    // pendingEditsByProject at the top of this function), because the
-    // self-exclusion check in processIncomingLayoutProposals
-    // (proposedByMatrixUserId === my own identity's matrixUserId) needs
-    // this.state.identities/activeIdentityId to already be populated --
-    // resolveRoomModeIdentity above only writes IDENTITIES_KEY to
-    // localStorage directly; loadIdentities() (called from inside
-    // runBootSequence) is what actually loads it into state. Filtering
-    // any earlier always saw an empty identity list, so a proposal that
-    // is unmistakably the viewer's own still got shown once on every
-    // fresh connect (first ever, or right after a reload). Also where a
-    // forced proposal already live for the active project force-applies,
-    // same as a live push -- this.state.projectId is real by now too.
-    Object.assign(this.state, this.processIncomingLayoutProposals((ackData && ackData.layoutProposals) || {}));
+    this.state.isRoomModerator = conn.isModerator();
+    this.state.canProposeLayout = conn.canProposeLayout();
+    // Filtered here, after runBootSequence: the "it's my own proposal"
+    // check needs the identity loaded.
+    Object.assign(this.state, this.processIncomingLayoutProposals(conn.layoutProposals()));
     this.setState(Object.assign({}, this.state, { roomModeBootstrapping: false }));
-    // Tracker #167/2275c4a6 follow-up, live-reported: this -- not
-    // componentDidMount, which fires on the FIRST mount, while
-    // roomModeBootstrapping is still true -- is the real "I have actual
-    // content to show" point. Tells wigwag-matrix-host.html's revealFrame
-    // to swap away from its own splash now, not before.
-    if (window.parent !== window) window.parent.postMessage({ type: 'wigwag:ready' }, '*');
+    this._roomPollTimer = setInterval(() => { conn.poll().catch(() => {}); }, window.__wigwagRoomPollMs || 5000);
+  }
+  roomDocFromFile(text) {
+    const parsed = this.parseJsonl(text);
+    return { fieldDefs: parsed.fields || {}, projectHistory: parsed.projectHistory || [], issues: (parsed.issues || []).map(({ values, fieldRefs, ...rest }) => rest) };
+  }
+  // A project as stored here, with a room's copy folded in: the union of
+  // every entry either side has (entries are append-only, deletes are
+  // tombstones), the same reconcile the room bridge always did. Quiet --
+  // no Merge History record, unlike a file someone sends you.
+  mergeRoomIntoDoc(localDoc, text) {
+    const remote = this.roomDocFromFile(text);
+    if (!localDoc) return remote;
+    const fieldMerge = computeFieldDefsMerge(remote.projectHistory, {}, localDoc.projectHistory || [])
+      || { mergedProjectHistory: remote.projectHistory, mergedFieldDefs: remote.fieldDefs };
+    const issueMerge = computeIssueMerge(remote.issues.map(iss => hydrateIssue(iss, fieldMerge.mergedFieldDefs)), (localDoc.issues || []).map(iss => hydrateIssue(iss, fieldMerge.mergedFieldDefs)), fieldMerge.mergedFieldDefs, {});
+    return {
+      ...localDoc,
+      fieldDefs: fieldMerge.mergedFieldDefs, projectHistory: fieldMerge.mergedProjectHistory,
+      issues: issueMerge.mergedIssues.map(({ values, fieldRefs, fieldLoading, ...rest }) => rest)
+    };
+  }
+  // The room's project list and each project's content, into the
+  // in-memory store -- keeping anything here the room hasn't got yet.
+  seedRoomProjects(conn) {
+    const shim = localStorage;
+    const projects = conn.projects();
+    for (const p of projects) {
+      const key = STORAGE_KEY + ':' + p.id;
+      let local = null;
+      try { local = JSON.parse(shim._mem.get(key) || 'null'); } catch (e) { /* replaced below */ }
+      shim._mem.set(key, JSON.stringify(this.mergeRoomIntoDoc(local, conn.projectFile(p.id))));
+    }
+    const active = this.state.projectId && projects.some(p => p.id === this.state.projectId) ? this.state.projectId : (projects[0] ? projects[0].id : null);
+    shim._mem.set(PROJECTS_KEY, JSON.stringify({ activeMilestoneId: active, milestones: projects.map(p => ({ id: p.id, name: p.label, identityId: this.state.activeIdentityId || null })) }));
+    return projects;
+  }
+  onRoomEvent(ev) {
+    const conn = this._room;
+    if (!conn || !ev) return;
+    if (ev.type === 'changed') {
+      for (const pid of ev.projectIds || []) {
+        if (pid === this.state.projectId) { this.pollActiveRoomProject(); continue; }
+        // Another project: fold the room's copy into the stored one, so
+        // switching to it shows it current.
+        const key = STORAGE_KEY + ':' + pid;
+        if (!localStorage._mem || !localStorage._mem.has(key)) continue;
+        let local = null;
+        try { local = JSON.parse(localStorage._mem.get(key)); } catch (e) { /* replaced */ }
+        const merged = this.mergeRoomIntoDoc(local, conn.projectFile(pid));
+        localStorage._mem.set(key, JSON.stringify(merged));
+        this._projectSummaries[pid] = buildProjectSummaryFromDoc(merged);
+      }
+      return;
+    }
+    if (ev.type === 'projects') {
+      const projects = conn.projects();
+      for (const p of projects) {
+        const key = STORAGE_KEY + ':' + p.id;
+        if (!localStorage._mem.has(key)) localStorage._mem.set(key, JSON.stringify(this.mergeRoomIntoDoc(null, conn.projectFile(p.id))));
+      }
+      const list = { activeMilestoneId: this.state.projectId, milestones: projects.map(p => ({ id: p.id, name: p.label, identityId: this.state.activeIdentityId || null })) };
+      localStorage._applyRemote(PROJECTS_KEY, JSON.stringify(list));
+      return;
+    }
+    if (ev.type === 'moderator') { this.setState({ isRoomModerator: conn.isModerator(), canProposeLayout: conn.canProposeLayout() }); return; }
+    if (ev.type === 'layout-proposals') { this.setState(this.processIncomingLayoutProposals(conn.layoutProposals())); }
+  }
+  // A project added here (+ New project, an import, the blank one made
+  // after deleting the last) goes into the room, if the room allows it:
+  // creating a project needs the power level for the project index.
+  async addProjectToRoom(p) {
+    const conn = this._room;
+    const r = await conn.createProject(p.id);
+    if (r.status !== 'ok') {
+      if (this._pendingProjectAdds) this._pendingProjectAdds.delete(p.id);
+      localStorage._applyRemote(PROJECTS_KEY, JSON.stringify({ activeMilestoneId: this.state.projectId, milestones: conn.projects().map(q => ({ id: q.id, name: q.label, identityId: this.state.activeIdentityId || null })) }));
+      this.setState({ roomWriteRejectedMessage: r.status === 'forbidden' ? 'Only room moderators can add new projects to this room.' : ('Could not add this project to the room (' + r.status + (r.message ? ': ' + r.message : '') + ').') });
+      return;
+    }
+    // Its content goes in as one snapshot (the sync engine sends whatever
+    // follows); the active project's engine would do this too.
+    const doc = await docStore.getDoc(p.id).catch(() => null);
+    if (doc) {
+      const text = buildSourceText('full', { projectId: p.id, projectName: p.name, fieldDefs: doc.fieldDefs || {}, projectHistory: doc.projectHistory || [], projectNotes: '', projectComments: [], issues: doc.issues || [] });
+      await conn.remoteFor(p.id).push({ text });
+    }
+  }
+  async removeProjectFromRoom(projectId) {
+    const conn = this._room;
+    const r = await conn.deleteProject(projectId);
+    if (r.status !== 'ok') {
+      if (this._pendingProjectRemoves) this._pendingProjectRemoves.delete(projectId);
+      localStorage._applyRemote(PROJECTS_KEY, JSON.stringify({ activeMilestoneId: this.state.projectId, milestones: conn.projects().map(q => ({ id: q.id, name: q.label, identityId: this.state.activeIdentityId || null })) }));
+      this.setState({ roomWriteRejectedMessage: r.status === 'forbidden' ? 'Only room moderators can delete a project.' : ('Could not delete this project (' + r.status + (r.message ? ': ' + r.message : '') + ').') });
+    }
+  }
+  // Which of this project's fields have edits the room hasn't got yet
+  // (pending, or failed if writing failed) -- the per-field marks the
+  // table shows in a room. Comment streams aren't marked.
+  roomPendingSummary(projectId, failed, conn) {
+    const summary = { issues: {}, project: {} };
+    if (!conn || projectId !== this.state.projectId) return summary;
+    const known = conn.remoteEntryKeys(projectId);
+    const status = failed ? 'failed' : 'pending';
+    const latest = new Map();
+    const note = (key, sortKey, v) => { const e = latest.get(key); if (!e || sortKey > e.sortKey) latest.set(key, { sortKey, ...v }); };
+    for (const entry of this.state.projectHistory || []) {
+      if (entry.origin === 'legacy-backfill' || known.has(entry.id + ' ' + entry.sortKey) || !entry.field) continue;
+      note('project:' + entry.field, entry.sortKey, { scope: 'project', field: entry.field });
+    }
+    for (const iss of this.state.issues || []) {
+      for (const colId in (iss.fields || {})) {
+        const def = this.state.fieldDefs[colId];
+        if (def && def.type === 'commentStream') continue;
+        for (const entry of (iss.fields[colId].history || [])) {
+          if (known.has(entry.id + ' ' + entry.sortKey)) continue;
+          note('issue:' + iss.id + ':' + colId, entry.sortKey, { scope: 'issue', issueId: iss.id, field: colId });
+        }
+      }
+    }
+    for (const v of latest.values()) {
+      if (v.scope === 'project') summary.project[v.field] = status;
+      else { if (!summary.issues[v.issueId]) summary.issues[v.issueId] = {}; summary.issues[v.issueId][v.field] = status; }
+    }
+    return summary;
   }
   // Find-or-create a signing identity keyed on the Matrix user id itself
   // (mirrors wigwag-matrix-host.html's OLD bootstrapLocalStorage identity
@@ -2242,12 +2259,12 @@ class Component extends DCLogic {
       here.add(p.id);
       if (host.has(p.id) || adds.has(p.id)) continue;
       adds.set(p.id, p);
-      window.parent.postMessage({ type: 'wigwag:project-added', projectId: p.id, name: p.name }, '*');
+      this.addProjectToRoom(p);
     }
     for (const id of host) {
       if (here.has(id) || removes.has(id)) continue;
       removes.add(id);
-      window.parent.postMessage({ type: 'wigwag:project-removed', projectId: id }, '*');
+      this.removeProjectFromRoom(id);
     }
   }
   // The project list as the host just sent it, plus anything this side
@@ -2539,7 +2556,7 @@ class Component extends DCLogic {
       columnOrder: reconcileColumnOrder(this.columnOrderFor(id), hydratedFieldDefs, hiddenFieldIds),
       hiddenFieldIds,
       mergeLog, pendingMerge, mergeReviewId: null, mergeReviewTimelineIssueId: null,
-      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || '') : '', githubSingleCommit: !!doc.githubSingleCommit, movedToRoom: doc.movedToRoom || null, whereDisconnectConfirm: false,
+      githubRepo: doc.githubRepo || '', githubRepoPath: doc.githubRepoPath || 'tracker.jsonl', githubRepoBranch: doc.githubRepoBranch || '', githubTokenOverride: this.isTauriConnectorRuntime() ? (doc.githubTokenOverride || '') : '', githubSingleCommit: !!doc.githubSingleCommit, whereDisconnectConfirm: false,
       projectNotes: hydratedProjectNotes != null ? hydratedProjectNotes : (doc.projectNotes || ''), projectComments: doc.projectComments || [],
       projectCode: hydratedProjectCode,
       githubSyncStatus: 'disconnected', githubSyncError: '', githubLastSyncedAt: null,
@@ -5438,7 +5455,6 @@ class Component extends DCLogic {
         // first-load path and switchProject must agree, or the next save
         // after a launch would quietly drop them.
         githubSingleCommit: !!doc.githubSingleCommit,
-        movedToRoom: doc.movedToRoom || null,
         _shouldPersist: backfillChangedSomething || projectBackfillChanged
       };
     } catch (e) {
@@ -5493,7 +5509,6 @@ class Component extends DCLogic {
       projectHistory: s.projectHistory,
       githubRepo: s.githubRepo, githubRepoPath: s.githubRepoPath, githubRepoBranch: s.githubRepoBranch, githubTokenOverride: s.githubTokenOverride,
       githubSingleCommit: !!s.githubSingleCommit,
-      movedToRoom: s.movedToRoom || null,
       projectNotes: s.projectNotes, projectComments: s.projectComments
     };
     await docStore.putDoc(s.projectId, doc);
@@ -5521,7 +5536,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureBand(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeConnectDesktopRooms(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureBand(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -5901,7 +5916,6 @@ class Component extends DCLogic {
     matrixStatus: {},
     matrixDialog: null,
     matrixSignOutConfirm: null,
-    movedToRoom: null,
     roomConnect: null,
     squashHistoryConfirm: false,
     exportMarks: (() => { try { return JSON.parse(localStorage.getItem(EXPORT_MARKS_KEY) || '{}') || {}; } catch (e) { return {}; } })(),
@@ -11841,8 +11855,14 @@ class Component extends DCLogic {
     const projectId = this.state.projectId;
     const content = this.buildLayoutProposalSnapshot(this.state.proposeLayoutForce);
     this.markLayoutProposalHandled(projectId, content);
-    window.parent.postMessage({ type: 'wigwag:propose-layout', projectId, content }, '*');
     this.setState({ proposeLayoutConfirmOpen: false, proposeLayoutForce: false });
+    if (!this._room) return;
+    this._room.proposeLayout(projectId, content).then(r => {
+      if (r.status === 'ok') return;
+      this.setState({ roomWriteRejectedMessage: r.status === 'forbidden'
+        ? ('Only room moderators can propose a table layout.' + (r.message ? ' (' + r.message + ')' : ''))
+        : ('Could not send the layout proposal (' + r.status + (r.message ? ': ' + r.message : '') + ').') });
+    });
   }
   layoutProposalKey(proposal) { return proposal ? (proposal.proposedBy + ':' + proposal.proposedAt) : null; }
   // Used both to decide whether an incoming push should (re)open a given
@@ -12781,20 +12801,22 @@ class Component extends DCLogic {
   // Tracker 3bd788a4: the selection, posted to the room's timeline as one
   // m.room.message -- the same CommonMark HTML table "Copy" produces, with
   // the Markdown table as the plain-text fallback every Matrix message
-  // needs. The host (wigwag-matrix-host.html) asks the client for
-  // permission on first use. Disabled while a post is in flight.
+  // needs. Element asks the user for permission on first use. Disabled while a post is in flight.
+  // The room connection the open project can post to: the widget's, or on
+  // desktop the active project's room (posting there needs no permission
+  // step -- the Matrix client is signed in as you).
+  postableRoom() {
+    if (ROOM_MODE_CAPABILITIES) return ROOM_MODE_CAPABILITIES.postToRoom ? this._room : null;
+    const entry = this.activeRoomEntry();
+    return entry && entry.status === 'ok' ? entry.conn : null;
+  }
   postSelectionToRoom() {
-    if (this.state.postToRoomStatus === 'sending' || !(ROOM_MODE_CAPABILITIES && ROOM_MODE_CAPABILITIES.postToRoom)) return;
+    const room = this.postableRoom();
+    if (this.state.postToRoomStatus === 'sending' || !room) return;
     if (!this.effectiveSelectedIds().length) return;
     const content = { msgtype: 'm.text', format: 'org.matrix.custom.html', body: this.buildSelectionMarkdownTable(), formatted_body: this.buildSelectionHtmlTable() };
-    const requestId = 'post-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     this.setState({ postToRoomStatus: 'sending' });
-    let settled = false;
     const finish = status => {
-      if (settled) return;
-      settled = true;
-      window.removeEventListener('message', onMessage);
-      clearTimeout(timer);
       if (status === 'ok') {
         this.setState({ postToRoomStatus: null, markdownCopiedKey: 'bulk-post' });
         clearTimeout(this._markdownCopyTimer);
@@ -12803,14 +12825,9 @@ class Component extends DCLogic {
         this.setState({ postToRoomStatus: status === 'forbidden' ? 'forbidden' : 'error' });
       }
     };
-    const onMessage = e => {
-      if (e.data && e.data.type === 'wigwag:post-to-room-result' && e.data.requestId === requestId) finish(e.data.status);
-    };
-    // Generous: a first post waits on the user answering the client's
-    // permission prompt.
-    const timer = setTimeout(() => finish('error'), 150000);
-    window.addEventListener('message', onMessage);
-    window.parent.postMessage({ type: 'wigwag:post-to-room', requestId, content }, '*');
+    // A first post waits on the user answering Element's permission prompt.
+    Promise.resolve(room.postRoomMessage(content))
+      .then(r => finish(r && r.status), () => finish('error'));
   }
   copySelectionAs = format => {
     const text = format === 'html' ? this.buildSelectionHtmlTable() : this.buildSelectionMarkdownTable();
@@ -12924,11 +12941,9 @@ class Component extends DCLogic {
     if (ROOM_MODE_CAPABILITIES && ROOM_MODE_CAPABILITIES.mode === 'room') {
       return { kind: 'room', name: ROOM_MODE_CAPABILITIES.roomName || 'this room' };
     }
-    // Desktop: a project connected to a Matrix room lives in that room's
-    // own window from then on (tracker 97107a86); this window keeps only
-    // a pointer to it.
-    const moved = this.state.movedToRoom;
-    if (moved && moved.roomId) return { kind: 'room', name: moved.roomName || moved.roomId, roomId: moved.roomId, identityId: moved.identityId, moved: true };
+    // Desktop: a project in a Matrix room (tracker 6d5ce852, step 3c).
+    const meta = this.state.projects.find(m => m.id === this.state.projectId);
+    if (meta && meta.room && meta.room.roomId) return { kind: 'room', name: meta.room.name || meta.room.roomId, roomId: meta.room.roomId };
     const repo = (this.state.githubRepo || '').trim();
     if (this.githubSyncAvailable() && repo.includes('/')) {
       return { kind: 'github', name: repo, path: (this.state.githubRepoPath || 'tracker.jsonl').trim(), branch: (this.state.githubRepoBranch || '').trim() };
@@ -12943,7 +12958,8 @@ class Component extends DCLogic {
     if (ROOM_MODE_CAPABILITIES) return null;
     const summary = this._projectSummaries[projectId];
     if (!summary) return null;
-    if (summary.movedToRoom && summary.movedToRoom.roomId) return { kind: 'room', name: summary.movedToRoom.roomName || summary.movedToRoom.roomId };
+    const meta = this.state.projects.find(m => m.id === projectId);
+    if (meta && meta.room && meta.room.roomId) return { kind: 'room', name: meta.room.name || meta.room.roomId };
     if (this.githubSyncAvailable() && (summary.githubRepo || '').includes('/')) return { kind: 'github', name: summary.githubRepo };
     return { kind: 'local' };
   }
@@ -12954,7 +12970,7 @@ class Component extends DCLogic {
   }
   remoteChipState() {
     const remote = this.projectRemote();
-    if (remote.kind !== 'github') return 'ok';
+    if (remote.kind !== 'github' && !(remote.kind === 'room' && this._room)) return 'ok';
     const s = this.state;
     if (s.githubSyncStatus === 'error') return (s.githubSyncTokenExpired || s.githubSyncErrorKind === 'no-access') ? 'no-access' : 'unreachable';
     if (s.githubSyncStatus === 'syncing') return s.remoteWritingVisible ? 'writing' : 'ok';
@@ -13026,10 +13042,10 @@ class Component extends DCLogic {
       rows.push({ label: 'Last written', value: s.githubLastSyncedAt ? (this.githubSyncRelativeSuffix().trim() || 'just now') : 'Not yet' });
       disconnectNote = 'Disconnecting keeps everything here as a local project. The file in the repo stays as it is.';
     } else if (remote.kind === 'room') {
-      body = remote.moved
-        ? 'This project now lives in the room and opens in its own window. Changes made there are written to the room; the room’s members see and edit it.'
-        : 'Every change is written to this room. The room’s members see and edit it.';
+      body = 'Every change is written to this room shortly after you make it. The room’s members see and edit it.';
       rows.push({ label: 'Room', value: remote.name });
+      rows.push({ label: 'Last written', value: s.githubLastSyncedAt ? (this.githubSyncRelativeSuffix().trim() || 'just now') : 'Not yet' });
+      if (!ROOM_MODE_CAPABILITIES) disconnectNote = 'Disconnecting keeps everything here as a local project. The room keeps its copy.';
     }
     const options = [
       { id: 'github', title: 'GitHub repo', blurb: 'A file in a repo you can write to.', isRepo: true, available: canConnect, onConnect: () => this.openGithubConnectDialog() },
@@ -13042,16 +13058,16 @@ class Component extends DCLogic {
       kindTitle, body, rows, hasRows: rows.length > 0,
       canConnect, cantConnect: !canConnect, cantConnectNote: 'Connecting a project to a remote needs the Wigwag desktop app.',
       options,
-      canDisconnect: remote.kind === 'github',
+      canDisconnect: remote.kind === 'github' || (remote.kind === 'room' && !ROOM_MODE_CAPABILITIES),
       disconnectNote,
       confirmingDisconnect: !!s.whereDisconnectConfirm,
       notConfirmingDisconnect: !s.whereDisconnectConfirm,
       disconnectConfirmText: remote.kind === 'github'
         ? 'Disconnect from ' + remote.name + '? This project stays here, with everything it has, as a local project. The repo keeps its last state; nothing there is deleted or cleaned up.'
-        : '',
+        : ('Disconnect from ' + remote.name + '? This project stays here, with everything it has, as a local project. The room keeps its copy; nothing there is deleted.'),
       onDisconnect: () => this.setState({ whereDisconnectConfirm: true }),
       onCancelDisconnect: () => this.setState({ whereDisconnectConfirm: false }),
-      onConfirmDisconnect: () => { this.setState({ whereDisconnectConfirm: false }); this.disconnectProjectRemote(); }
+      onConfirmDisconnect: () => { this.setState({ whereDisconnectConfirm: false }); if (remote.kind === 'room') this.disconnectRoomProject(); else this.disconnectProjectRemote(); }
     };
   }
   // Connect to a GitHub repo (tracker f954bf90's sibling #20 bf63e3c0 and
@@ -13163,7 +13179,7 @@ class Component extends DCLogic {
   // sibling #18 566aba19, frame 21p): say where they were going and what
   // quitting means -- they stay here and are written next time.
   hasUnwrittenRemoteChanges() {
-    if (this.projectRemote().kind !== 'github' || !this._sync) return false;
+    if (!this._sync) return false;
     return this._sync.hasUnwritten();
   }
   setupQuitGuard() {
@@ -13430,6 +13446,11 @@ class Component extends DCLogic {
       verified: signedIn && !!status.verified, unverified: signedIn && !status.verified,
       backup,
       onSignIn: () => { this.setState({ settingsOpen: false }); this.openMatrixSignIn(id); },
+      rooms: ((s.identities.find(i => i.id === id) || {}).matrixRooms || []).map(r => {
+        const entry = this._rooms && this._rooms.get(id + '\n' + r.roomId);
+        return { ...r, label: r.name || r.roomId, statusText: !entry ? '' : entry.status === 'ok' ? (entry.conn.projects().length + ' project' + (entry.conn.projects().length === 1 ? '' : 's')) : entry.status === 'error' ? ('Can\u2019t connect: ' + entry.error) : 'Connecting\u2026' };
+      }),
+      onAddRoom: () => this.openRoomConnect('room'),
       onVerify: () => { this.setState({ settingsOpen: false }); this.setState({ matrixDialog: { identityId: id, step: 'verify', server: '', discovery: null, username: '', password: '', error: '', busy: false, emoji: [], recoveryKey: '', keysDone: 0, keysTotal: 0 } }); },
       confirmingSignOut: s.matrixSignOutConfirm === id,
       notConfirmingSignOut: s.matrixSignOutConfirm !== id,
@@ -13442,12 +13463,16 @@ class Component extends DCLogic {
   // 21j; 880faf6b, caa26e8d). The room itself is read and written by a
   // desktop room window: the same room bridge as the Element widget, on
   // the Rust Matrix client.
-  async openRoomConnect() {
+  // mode 'project': connect the open project to a room (Where it lives).
+  // mode 'room': add a room to this identity, bringing in all its
+  // projects (identity settings) -- a room holds projects, on desktop as
+  // in the widget (Tom, decision 3 on tracker 6d5ce852).
+  async openRoomConnect(mode) {
     const s = this.state;
     const identityId = s.activeIdentityId;
     const status = s.matrixStatus[identityId] || await this.refreshMatrixStatus(identityId);
     if (!status || !status.signedIn) { this.openMatrixSignIn(identityId); return; }
-    this.setState({ roomConnect: { identityId, rooms: null, query: '', selected: null, info: null, infoLoading: false, error: '', refused: null, busy: false } });
+    this.setState({ settingsOpen: false, roomConnect: { mode: mode === 'room' ? 'room' : 'project', identityId, rooms: null, query: '', selected: null, info: null, infoLoading: false, error: '', refused: null, busy: false } });
     try {
       const rooms = await this.matrixInvoke('matrix_rooms', { identityId });
       this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, rooms } }));
@@ -13468,29 +13493,155 @@ class Component extends DCLogic {
       this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, infoLoading: false, error: String(e) } }));
     }
   }
+  // ---- Desktop: projects in Matrix rooms, in this window (tracker
+  // 6d5ce852, step 3c). A project in a room records it on its own entry
+  // in the project list (room: { roomId, name }). Each (identity, room)
+  // has one room connection on the Rust Matrix client's transport; its
+  // projects join the switcher under that identity, kept on this computer
+  // like any project, and the active one syncs through the same engine as
+  // a GitHub repo.
+  desktopRoomEntry(identityId, roomId) {
+    if (!this.matrixAvailable() || !identityId || !roomId) return null;
+    this._rooms = this._rooms || new Map();
+    const key = identityId + '\n' + roomId;
+    if (this._rooms.has(key)) return this._rooms.get(key);
+    const transport = createDirectTransport({ homeserverUrl: DESKTOP_MATRIX_HOMESERVER, accessToken: 'held-by-the-desktop-app', roomId, fetchImpl: createTauriMatrixFetch(window.__TAURI__.core.invoke, identityId) });
+    const entry = { identityId, roomId, conn: null, status: 'connecting', error: '' };
+    entry.conn = createRoomConnection({ transport, roomId, onEvent: ev => this.onDesktopRoomEvent(entry, ev) });
+    entry.ready = entry.conn.connect().then(r => {
+      entry.status = r.status === 'ok' ? 'ok' : 'error';
+      entry.error = r.status === 'ok' ? '' : (r.message || r.status);
+      if (r.status === 'ok') {
+        this.adoptRoomProjects(entry);
+        entry.poll = setInterval(() => { entry.conn.poll().catch(() => {}); }, window.__wigwagRoomPollMs || 5000);
+        // The active project may be waiting on this connection.
+        if (this.activeRoomEntry() === entry) this.maybeScheduleGithubPush();
+      }
+      this.setState({ roomsVersion: (this.state.roomsVersion || 0) + 1 });
+      return entry;
+    }).catch(e => { entry.status = 'error'; entry.error = String(e); return entry; });
+    this._rooms.set(key, entry);
+    return entry;
+  }
+  // The room connection the active project lives in, connected or not.
+  activeRoomEntry() {
+    if (ROOM_MODE_CAPABILITIES) return null;
+    const meta = this.state.projects.find(m => m.id === this.state.projectId);
+    if (!meta || !meta.room || !meta.room.roomId) return null;
+    return this.desktopRoomEntry(meta.identityId || this.state.activeIdentityId, meta.room.roomId);
+  }
+  // Every room this identity's projects live in gets connected.
+  connectDesktopRooms() {
+    if (!this.matrixAvailable()) return;
+    const seen = new Set();
+    const identity = this.state.identities.find(i => i.id === this.state.activeIdentityId);
+    for (const r of (identity && identity.matrixRooms) || []) {
+      if (seen.has(r.roomId)) continue;
+      seen.add(r.roomId);
+      this.desktopRoomEntry(identity.id, r.roomId);
+    }
+    for (const p of this.state.projects) {
+      if (!p.room || !p.room.roomId || p.identityId !== this.state.activeIdentityId) continue;
+      if (seen.has(p.room.roomId)) continue;
+      seen.add(p.room.roomId);
+      this.desktopRoomEntry(p.identityId, p.room.roomId);
+    }
+  }
+  // The room's projects into the switcher under its identity; ones the room
+  // deleted leave it. Each new one gets its content stored here first.
+  // New entries for the project on screen: its engine reads them in (or
+  // connects first, if it hasn't yet -- which reads everything anyway).
+  pollActiveRoomProject() {
+    const sync = this.projectSync();
+    if (!sync) return;
+    if (sync.getState().status === 'idle') sync.connect(); else sync.poll();
+  }
+  maybeConnectDesktopRooms() {
+    const identity = this.state.identities.find(i => i.id === this.state.activeIdentityId);
+    const key = this.state.activeIdentityId + '\n' + this.state.projects.map(p => (p.room && p.room.roomId) || '').join(',') + '\n' + ((identity && identity.matrixRooms) || []).map(r => r.roomId).join(',');
+    if (key === this._desktopRoomsKey) return;
+    this._desktopRoomsKey = key;
+    this.connectDesktopRooms();
+  }
+  async adoptRoomProjects(entry) {
+    const conn = entry.conn;
+    const roomProjects = conn.projects();
+    const room = { roomId: entry.roomId, name: conn.roomName || entry.roomId };
+    const ids = new Set(roomProjects.map(p => p.id));
+    for (const p of roomProjects) {
+      if (this.state.projects.some(m => m.id === p.id)) continue;
+      const existing = await docStore.getDoc(p.id).catch(() => null);
+      await docStore.putDoc(p.id, this.mergeRoomIntoDoc(existing, conn.projectFile(p.id)));
+    }
+    this.setState(s => {
+      const known = new Set(s.projects.map(m => m.id));
+      const added = roomProjects.filter(p => !known.has(p.id)).map(p => ({ id: p.id, name: p.label, identityId: entry.identityId, room }));
+      // Only a project the room actually deleted leaves the switcher -- not
+      // one a read of the room merely didn't list.
+      const deletedIds = new Set(conn.deletedProjectIds());
+      const kept = s.projects.filter(m => !(m.room && m.room.roomId === entry.roomId && m.identityId === entry.identityId && deletedIds.has(m.id)))
+        .map(m => (m.room && m.room.roomId === entry.roomId && ids.has(m.id)) ? { ...m, room } : m);
+      return { projects: kept.concat(added) };
+    });
+  }
+  async onDesktopRoomEvent(entry, ev) {
+    const conn = entry.conn;
+    if (ev.type === 'projects') { this.adoptRoomProjects(entry); return; }
+    if (ev.type !== 'changed') return;
+    for (const pid of ev.projectIds || []) {
+      if (pid === this.state.projectId) { this.pollActiveRoomProject(); continue; }
+      if (!this.state.projects.some(m => m.id === pid && m.room && m.room.roomId === entry.roomId)) continue;
+      const existing = await docStore.getDoc(pid).catch(() => null);
+      const merged = this.mergeRoomIntoDoc(existing, conn.projectFile(pid));
+      await docStore.putDoc(pid, merged);
+      this._projectSummaries[pid] = buildProjectSummaryFromDoc(merged);
+    }
+  }
+  // Disconnect a room project: it stays here, with everything it had, as
+  // a local project; the room keeps its copy.
+  disconnectRoomProject() {
+    const id = this.state.projectId;
+    this.stopProjectSync();
+    this.setState(s => ({ projects: s.projects.map(m => m.id === id ? (({ room, ...rest }) => rest)(m) : m), githubSyncStatus: 'disconnected', githubSyncError: '', githubSyncErrorKind: '', githubLastSyncedAt: null }));
+  }
   async confirmRoomConnect() {
     const rc = this.state.roomConnect;
     if (!rc || !rc.info || !rc.info.encrypted || rc.busy) return;
     this.setState({ roomConnect: { ...rc, busy: true, error: '' } });
-    const roomName = rc.info.alias || rc.info.name || rc.info.roomId;
-    try {
-      const projectFile = await this.buildSignedExportText('full');
-      await this.matrixInvoke('open_room_window', { identityId: rc.identityId, roomId: rc.info.roomId, roomName, projectFile });
-      this.stopProjectSync();
-      this.setState({ roomConnect: null, movedToRoom: { identityId: rc.identityId, roomId: rc.info.roomId, roomName, at: Date.now() } });
-    } catch (e) {
-      this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, busy: false, error: String(e) } }));
+    const fail = message => this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, busy: false, error: message } }));
+    const entry = this.desktopRoomEntry(rc.identityId, rc.info.roomId);
+    if (!entry) { fail('Matrix isn’t available here.'); return; }
+    await entry.ready;
+    if (entry.status !== 'ok') { fail('Couldn’t open the room: ' + entry.error); return; }
+    const conn = entry.conn;
+    const room = { roomId: rc.info.roomId, name: rc.info.alias || rc.info.name || rc.info.roomId };
+    if (rc.mode === 'room') {
+      // The room joins this identity's list; its projects join the
+      // switcher, and the first one opens.
+      this.setState(s => ({ roomConnect: null, identities: s.identities.map(i => i.id === rc.identityId ? { ...i, matrixRooms: (i.matrixRooms || []).filter(r => r.roomId !== room.roomId).concat([room]) } : i) }));
+      await this.adoptRoomProjects(entry);
+      const first = conn.projects()[0];
+      if (first && first.id !== this.state.projectId) this.switchProject(first.id);
+      return;
     }
-  }
-  openMovedRoomWindow() {
-    const m = this.state.movedToRoom;
-    if (!m) return;
-    this.matrixInvoke('open_room_window', { identityId: m.identityId, roomId: m.roomId, roomName: m.roomName, projectFile: null }).catch(e => window.alert('Couldn’t open the room: ' + e));
-  }
-  // The local copy stops being a pointer and becomes an ordinary local
-  // project again; the room keeps what was written there.
-  keepWorkingLocally() {
-    this.setState({ movedToRoom: null });
+    const id = this.state.projectId;
+    if (!conn.projects().some(p => p.id === id)) {
+      // Adding a project to a room needs the power level for the room's
+      // project index (a moderator, by default).
+      const r = await conn.createProject(id);
+      if (r.status !== 'ok') {
+        fail(r.status === 'forbidden' ? 'Only room moderators can add projects to this room.' : ('Couldn’t add this project to the room (' + r.status + (r.message ? ': ' + r.message : '') + ').'));
+        return;
+      }
+    }
+    // From here the engine writes it in (as one snapshot: a whole project
+    // is a burst), and the room's other projects join the switcher.
+    this.stopProjectSync();
+    this.setState(s => ({ roomConnect: null, githubSyncStatus: 'disconnected', projects: s.projects.map(m => m.id === id ? { ...m, room } : m) }), () => {
+      this.adoptRoomProjects(entry);
+      const sync = this.projectSync();
+      if (sync) sync.connect();
+    });
   }
   buildRoomConnect() {
     const s = this.state;
@@ -13506,6 +13657,8 @@ class Component extends DCLogic {
     const memberCount = info ? (info.members || []).length : 0;
     return {
       open: true, refused: !!rc.refused, notRefused: !rc.refused, refusedName: rc.refused || '',
+      title: rc.mode === 'room' ? 'Add a Matrix room' : 'Connect to a Matrix room',
+      isRoomMode: rc.mode === 'room', isProjectMode: rc.mode !== 'room',
       identityInitial: ((idy.label || '?').trim()[0] || '?').toUpperCase(),
       identityColor: col(this.identityColor(rc.identityId || '')).dot,
       identityLabel: idy.label || '', projectName: meta.name || '', identityEmail: idy.email || s.identityEmail || '',
@@ -13523,7 +13676,7 @@ class Component extends DCLogic {
       hasInfo: !!info && !rc.refused, infoLoading: rc.infoLoading,
       visibleTo: info ? memberCount + ' member' + (memberCount === 1 ? '' : 's') + ' on ' + servers.length + ' server' + (servers.length === 1 ? '' : 's') + (servers.length ? ': ' + servers.join(', ') : '') : '',
       connectOpacity: info && info.encrypted && !rc.busy ? 1 : 0.5,
-      connectLabel: rc.busy ? 'Connecting…' : 'Connect',
+      connectLabel: rc.busy ? 'Connecting…' : (rc.mode === 'room' ? 'Add room' : 'Connect'),
       error: rc.error, hasError: !!rc.error,
       onConnect: () => this.confirmRoomConnect(),
       onCancel: () => this.setState({ roomConnect: null }),
@@ -13703,6 +13856,16 @@ class Component extends DCLogic {
   // replaced whenever what it points at changes (project, repo, file,
   // branch or token).
   projectSync() {
+    // A project in a room: the room connection gives the engine its remote.
+    if (this._room && ROOM_MODE_CAPABILITIES && this.state.projectId) return this.roomProjectSync(this._room);
+    const roomEntry = this.activeRoomEntry();
+    if (roomEntry) {
+      // Picked up once the room connection is ready (desktopRoomEntry),
+      // and once this project's stored copy has loaded -- merging the room
+      // into the boot placeholder would be overwritten by that load.
+      if (roomEntry.status !== 'ok' || this.state.localDocLoading) { this.stopProjectSync(); return null; }
+      return this.roomProjectSync(roomEntry.conn);
+    }
     const target = this.githubSyncTarget();
     const key = target ? [target.projectId, target.repo, target.path, target.branch, target.token].join('\n') : '';
     if (this._sync && this._syncKey === key) return this._sync;
@@ -13795,10 +13958,77 @@ class Component extends DCLogic {
     this._syncKey = key;
     return sync;
   }
+  // The engine for the active project in a room (tracker 6d5ce852, step
+  // 3c). Same engine as GitHub; what differs is the remote (the room
+  // connection's) and how "already there" is told: by entry ids, since a
+  // room's copy is never byte-for-byte this app's file (no notes, no
+  // project comments in a room).
+  roomProjectSync(conn) {
+    const id = this.state.projectId;
+    const key = 'room\n' + conn.roomId + '\n' + id;
+    if (this._sync && this._syncKey === key) return this._sync;
+    this.stopProjectSync();
+    const current = () => this.state.projectId === id;
+    const derived = item => item.scope === 'project' && item.entry.origin === 'legacy-backfill' && (item.entry.field === 'created' || item.entry.field === 'updated');
+    const keysOf = items => items.filter(item => !derived(item)).map(item => item.entry.id + ' ' + item.entry.sortKey).sort();
+    const localKeys = () => keysOf(matrixItemsFromDoc({ fieldDefs: this.state.fieldDefs, projectHistory: this.state.projectHistory, issues: this.state.issues }));
+    const storable = () => ({ fieldDefs: this.state.fieldDefs, projectHistory: this.state.projectHistory, issues: this.state.issues.map(({ values, fieldRefs, fieldLoading, ...rest }) => rest), projectNotes: this.state.projectNotes, projectComments: this.state.projectComments });
+    const project = {
+      body: () => localKeys().join(','),
+      bodyOf: text => keysOf(matrixItemsFromWigwagFile(text, id)).join(','),
+      file: async () => buildSourceText('full', { projectId: id, projectName: (this.state.projects.find(m => m.id === id) || {}).name, ...storable() }),
+      merge: async text => {
+        if (!current()) return;
+        // Stored first, then shown: _applyRemoteDocUpdate records what it
+        // applies as what's stored, so the next save would otherwise take
+        // the older stored copy for another window's edit and put it back.
+        const stored = await docStore.getDoc(id).catch(() => null);
+        if (!current()) return;
+        const merged = this.mergeRoomIntoDoc(storable(), text);
+        docStore.putDoc(id, { ...(stored || {}), ...merged }).catch(() => {});
+        this._applyRemoteDocUpdate(merged);
+        await new Promise(resolve => this.setState({}, resolve));
+      },
+      snapshot: () => ({ projectId: id, ...storable(), projectCode: this.state.projectCode }),
+      restore: snap => {
+        if (!snap || !current()) return;
+        this._applyRemoteDocUpdate(snap);
+      },
+      entryCount: () => localKeys().length,
+      fileEntryCount: text => keysOf(matrixItemsFromWigwagFile(text, id)).length,
+      paused: () => !current()
+    };
+    const sync = createProjectSync({
+      remote: conn.remoteFor(id), project,
+      writeDelayMs: this.githubPushDebounceMs || window.__wigwagPushDebounceMs || REMOTE_WRITE_DELAY_MS,
+      retryMs: REMOTE_RETRY_MS,
+      onState: st => {
+        if (this._sync !== sync) return;
+        const status = { idle: 'disconnected', connecting: 'syncing', writing: 'syncing', ok: 'synced', error: 'error' }[st.status] || 'disconnected';
+        const isError = st.status === 'error';
+        this.setState(s => ({
+          githubSyncStatus: status,
+          githubSyncError: isError ? (st.message || 'Couldn’t write to the room') : '',
+          githubSyncErrorKind: isError ? st.errorKind : '',
+          githubSyncTokenExpired: false,
+          githubLastSyncedAt: st.lastWrittenAt,
+          remoteWriteDeadline: st.writeDeadline || null, remoteNow: Date.now(),
+          // The table's per-field "not in the room yet" marks.
+          pendingEditsByProject: { ...(s.pendingEditsByProject || {}), [id]: this.roomPendingSummary(id, isError, conn) }
+        }));
+        if (st.writeDeadline && !this._remoteTick) this._remoteTick = setInterval(() => this.setState({ remoteNow: Date.now() }), 1000);
+        if (!st.writeDeadline && this._remoteTick) { clearInterval(this._remoteTick); this._remoteTick = null; }
+      }
+    });
+    this._sync = sync;
+    this._syncKey = key;
+    return sync;
+  }
   // Connects (or reconnects): reads the repo's file and folds it in through
   // the same merge "Import & merge..." uses; a repo with no file yet gets
   // this project written as its first commit.
   async connectGithubRepo() {
+    if ((this._room && ROOM_MODE_CAPABILITIES) || this.activeRoomEntry()) { const sync = this.projectSync(); if (sync) await sync.connect(); return; }
     if (!this.githubSyncAvailable()) return;
     if (!(this.state.githubRepo || '').trim().includes('/')) {
       this.setState({ githubSyncStatus: 'error', githubSyncError: 'Set "owner/repo" in Settings first.', githubSyncTokenExpired: false });
@@ -13811,6 +14041,7 @@ class Component extends DCLogic {
   // check that finds nothing new changes nothing on screen.
   async pollGithubForRemoteChanges() {
     if (document.hidden || !this._sync) return;
+    if ((this._room && ROOM_MODE_CAPABILITIES) || this.activeRoomEntry()) return; // the room connection polls the room itself
     const target = this.githubSyncTarget();
     if (!target || !target.token) return;
     await this._sync.poll();
@@ -15346,7 +15577,7 @@ class Component extends DCLogic {
       copyAriaLabel: s.markdownCopiedKey === 'bulk-table' ? 'Copied' : 'Copy as…',
       // Tracker 3bd788a4: post the selection to the room as a table. Only
       // when a Room Mode host says it can post.
-      showPostToRoom: !!(ROOM_MODE_CAPABILITIES && ROOM_MODE_CAPABILITIES.postToRoom),
+      showPostToRoom: !!this.postableRoom(),
       postPosted: s.markdownCopiedKey === 'bulk-post',
       postNotPosted: s.markdownCopiedKey !== 'bulk-post',
       postTitle: s.postToRoomStatus === 'forbidden' ? 'Wigwag can\u2019t post in this room. Allow it in the room\u2019s widget settings.'
@@ -15497,21 +15728,21 @@ class Component extends DCLogic {
   // other edit's own auto-push already uses, just triggered explicitly
   // rather than waiting on the next one.
   retryPendingEdits() {
-    if (!ROOM_MODE_CAPABILITIES || !this.state.projectId) return;
-    window.parent.postMessage({ type: 'wigwag:retry-pending', projectId: this.state.projectId }, '*');
+    if (!ROOM_MODE_CAPABILITIES || !this.state.projectId || !this._sync) return;
+    this._sync.writeNow();
   }
 
   renderVals() {
     const s = this.state;
     const landscapeOn = this.landscapeOn();
-    if (s.roomModeBootstrapping) return { bootOverlayVisible: window.parent === window && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto', roomModeBootstrapping: true, notRoomModeBootstrapping: false, roomHasNoProjects: false, hasRoomWriteRejectedMessage: false, roomWriteRejectedMessage: null, onDismissRoomWriteRejected: () => {}, onCreateFirstProject: () => {}, isRoomModerator: false, roomNoProjectsHint: '' };
+    if (s.roomModeBootstrapping) return { bootOverlayVisible: (window.parent === window || !!ROOM_MODE_ROOM_ID) && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto', roomModeBootstrapping: true, roomBootErrorVisible: !!s.roomBootError, roomBootMessage: s.roomBootError || '', notRoomModeBootstrapping: false, roomHasNoProjects: false, hasRoomWriteRejectedMessage: false, roomWriteRejectedMessage: null, onDismissRoomWriteRejected: () => {}, onCreateFirstProject: () => {}, isRoomModerator: false, roomNoProjectsHint: '' };
     // Tracker #187, Phase 3: Local Mode's own "still loading the active
     // project's doc from IndexedDB" gate -- same boot-overlay shape as
     // roomModeBootstrapping above (reuses the exact same boot-splash
     // component, no new markup needed), set true in the constructor
     // (Local Mode only -- Room Mode keeps its own gate, never sets this
     // one) and cleared once loadPersistedAsync() resolves.
-    if (s.localDocLoading) return { bootOverlayVisible: window.parent === window && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto', roomModeBootstrapping: false, notRoomModeBootstrapping: true, roomHasNoProjects: false, hasRoomWriteRejectedMessage: false, roomWriteRejectedMessage: null, onDismissRoomWriteRejected: () => {}, onCreateFirstProject: () => {}, isRoomModerator: false, roomNoProjectsHint: '' };
+    if (s.localDocLoading) return { bootOverlayVisible: (window.parent === window || !!ROOM_MODE_ROOM_ID) && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto', roomModeBootstrapping: false, notRoomModeBootstrapping: true, roomHasNoProjects: false, hasRoomWriteRejectedMessage: false, roomWriteRejectedMessage: null, onDismissRoomWriteRejected: () => {}, onCreateFirstProject: () => {}, isRoomModerator: false, roomNoProjectsHint: '' };
     // Room Scoped Widget Mode's real "no projects yet" state (tracker
     // f6b39bf0) -- checked after the bootstrapping gate above (a host
     // that hasn't even answered yet must still show "Connecting…", not
@@ -15519,7 +15750,7 @@ class Component extends DCLogic {
     // assumes at least one project exists throughout).
     if (ROOM_MODE_CAPABILITIES && s.projects.length === 0) {
       return {
-        bootOverlayVisible: window.parent === window && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto',
+        bootOverlayVisible: (window.parent === window || !!ROOM_MODE_ROOM_ID) && s.bootOverlayPhase !== 'hidden', bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1, bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto',
         roomModeBootstrapping: false, notRoomModeBootstrapping: false, roomHasNoProjects: true,
         hasRoomWriteRejectedMessage: !!s.roomWriteRejectedMessage, roomWriteRejectedMessage: s.roomWriteRejectedMessage || null,
         onDismissRoomWriteRejected: () => this.setState({ roomWriteRejectedMessage: null }),
@@ -16661,11 +16892,10 @@ class Component extends DCLogic {
         buttons.push({ id: 'open-remote', label: 'Open on GitHub ↗', primary: false, link: true, onClick: () => { close(); window.open(this.githubFileUrl(), '_blank', 'noopener'); } });
         buttons.push({ id: 'project-settings', label: 'Project settings…', primary: false, link: true, onClick: openWhere });
       } else if (remote.kind === 'room') {
-        body = remote.moved
-          ? 'This project now lives in the room and opens in its own window. The room’s members see and edit it.'
-          : 'Every change is written to this room. The room’s members see and edit it.';
+        body = 'Every change is written to this room shortly after you make it. The room’s members see and edit it.';
         rows.push({ label: 'Room', value: remote.name });
-        if (remote.moved) buttons.push({ id: 'open-room', label: 'Open room window', primary: true, onClick: () => { close(); this.openMovedRoomWindow(); } });
+        rows.push({ label: 'Last written', value: lastWritten });
+        if (!ROOM_MODE_CAPABILITIES) buttons.push({ id: 'project-settings', label: 'Project settings…', primary: false, link: true, onClick: openWhere });
       }
       return {
         // The remote's own mark at every size and in every state
@@ -17166,12 +17396,6 @@ class Component extends DCLogic {
       matrixDialog: this.buildMatrixDialog(),
       matrixSettings: this.buildMatrixSettings(),
       roomConnect: this.buildRoomConnect(),
-      movedRoom: s.movedToRoom ? {
-        name: s.movedToRoom.roomName || s.movedToRoom.roomId,
-        onOpen: () => this.openMovedRoomWindow(),
-        onKeepLocal: () => this.keepWorkingLocally()
-      } : { name: '', onOpen: () => {}, onKeepLocal: () => {} },
-      hasMovedRoom: !!s.movedToRoom && !ROOM_MODE_CAPABILITIES,
       deleteNotice: s.deleteNotice ? {
         text: s.deleteNotice.text,
         hasAction: !!s.deleteNotice.action,
@@ -17284,7 +17508,7 @@ class Component extends DCLogic {
       // Mode already uses for storage -- reused here as the "are we
       // embedded, cramped-for-space" signal the compact header needs.
       isWidgetMode: !!ROOM_MODE_CAPABILITIES,
-      bootOverlayVisible: window.parent === window && s.bootOverlayPhase !== 'hidden',
+      bootOverlayVisible: (window.parent === window || !!ROOM_MODE_ROOM_ID) && s.bootOverlayPhase !== 'hidden',
       bootOverlayOpacity: s.bootOverlayPhase === 'fading' ? 0 : 1,
       bootOverlayPointerEvents: s.bootOverlayPhase === 'fading' ? 'none' : 'auto',
       deepLinkNotice: s.deepLinkNotice,

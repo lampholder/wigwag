@@ -21,7 +21,7 @@ function seedTwoIssues() {
 }
 async function openWidget(page, opts = {}) {
   await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedTwoIssues(), ...opts });
-  const frame = page.frameLocator('#widget').frameLocator('#frame');
+  const frame = page.frameLocator('#widget');
   await expect(frame.locator('[data-testid=row]')).toHaveCount(2);
   await frame.locator('[data-testid=row]').nth(0).locator('[data-testid=row-select-checkbox]').click();
   await frame.locator('[data-testid=row]').nth(1).locator('[data-testid=row-select-checkbox]').click({ modifiers: ['ControlOrMeta'] });
@@ -51,7 +51,7 @@ test.describe('Post selected rows to the room', () => {
     // It's the very same text "Copy" produces.
     await frame.locator('[data-testid=bulk-copy-btn]').click();
     await frame.locator('[data-testid=bulk-copy-html]').click();
-    const copied = await page.frameLocator('#widget').frameLocator('#frame').locator('body').evaluate(() => navigator.clipboard.readText().catch(() => null));
+    const copied = await page.frameLocator('#widget').locator('body').evaluate(() => navigator.clipboard.readText().catch(() => null));
     if (copied !== null) expect(copied).toBe(msg.formatted_body);
 
     // A second post doesn't ask again.
@@ -86,24 +86,25 @@ test.describe('Post selected rows to the room', () => {
     expect(await capabilityRequests(page)).toHaveLength(1);
   });
 
-  test('signed in directly (no widget), it posts with no permission step', async ({ page }) => {
-    const HOMESERVER = 'https://matrix.example.org';
+  test('desktop, in a room through the Matrix client: it posts with no permission step', async ({ page, baseURL }) => {
+    const HOMESERVER = h.sameOriginHomeserver(baseURL);
     const ROOM_ID = '!room123:example.org';
+    await h.stubDesktopRuntime(page);
+    await h.stubRustMatrixClient(page, { homeserver: HOMESERVER, roomId: ROOM_ID, roomName: 'Direct Room' });
     h.mockMatrixClientApi(page, { homeserverUrl: HOMESERVER, roomId: ROOM_ID, roomName: 'Direct Room', initialEntries: seedTwoIssues() });
     const posted = [];
     await page.route(HOMESERVER + '/_matrix/client/v3/rooms/' + encodeURIComponent(ROOM_ID) + '/send/m.room.message/*', async route => {
       posted.push(JSON.parse(route.request().postData()));
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ event_id: '$posted' }) });
     });
-    await page.goto('/bridges/wigwag-matrix-host.html');
-    await page.locator('#homeserverUrl').fill(HOMESERVER);
-    await page.locator('#accessToken').fill('tok123');
-    await page.locator('#roomId').fill(ROOM_ID);
-    await page.locator('#connectBtn').click();
-    const frame = page.frameLocator('#frame');
-    await expect(frame.locator('[data-testid=row]')).toHaveCount(2, { timeout: 15000 });
-    await frame.locator('[data-testid=row]').nth(0).locator('[data-testid=row-select-checkbox]').click();
-    await frame.locator('[data-testid=bulk-post-to-room-btn]').click();
+    await h.gotoTracker(page);
+    await h.openSettingsSection(page, 'identity');
+    await page.locator('[data-testid=settings-matrix-add-room]').click();
+    await page.locator('[data-testid=room-connect-room]').first().click();
+    await page.locator('[data-testid=room-connect-btn]').click();
+    await expect(page.locator('[data-testid=row]')).toHaveCount(2, { timeout: 15000 });
+    await page.locator('[data-testid=row]').nth(0).locator('[data-testid=row-select-checkbox]').click();
+    await page.locator('[data-testid=bulk-post-to-room-btn]').click();
     await expect.poll(() => posted.length).toBe(1);
     expect(posted[0].format).toBe('org.matrix.custom.html');
     expect(posted[0].formatted_body).toContain('Alpha &lt;one&gt;');

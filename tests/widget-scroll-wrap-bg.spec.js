@@ -12,7 +12,7 @@ test.describe('table-scroll-wrap background', () => {
   test('is darker than the page background in widget view', async ({ page }) => {
     const MODERATOR_LEVELS = { users_default: 100, users: {}, state_default: 0, events: {} };
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: [], powerLevels: MODERATOR_LEVELS });
-    const widgetFrame = page.frameLocator('#widget').frameLocator('#frame');
+    const widgetFrame = page.frameLocator('#widget');
     await widgetFrame.locator('[data-testid=btn-create-first-room-project]').click();
     await expect.poll(() => widgetFrame.locator('[data-testid=table-scroll-wrap]').evaluate(el => getComputedStyle(el).backgroundColor)).not.toMatch(/^(rgba\(0, 0, 0, 0\)|transparent)$/);
 

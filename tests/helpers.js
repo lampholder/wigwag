@@ -1384,14 +1384,14 @@ function mockMatrixClientApi(page, { homeserverUrl, roomId, initialEntries = [],
 // postMessage requests (see that fixture file for the protocol handling).
 // Returns nothing to poll for state -- read `window.__state` on the
 // returned page directly (`page.evaluate(() => window.__state)`), and reach
-// the tracker UI itself via page.frameLocator('#widget').frameLocator('#frame').
+// the tracker UI itself via page.frameLocator('#widget').
 async function gotoFakeWidgetHost(page, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator, denyRoomMessage, failRoomMessage } = {}) {
   await page.addInitScript((cfg) => { window.__fakeHostConfig = cfg; }, { roomId, userId, displayName, roomName, initialEntries, rejectReadEventsTimes, dropReadEventsTimes, forbidStateEventType, rejectUploadTimes, seedMediaBlobs, powerLevels, roomCreator, denyRoomMessage, failRoomMessage });
   await page.goto('/tests/fixtures/fake-widget-host.html');
   // The real tracker lives two iframe levels down (#widget, the MSC2762
   // host simulator, then #frame, wigwag.html itself) -- see
   // waitForBootSplashGone's own comment for why this matters.
-  await waitForBootSplashGone(page.frameLocator('#widget').frameLocator('#frame'));
+  await waitForBootSplashGone(page.frameLocator('#widget'));
 }
 
 // Mocks the GitHub repo-metadata endpoint (GET /repos/{owner}/{repo}) that
@@ -1644,7 +1644,50 @@ async function getHistoryEntriesFor(page, issueId) {
   return entries.map(e => e.text);
 }
 
+
+// Desktop's Rust Matrix client, stood in for (tracker 6d5ce852, step 3c):
+// its commands answer from a fake signed-in identity, and
+// matrix_cs_request forwards each request (a path only -- never a token)
+// to a mockMatrixClientApi homeserver, so the app's whole room connection
+// runs for real. Pair with h.stubDesktopRuntime(page) first, and serve the
+// homeserver from sameOriginHomeserver(baseURL): the stand-in fetches from
+// inside the page, where the app's security policy only allows its own
+// origin (the real Rust client isn't subject to it).
+const sameOriginHomeserver = baseURL => baseURL.replace(/\/$/, '') + '/__hs';
+async function stubRustMatrixClient(page, { homeserver, roomId, roomName = 'Room' }) {
+  await page.addInitScript(({ HOMESERVER, ROOM_ID, ROOM_NAME }) => {
+    window.__rustPaths = [];
+    const toB64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); };
+    const fromB64 = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+    const install = () => {
+      const core = window.__TAURI__ && window.__TAURI__.core;
+      if (!core || core.__rustMatrix) return false;
+      const base = core.invoke;
+      core.invoke = async (cmd, args) => {
+        switch (cmd) {
+          case 'matrix_status': return { signedIn: true, userId: '@tom:example.org', deviceId: 'DEV', deviceName: 'Wigwag on test', verified: true, recovery: 'enabled', backupEnabled: true };
+          case 'matrix_rooms': return [{ roomId: ROOM_ID, name: ROOM_NAME, alias: '#room:example.org', encrypted: true, memberCount: 2 }];
+          case 'matrix_room_info': return { roomId: ROOM_ID, name: ROOM_NAME, alias: '#room:example.org', encrypted: true, members: ['@tom:example.org', '@ann:example.org'], servers: ['example.org'] };
+          case 'matrix_cs_request': {
+            const r = args.request;
+            if (!r.path.startsWith('/_matrix/')) throw new Error('not a Matrix path: ' + r.path);
+            window.__rustPaths.push(r.method + ' ' + r.path.split('?')[0]);
+            const res = await fetch(HOMESERVER + r.path, { method: r.method, headers: Object.assign({ Authorization: 'Bearer tok123' }, r.contentType ? { 'Content-Type': r.contentType } : {}), body: r.body ? fromB64(r.body) : undefined });
+            const bytes = new Uint8Array(await res.arrayBuffer());
+            return { status: res.status, contentType: res.headers.get('content-type') || 'application/json', body: toB64(bytes) };
+          }
+          default: return base(cmd, args);
+        }
+      };
+      core.__rustMatrix = true;
+      return true;
+    };
+    if (!install()) { const t = setInterval(() => { if (install()) clearInterval(t); }, 0); }
+  }, { HOMESERVER: homeserver, ROOM_ID: roomId, ROOM_NAME: roomName });
+}
+
 module.exports = {
+  stubRustMatrixClient, sameOriginHomeserver,
   buildWigwagHref,
   parseWigwagHref,
   TRACKER_PATH,

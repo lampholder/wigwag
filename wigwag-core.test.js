@@ -4988,3 +4988,44 @@ test('room connection and the sync engine together: write delay, then the entrie
   assert.deepEqual(room.sent.map(c => c.entry.id), ['mine']);
   assert.equal(sync.waitingCount(), 0);
 });
+
+test('sync engine: a poll asked for during a write runs once the write is done', async () => {
+  const remote = fakeRemote({ text: 'H\n["a"]' });
+  const t = make({ remote });
+  await t.sync.connect();
+  t.project.entries.push('mine');
+  let release;
+  const gate = new Promise(r => { release = r; });
+  const origPush = remote.push;
+  remote.push = async args => { await gate; return origPush(args); };
+  const writing = t.sync.writeNow();
+  await flush();
+  remote.text = 'H\n["a","theirs"]'; remote.version = 'v-theirs';
+  await t.sync.poll(); // mid-write: remembered, not dropped
+  release();
+  await writing;
+  await flush(); await flush();
+  assert.ok(t.project.entries.includes('theirs'));
+});
+
+test('room connection: an entry that arrives while a write is going out is still read in by the next poll', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1), roomEntry('p1', 'i1', 'title', 'h1', 'First', 2)] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  const remote = conn.remoteFor('p1');
+  const first = await remote.pull({});
+  const items = core.matrixItemsFromWigwagFile(first.text, 'p1').filter(i => i.entry.origin !== 'legacy-backfill');
+  items.push({ scope: 'issue', issueId: 'i1', field: 'status', entry: { id: 'h2', value: 'todo', sortKey: 3 }, projectId: 'p1' });
+  const file = await core.buildWigwagSnapshotFile(items, { projectId: 'p1', fieldDefs: {} });
+  const send = room.transport.send;
+  room.transport.send = async content => {
+    const r = await send(content);
+    await conn.ingest([roomEntry('p1', 'i9', 'title', 'theirs', 'Theirs', 4)]);
+    return r;
+  };
+  const pushed = await remote.push({ text: file, version: first.version });
+  assert.equal(pushed.status, 'ok');
+  const after = await remote.pull({ version: pushed.version, conditional: true });
+  assert.equal(after.status, 'ok');
+  assert.ok(after.text.includes('Theirs'));
+});

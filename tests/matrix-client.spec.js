@@ -193,7 +193,7 @@ test.describe('Matrix client (desktop)', () => {
       await expect(page.locator('[data-testid=matrix-dialog]')).toHaveAttribute('data-step', 'signin');
     });
 
-    test('an unencrypted room is refused; an encrypted one connects and the project moves there', async ({ page }) => {
+    test('an unencrypted room is refused; an encrypted one shows who can see it', async ({ page }) => {
       await page.addInitScript(() => { const t = setInterval(() => { if (window.__matrix) { window.__matrix.signedIn = true; window.__matrix.verified = true; clearInterval(t); } }, 0); });
       await h.gotoTracker(page);
       await h.openProjectPanel(page);
@@ -211,29 +211,8 @@ test.describe('Matrix client (desktop)', () => {
       await expect(page.locator('[data-testid=room-connect-room]')).toHaveCount(1);
       await page.locator('[data-testid=room-connect-room]').click();
       await expect(page.locator('[data-testid=room-connect-visible-to]')).toHaveText('3 members on 3 servers: example.org, matrix.org, megacorp.com');
-      await page.locator('[data-testid=room-connect-btn]').click();
-      await expect(page.locator('[data-testid=room-connect-modal]')).toHaveCount(0);
-
-      const opened = await page.evaluate(() => window.__matrix.opened);
-      expect(opened).toHaveLength(1);
-      expect(opened[0].roomId).toBe('!rollout:example.org');
-      expect(opened[0].projectFile).toContain('"type":"fields"');
-
-      await h.closeProjectPanel(page);
-      await expect(page.locator('[data-testid=moved-room-panel]')).toContainText('This project now lives in #megacorp-rollout:example.org');
-      await expect(page.locator('[data-testid=remote-chip]')).toHaveAttribute('data-kind', 'room');
-      await expect(page.locator('[data-testid=remote-chip-label]')).toContainText('#megacorp-rollout');
-      await expect(page.locator('[data-testid=remote-chip] svg[data-mark=matrix]')).toHaveCount(1);
-      // Survives a reload: the pointer is part of the project.
-      await page.reload({ waitUntil: 'networkidle' });
-      await expect(page.locator('[data-testid=moved-room-panel]')).toBeVisible();
-      await page.locator('[data-testid=moved-room-open-btn]').click();
-      // (The reload reset this fake's call log.) Reopening sends no project.
-      await expect.poll(() => page.evaluate(() => (window.__matrix.opened || []).length)).toBe(1);
-      expect(await page.evaluate(() => window.__matrix.opened[0].projectFile)).toBe(null);
-      await page.locator('[data-testid=moved-room-keep-local-btn]').click();
-      await expect(page.locator('[data-testid=moved-room-panel]')).toHaveCount(0);
-      await expect(page.locator('[data-testid=remote-chip]')).toHaveAttribute('data-kind', 'local');
+      // Connecting itself -- the project going into the room and syncing in
+      // this window -- is covered by matrix-desktop-room.spec.js.
     });
   });
 });

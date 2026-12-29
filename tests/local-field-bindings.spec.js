@@ -123,7 +123,7 @@ test.describe('Local field bindings: never part of the portable object', () => {
           value: { href: 'wigwag:/project/x', text: 'L' } } })
       ]
     });
-    const frame = widgetPage.frameLocator('#widget').frameLocator('#frame');
+    const frame = widgetPage.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await widgetPage.waitForTimeout(800);
     expect(await frame.locator('body').evaluate(() => window.__roomRuleRan)).toBeUndefined();

@@ -5831,7 +5831,11 @@ function createProjectSync({ remote, project, clock, writeDelayMs, retryMs, onSt
   let connecting = 0;
   let squashNext = false;
   let stopped = false;
+  let pollAgain = false;       // a poll asked for mid-read or mid-write runs once it's done
   const paused = () => !!(project.paused && project.paused());
+  function afterBusy() {
+    if (pollAgain && !stopped) { pollAgain = false; poll(); }
+  }
 
   function set(patch) {
     state = { ...state, ...patch };
@@ -5893,6 +5897,7 @@ function createProjectSync({ remote, project, clock, writeDelayMs, retryMs, onSt
       set(failed(null, e && e.message));
     } finally {
       connecting--;
+      afterBusy();
     }
   }
 
@@ -5900,7 +5905,10 @@ function createProjectSync({ remote, project, clock, writeDelayMs, retryMs, onSt
   // screen unless the remote really moved; a failure here is silent (the
   // next check tries again).
   async function poll() {
-    if (stopped || paused() || connecting || state.status === 'writing' || state.status === 'idle') return;
+    if (stopped || paused() || state.status === 'idle') return;
+    // Someone else's change mustn't be lost because we were busy: look
+    // again as soon as the read or write in progress finishes.
+    if (connecting || state.status === 'writing') { pollAgain = true; return; }
     if (state.status === 'error') return;
     let result;
     try { result = await remote.pull({ version, etag, conditional: true }); } catch (e) { return; }
@@ -5949,6 +5957,7 @@ function createProjectSync({ remote, project, clock, writeDelayMs, retryMs, onSt
     squashNext = false;
     written = { snapshot: snap, count };
     set({ status: 'ok', errorKind: '', message: '', tokenRejected: false, lastWrittenAt: c.now() });
+    afterBusy();
   }
 
   // The project changed here. Arm the delayed write -- re-armed only by a
@@ -8475,6 +8484,7 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
       },
       async push({ text }) {
         if (deleted.has(projectId)) return { status: 'error', noAccess: true, message: 'This project was deleted from the room.' };
+        const startVersion = versions.get(projectId) || 0;
         const known = remoteEntryKeys(projectId);
         const toSend = matrixItemsFromWigwagFile(text, projectId).filter(item => !isUniversallyDerivedBackfillItem(item) && !known.has(roomEntryKey(item.entry)));
         if (toSend.length >= ROOM_SNAPSHOT_BURST_ENTRIES) {
@@ -8492,7 +8502,11 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
           await snapshotIfDue(projectId, signing);
         }
         bump(projectId);
-        return { status: 'ok', version: versions.get(projectId) };
+        // Someone else's entries that arrived while this was being written
+        // haven't been read in by the writer: report a version that won't
+        // match, so its next poll reads them.
+        const now = versions.get(projectId);
+        return { status: 'ok', version: now === startVersion + 1 ? now : -now };
       }
     };
   }
@@ -8510,6 +8524,7 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
   return {
     roomId, legacyDefaultProjectId,
     connect, poll, ingest, remoteFor, projects, remoteEntryKeys, projectFile,
+    deletedProjectIds: () => [...deleted],
     get roomName() { return roomName; },
     get matrixUserId() { return matrixUserId; },
     get deviceId() { return matrixDeviceId; },

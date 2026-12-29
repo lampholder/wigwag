@@ -535,7 +535,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
         entryEvent({ issueId: 'wi1', field: 'status', entry: { id: 'wh2', value: 'todo', sortKey: 2 } }),
       ]
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=row]')).toContainText('Fix the widget bug');
   });
@@ -554,7 +554,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
   test('a widget-embedded iframe narrower than the mobile breakpoint still renders the desktop tree, not the mobile one', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Narrow Widget Room', initialEntries: seedLegacyEntries() });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=mobile-header]')).toHaveCount(0);
     await expect(frame.locator('[data-testid=tracker-name-title]').first()).toBeVisible();
   });
@@ -691,7 +691,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Existing issue', sortKey: 1 } })], // untagged -- room already has a project
       powerLevels: realWorldPowerLevels, roomCreator: '@fake-user:example.org' // default widget userId -- see gotoFakeWidgetHost's own default
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-propose-layout]')).toBeVisible();
   });
 
@@ -711,7 +711,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Existing issue', sortKey: 1 } })],
       powerLevels: { users: { '@fake-user:example.org': 100 }, users_default: 0, state_default: 50 } // default widget userId -- see gotoFakeWidgetHost's own default
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
 
@@ -775,7 +775,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       ],
       powerLevels: { users: { '@fake-user:example.org': 100 }, users_default: 0, state_default: 50 }
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('OldSender');
 
     const freshContent = core.matrixStateEventContentFromLayoutProposal({
@@ -815,7 +815,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       initialEntries: [],
       powerLevels: null // simulates read_events genuinely returning nothing for power_levels, same as Tom's own room
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=room-no-projects]')).toBeVisible();
     await expect(frame.locator('[data-testid=btn-create-first-room-project]')).toHaveCount(0);
 
@@ -850,7 +850,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       initialEntries: [],
       powerLevels: { ban: 50, events: {}, events_default: 0, invite: 0, kick: 50, redact: 50, state_default: 50, users: {}, users_default: 0 } // present, but grants nobody
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-create-first-room-project]')).toHaveCount(0);
 
     await page.evaluate(() => {
@@ -897,7 +897,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       initialEntries: [],
       powerLevels: null // forces the real retry cascade to run its full course, same as Tom's room
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=btn-create-first-room-project]')).toBeVisible();
   });
 
@@ -931,7 +931,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       ],
       powerLevels: { users: { '@fake-user:example.org': 100 }, users_default: 0, state_default: 50 }
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
 
@@ -984,7 +984,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       ],
       powerLevels: { users: { '@fake-user:example.org': 100 }, users_default: 0, state_default: 50 }
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toBeVisible();
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toContainText('Alex');
@@ -1010,7 +1010,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
   // out (same precedent as the update_state push test above).
   test('a toWidget send_event push for an ordinary entry is merged into the widget-embedded iframe live, with no poll tick involved', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(0);
 
     const pushedEvent = entryEvent({ issueId: 'wi-remote', field: 'title', entry: { id: 'whr1', value: 'Created from Element', sortKey: 1 } });
@@ -1045,7 +1045,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
       initialEntries: [entryEvent({ issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Existing issue', sortKey: 1 } })],
       powerLevels: { users: { '@fake-user:example.org': 100 }, users_default: 0, state_default: 50 }
     });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=row]')).toHaveCount(1);
     await expect(frame.locator('[data-testid=layout-proposal-banner]')).toHaveCount(0);
 
@@ -1083,7 +1083,7 @@ test.describe('wigwag-matrix-host.html: widget-embedded transport', () => {
   // just status data with nothing to discover).
   test('a toWidget send_event push announcing a brand new project discovers and bootstraps it live, no reconnect needed', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await frame.locator('[data-testid=btn-switcher]').first().click();
     await expect(frame.locator('[data-testid=switcher-project-row]')).toHaveCount(1);
     await frame.locator('[data-testid=btn-switcher]').first().click(); // close it again

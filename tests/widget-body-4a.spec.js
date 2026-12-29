@@ -35,7 +35,7 @@ function seedIssues(titles) {
 test.describe('Widget body 4a: inline filter field', () => {
   test('funnel toggles a filter field that replaces the project switcher trigger, filters the table, and shows a match count', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a:example.org', roomName: 'Filter Room', initialEntries: seedIssues(['Alpha task', 'Beta task', 'Gamma widget']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
 
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await expect(frame.locator('[data-testid=widget-filter-field]')).toHaveCount(0);
@@ -54,7 +54,7 @@ test.describe('Widget body 4a: inline filter field', () => {
 
   test('the funnel stays visually active after the field closes, as the only sign a filter remains set', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a-b:example.org', roomName: 'Filter Room B', initialEntries: seedIssues(['Alpha task', 'Beta task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
 
     await frame.locator('[data-testid=btn-widget-filter]').click();
     await frame.locator('[data-testid=widget-filter-input]').fill('alpha');
@@ -75,7 +75,7 @@ test.describe('Widget body 4a: inline filter field', () => {
 
   test('losing focus with nothing typed closes the field and brings the project name back', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a-c:example.org', roomName: 'Filter Room C', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
 
     await frame.locator('[data-testid=btn-widget-filter]').click();
     await expect(frame.locator('[data-testid=widget-filter-field]')).toBeVisible();
@@ -86,7 +86,7 @@ test.describe('Widget body 4a: inline filter field', () => {
 
   test('pressing "/" opens the filter field, but not while already typing elsewhere', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a-d:example.org', roomName: 'Filter Room D', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
 
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await frame.locator('[data-testid=header-pattern-mount]').click({ force: true });
@@ -96,7 +96,7 @@ test.describe('Widget body 4a: inline filter field', () => {
 
   test('offers field/value suggestions, same as the desktop filter box', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a-e:example.org', roomName: 'Filter Room E', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-widget-filter]').click();
@@ -133,7 +133,7 @@ test.describe('Widget body 4a: inline filter field', () => {
   // suggestion row's default mousedown focus-shift entirely.
   test('picking a suggestion from an EMPTY query does not close the field or lose focus', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a-empty:example.org', roomName: 'Filter Room Empty', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-widget-filter]').click();
@@ -149,7 +149,7 @@ test.describe('Widget body 4a: inline filter field', () => {
 
   test('the suggestion dropdown disappears along with the field itself, not left lingering after it closes', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a-f:example.org', roomName: 'Filter Room F', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-widget-filter]').click();
@@ -176,7 +176,7 @@ test.describe('Widget body 4a: inline filter field', () => {
   // regardless of whether there was text.
   test('the X button always closes the field, whether or not there was text', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!filter4a-clear:example.org', roomName: 'Filter Room Clear', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-widget-filter]').click();
@@ -201,7 +201,7 @@ test.describe('Widget body 4a: inline filter field', () => {
 test.describe('Widget body 4a: no state chip strip (removed)', () => {
   test('freezing a column, grouping into Kanban, and setting a column filter never show any chip strip in widget mode', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!chips4a-removed:example.org', roomName: 'Chip Room Removed', initialEntries: seedIssues(['Alpha task', 'Beta task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await expect(frame.locator('[data-testid=widget-chip-strip]')).toHaveCount(0);
@@ -225,7 +225,7 @@ test.describe('Widget body 4a: no state chip strip (removed)', () => {
 test.describe('Widget body: Kanban view parity', () => {
   test('the slim add-row is also visible in Kanban view, not just the table', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!kanban4a-addrow:example.org', roomName: 'Kanban Add Row', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await openColumnMenuInFrame(frame, 'type');
@@ -243,7 +243,7 @@ test.describe('Widget body: Kanban view parity', () => {
 
   test('a toolbar ungroup button appears only while grouped, and returns to the table', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!kanban4a-ungroup:example.org', roomName: 'Kanban Ungroup', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await expect(frame.locator('[data-testid=btn-widget-clear-group-by]')).toHaveCount(0);
 
@@ -271,7 +271,7 @@ test.describe('Widget body: Kanban view parity', () => {
     const titles = [];
     for (let i = 0; i < 25; i++) titles.push('Overflow fixture issue ' + i);
     await h.gotoFakeWidgetHost(page, { roomId: '!kanban4a-scrollend:example.org', roomName: 'Kanban Scroll End', initialEntries: seedIssues(titles) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await openColumnMenuInFrame(frame, 'type');
@@ -297,7 +297,7 @@ test.describe('Widget body: Kanban view parity', () => {
 test.describe('Widget body 4a: slim sticky add-row', () => {
   test('replaces the desktop add-item card; clicking it opens the same add flow', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!addrow4a-a:example.org', roomName: 'Add Row A', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await expect(frame.locator('[data-testid=widget-add-row]')).toBeVisible();
@@ -316,7 +316,7 @@ test.describe('Widget body 4a: slim sticky add-row', () => {
 
   test('sits directly under the last row when few rows fit, not pinned to the bottom of a tall widget', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!addrow4a-b:example.org', roomName: 'Add Row B', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     const rowBox = await frame.locator('[data-testid=row]').last().boundingBox();
@@ -328,7 +328,7 @@ test.describe('Widget body 4a: slim sticky add-row', () => {
   test('sticks to the bottom of the scroll area once the table overflows, with a top border', async ({ page }) => {
     const titles = Array.from({ length: 40 }, (_, i) => 'Issue number ' + i);
     await h.gotoFakeWidgetHost(page, { roomId: '!addrow4a-c:example.org', roomName: 'Add Row C', initialEntries: seedIssues(titles) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await expect(frame.locator('[data-testid=row]')).toHaveCount(40);
 
@@ -345,7 +345,7 @@ test.describe('Widget body 4a: slim sticky add-row', () => {
 
   test('stays pinned to the left edge when the table is scrolled horizontally -- does not drift off with the columns', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!addrow4a-d:example.org', roomName: 'Add Row D', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     const before = await frame.locator('[data-testid=widget-add-row]').boundingBox();
@@ -359,7 +359,7 @@ test.describe('Widget body 4a: slim sticky add-row', () => {
 
   test('selecting a row replaces the add-row with the bulk-action bar in the same sticky slot, and clearing the selection brings it back', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!addrow4a-e:example.org', roomName: 'Add Row E', initialEntries: seedIssues(['Alpha task', 'Beta task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await expect(frame.locator('[data-testid=widget-add-row]')).toBeVisible();
     await expect(frame.locator('[data-testid=widget-bulk-action-bar]')).toHaveCount(0);
@@ -390,7 +390,7 @@ test.describe('Widget body 4a: slim sticky add-row', () => {
   // escaping the clipping ancestor.
   test('the "Set field" picker actually opens and the value picker works end to end', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!bulkset4a:example.org', roomName: 'Bulk Set Room', initialEntries: seedIssues(['Alpha task', 'Beta task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await frame.locator('[data-testid=row]').nth(0).locator('[data-testid=row-select-checkbox]').click();
@@ -431,7 +431,7 @@ test.describe('Widget body 4a: slim sticky add-row', () => {
 test.describe('Widget header: Send menu', () => {
   test('clicking Send actually opens the menu, and "Copy to clipboard" is real and clickable', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!sendmenu4a:example.org', roomName: 'Send Menu Room', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await expect(frame.locator('[data-testid=btn-copy-to-clipboard]')).toHaveCount(0);
@@ -458,7 +458,7 @@ test.describe('Widget body 4a: min-height / document-scroll fallback', () => {
   test('a very short widget stops shrinking below the computed minimum, and the document scrolls instead of clipping', async ({ page }) => {
     await page.setViewportSize({ width: 900, height: 150 });
     await h.gotoFakeWidgetHost(page, { roomId: '!minh4a-a:example.org', roomName: 'Min Height A', initialEntries: seedIssues(['Alpha task', 'Beta task', 'Gamma task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     const appRootHeight = await frame.locator('[data-testid=widget-add-row]').evaluate(el => {
@@ -476,7 +476,7 @@ test.describe('Widget body 4a: min-height / document-scroll fallback', () => {
   test('a tall widget is unaffected -- exactly 100vh, no document scroll', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await h.gotoFakeWidgetHost(page, { roomId: '!minh4a-b:example.org', roomName: 'Min Height B', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     const scrollable = await frame.locator('body').evaluate(() => document.documentElement.scrollHeight > document.documentElement.clientHeight + 1);
@@ -489,7 +489,7 @@ test.describe('Widget body 4a: "N more below" overlap fix', () => {
     await page.setViewportSize({ width: 900, height: 220 });
     const titles = Array.from({ length: 40 }, (_, i) => 'Issue number ' + i);
     await h.gotoFakeWidgetHost(page, { roomId: '!morebelow4a-a:example.org', roomName: 'More Below A', initialEntries: seedIssues(titles) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await frame.locator('[data-testid=table-scroll-wrap]').evaluate(el => el.scrollTo({ top: 0 }));
     await page.waitForTimeout(300);
@@ -501,7 +501,7 @@ test.describe('Widget body 4a: "N more below" overlap fix', () => {
     await page.setViewportSize({ width: 900, height: 500 });
     const titles = Array.from({ length: 40 }, (_, i) => 'Issue number ' + i);
     await h.gotoFakeWidgetHost(page, { roomId: '!morebelow4a-b:example.org', roomName: 'More Below B', initialEntries: seedIssues(titles) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await frame.locator('[data-testid=table-scroll-wrap]').evaluate(el => el.scrollTo({ top: 0 }));
     await page.waitForTimeout(300);
@@ -513,7 +513,7 @@ test.describe('Widget body 4a: "N more below" overlap fix', () => {
     await page.setViewportSize({ width: 900, height: 500 });
     const titles = Array.from({ length: 40 }, (_, i) => 'Issue number ' + i);
     await h.gotoFakeWidgetHost(page, { roomId: '!morebelow4a-c:example.org', roomName: 'More Below C', initialEntries: seedIssues(titles) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
     await frame.locator('[data-testid=table-scroll-wrap]').evaluate(el => el.scrollTo({ top: 0 }));
     await page.waitForTimeout(300);
@@ -533,7 +533,7 @@ test.describe('Widget body 4a: "N more below" overlap fix', () => {
 test.describe('Widget body 4a: project panel export section', () => {
   test('shows a plain "Export" tab with no GitHub Sync fields, unlike desktop\'s "Sync & Export"', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!syncexport4a-a:example.org', roomName: 'Sync Export A', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-notes]').click();
@@ -556,7 +556,7 @@ test.describe('Widget body 4a: header alignment', () => {
   // for the narrower widget header, not a general layout constant.
   test('the header checkbox is centered under the logo mark, and "Issue" lines up with the project title', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!align4a-a:example.org', roomName: 'Align Room', initialEntries: seedIssues(['Alpha task', 'Beta task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     const titleBox = await frame.locator('[data-testid=tracker-name-title]').boundingBox();
@@ -593,7 +593,7 @@ test.describe('Widget body 4a: project dropdown', () => {
   // already scoped out of Room Mode's switcher menu. Desktop keeps it.
   test('the project dropdown has no "Connect remote..." option in widget mode', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!connremote4a-a:example.org', roomName: 'CR Room', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     await frame.locator('[data-testid=btn-switcher]').click();
@@ -638,7 +638,7 @@ test.describe('Widget header: dark mode', () => {
   // pill.
   test('the toolbar pill background is dark enough for its light text to actually read', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!darkbar4a-a:example.org', roomName: 'Dark Bar Room', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     const pillBg = await frame.locator('[data-testid=btn-notes]').evaluate(el => {
@@ -671,7 +671,7 @@ test.describe('Widget body: rounded corners to match Element\'s own clip', () =>
   // exactly how Element's own clip lines up. Widget-only.
   test('the widget root has rounded corners and clips its own content to them', async ({ page }) => {
     await h.gotoFakeWidgetHost(page, { roomId: '!rounded4a-a:example.org', roomName: 'Rounded Room', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     const rootStyle = await frame.locator('body').evaluate(el => {
@@ -723,7 +723,7 @@ test.describe('Widget body: field-value popup stacking', () => {
     await page.setViewportSize({ width: 800, height: 300 });
     const titles = Array.from({ length: 10 }, (_, i) => 'Task ' + i);
     await h.gotoFakeWidgetHost(page, { roomId: '!popupz4a-a:example.org', roomName: 'Popup Z Room', initialEntries: seedIssues(titles) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
     await expect(frame.locator('[data-testid=tracker-name-title]')).toBeVisible();
 
     // Row 4 (0-indexed) with a short 300px viewport gives the select
@@ -780,7 +780,7 @@ test.describe('Widget body: Receive dialogue fills the viewport', () => {
   test('on a wide-but-short widget viewport, the dialogue fills the screen and every action stays reachable', async ({ page }) => {
     await page.setViewportSize({ width: 1000, height: 280 });
     await h.gotoFakeWidgetHost(page, { roomId: '!receive4a:example.org', roomName: 'Widget Room', initialEntries: seedIssues(['Alpha task']) });
-    const frame = page.frameLocator('#widget').frameLocator('#frame');
+    const frame = page.frameLocator('#widget');
 
     await frame.locator('[data-testid=btn-import-merge]').first().click();
     await page.waitForTimeout(200);

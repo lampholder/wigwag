@@ -5968,7 +5968,7 @@ function createProjectSync({ remote, project, clock, writeDelayMs, retryMs, onSt
       writeTimer = null; scheduledBody = null; set({ writeDeadline: null });
       if (paused()) return; // re-armed by localChanged() once writes may go ahead
       if (state.status === 'connecting' || state.status === 'writing') { localChanged(); return; }
-      write();
+      return write();
     }, writeDelayMs);
     set({ writeDeadline: deadline });
   }
@@ -8177,12 +8177,376 @@ function createWidgetTransport({ widgetId, roomId, deviceId }) {
 // reason to know about or touch at all. See wigwag-js's own
 // comment on HIDDEN_FIELDS_KEY for the full incident.
 
+// ---------------------------------------------------------------------
+// A room connection (tracker 6d5ce852, step 3): everything Wigwag knows
+// about one Matrix room -- its projects, their entries and snapshots,
+// deletions, who may create projects (power levels and the room's
+// creator), layout proposals -- over any Matrix transport above. Ported
+// from the widget host page's room bridge, without the host page: the
+// app holds one of these per room, on every surface.
+//
+// Each project in the room gets a remote for createProjectSync
+// (remoteFor): reading gives the project as a .wigwag file (its latest
+// snapshot plus newer entries), or "not modified" when nothing new
+// arrived; writing sends the entries the room hasn't got -- one event
+// each, or a snapshot for a burst -- and a snapshot when one is due. So
+// the write delay, Undo all, the waiting count and the chip work for a
+// room exactly as for a GitHub repo.
+//
+// onEvent({ type }) tells the app what changed:
+//   'changed' { projectIds }   new entries for these projects
+//   'projects'                 the room's project list changed
+//   'moderator'                power levels or the room creator changed
+//   'layout-proposals'         a layout proposal changed
+// ---------------------------------------------------------------------
+const ROOM_MINIMAL_FIELD_DEFS = { title: { label: 'Issue', type: 'issue' } };
+const ROOM_SNAPSHOT_BURST_ENTRIES = 10;
+const ROOM_SNAPSHOT_STALE_ENTRIES = 200;
+const ROOM_SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+// The project a room's original, untagged entries belong to (from before
+// entries carried a projectId).
+function legacyRoomProjectId(roomId) {
+  const hash = Array.from(roomId || '').reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0);
+  return 'matrix-' + hash.toString(16).padStart(8, '0');
+}
+
+// The room's projects: from its project index (state events) and from
+// the entries themselves, minus deleted ones. A project's name comes from
+// its own signed history; failing that, the room's name for the original
+// project, or a short id.
+function discoverRoomProjects(rawEvents, legacyDefaultProjectId, legacyDefaultProjectName, indexedProjectIds, deletedIds) {
+  const ids = new Set(indexedProjectIds || []);
+  const deleted = new Set([...(deletedIds || []), ...deletedProjectIdsFromMatrixEvents(rawEvents)]);
+  let sawUntagged = false;
+  const projectScopeEntriesById = new Map();
+  for (const rawEvent of rawEvents) {
+    if (rawEvent && rawEvent.type === WIGWAG_MATRIX_PROJECT_STATE_TYPE) {
+      const id = projectIdFromMatrixStateEvent(rawEvent);
+      if (id) ids.add(id);
+      continue;
+    }
+    const decoded = entryFromMatrixEvent(rawEvent);
+    if (!decoded) continue;
+    if (decoded.projectId) ids.add(decoded.projectId);
+    else sawUntagged = true;
+    if (decoded.scope === 'project') {
+      const bucketId = decoded.projectId || legacyDefaultProjectId;
+      if (!projectScopeEntriesById.has(bucketId)) projectScopeEntriesById.set(bucketId, []);
+      projectScopeEntriesById.get(bucketId).push(decoded.entry);
+    }
+  }
+  if (sawUntagged) ids.add(legacyDefaultProjectId);
+  return [...ids].filter(id => !deleted.has(id)).map(id => {
+    const isDefault = id === legacyDefaultProjectId;
+    const derivedName = deriveProjectName(projectScopeEntriesById.get(id) || []);
+    return { id, label: derivedName || (isDefault ? legacyDefaultProjectName : ('Project ' + id.slice(-8))), isDefault };
+  });
+}
+
+// Created/Updated backfill is derived identically by every reader, so it
+// never needs sending.
+function isUniversallyDerivedBackfillItem(item) {
+  return item.scope === 'project' && item.entry.origin === 'legacy-backfill' && (item.entry.field === 'created' || item.entry.field === 'updated');
+}
+const roomEntryKey = entry => entry.id + ' ' + entry.sortKey;
+
+function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEvent }) {
+  const c = clock || { now: () => Date.now(), setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) };
+  const legacyDefaultProjectId = legacyRoomProjectId(roomId);
+  let events = [];                   // what's known of the room: entries (snapshot entries re-wrapped), state events
+  let indexedProjectIds = [];
+  const deleted = new Set();
+  const legacySnapshot = new Set();  // latest snapshot still in the original format
+  const lastSnapshot = new Map();    // projectId -> { count, at }
+  const versions = new Map();        // projectId -> bumped whenever new entries arrive
+  let roomCreator = null;
+  let matrixUserId = userId || null;
+  let matrixDeviceId = deviceId || null;
+  let roomName = null;
+  let stopped = false;
+  const emit = ev => { if (!stopped && onEvent) onEvent(ev); };
+  const bump = pid => versions.set(pid, (versions.get(pid) || 0) + 1);
+  const isDeletedEntryEvent = ev => !!(ev && ev.type === WIGWAG_MATRIX_ENTRY_TYPE && ev.content && ev.content.projectId && deleted.has(ev.content.projectId));
+  const wrap = item => ({ type: WIGWAG_MATRIX_ENTRY_TYPE, content: matrixEventContentFromEntry(item) });
+
+  function latestStateEvent(type, stateKey) {
+    let latest = null;
+    for (const ev of events) if (ev && ev.type === type && (stateKey === undefined || ev.state_key === stateKey)) latest = ev;
+    return latest;
+  }
+  function projects() {
+    return discoverRoomProjects(events, legacyDefaultProjectId, roomName || ('Matrix room ' + roomId), indexedProjectIds, deleted);
+  }
+  function remoteDoc(projectId) {
+    const isDefault = projectId === legacyDefaultProjectId;
+    const meta = projects().find(p => p.id === projectId);
+    return hydrateProjectFromMatrixTimeline(events, { fieldDefs: isDefault ? defaultFieldDefs() : ROOM_MINIMAL_FIELD_DEFS, projectId, projectName: meta ? meta.label : undefined, includeUntaggedEntries: isDefault });
+  }
+  function remoteEntryKeys(projectId) {
+    return new Set(matrixItemsFromDoc(remoteDoc(projectId)).map(item => roomEntryKey(item.entry)));
+  }
+  // The project as the room holds it, as a .wigwag body.
+  function projectFile(projectId) {
+    const doc = remoteDoc(projectId);
+    return buildSourceText('full', { projectId, projectName: doc.projectName, fieldDefs: doc.fields, projectHistory: doc.projectHistory, projectNotes: '', projectComments: [], issues: doc.issues.map(({ values, fieldRefs, ...rest }) => rest) });
+  }
+  function projectIdsIn(newEvents) {
+    const ids = new Set();
+    for (const ev of newEvents) {
+      const d = entryFromMatrixEvent(ev);
+      if (d) ids.add(d.projectId || legacyDefaultProjectId);
+      const m = snapshotManifestFromMatrixEvent(ev);
+      if (m) ids.add(m.projectId);
+    }
+    return ids;
+  }
+  async function resolveSnapshot(projectId, manifest) {
+    if (!manifest || deleted.has(projectId)) return null;
+    const resolved = await resolveSnapshotPayload(manifest, { downloadFn: transport.downloadSnapshotBlob });
+    if (!resolved) return null;
+    lastSnapshot.set(projectId, { count: resolved.items.length, at: manifest.createdAt || c.now() });
+    if (manifest.format !== WIGWAG_SNAPSHOT_FORMAT) legacySnapshot.add(projectId);
+    return { cutoffSortKey: manifest.cutoffSortKey, items: resolved.items };
+  }
+  // A state fetch the widget answers only once its permissions settle:
+  // retried a few times there, tried once elsewhere.
+  async function withWidgetRetries(fn, ok) {
+    const delays = (typeof transport.onStateUpdate === 'function') ? [500, 1000, 1500] : [];
+    let result;
+    for (let attempt = 0; ; attempt++) {
+      result = await fn();
+      if (ok(result) || attempt >= delays.length) return result;
+      await new Promise(resolve => c.setTimeout(resolve, delays[attempt]));
+    }
+  }
+
+  async function connect() {
+    const probe = await transport.probeAccess();
+    if (probe.status !== 'can-read-write') return probe;
+    matrixUserId = (await transport.whoAmI(matrixUserId)) || matrixUserId;
+    if (!matrixUserId) return { status: 'no-identity', message: 'Could not determine this session’s Matrix user id.' };
+    if (transport.getDeviceId) matrixDeviceId = transport.getDeviceId() || matrixDeviceId;
+    // The project index: a current-state read, reliable however busy the
+    // room. The widget's timeline read already includes it.
+    if (typeof transport.onStateUpdate !== 'function') {
+      const index = await transport.getProjectIndex();
+      if (index.status === 'ok') {
+        indexedProjectIds = index.projectIds || [];
+        (index.deletedProjectIds || []).forEach(id => deleted.add(id));
+      }
+    }
+    const creator = await withWidgetRetries(() => transport.getRoomCreator(), r => r.status === 'ok' && r.sender);
+    if (creator.status === 'ok' && creator.sender) roomCreator = creator.sender;
+    const pull = await transport.pullInitial();
+    if (pull.status !== 'ok') return pull;
+    deletedProjectIdsFromMatrixEvents(pull.events).forEach(id => deleted.add(id));
+    // A resolved snapshot stands in for every entry up to its cutoff; only
+    // newer entries are kept on top of it.
+    const snapshots = new Map();
+    for (const [projectId, manifest] of findLatestSnapshotManifests(pull.events)) {
+      const snap = await resolveSnapshot(projectId, manifest);
+      if (snap) snapshots.set(projectId, snap);
+    }
+    const tail = decodeAllMatrixEntryItems(pull.events).filter(item => {
+      const pid = item.projectId || legacyDefaultProjectId;
+      if (deleted.has(pid)) return false;
+      const snap = snapshots.get(pid);
+      return !snap || (item.entry.sortKey || 0) > snap.cutoffSortKey;
+    });
+    const snapshotItems = [].concat(...[...snapshots.values()].map(s => s.items));
+    const stateEvents = pull.events.filter(ev => ev && (ev.type === WIGWAG_MATRIX_PROJECT_STATE_TYPE || ev.type === WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE));
+    const extra = [];
+    if (typeof transport.onStateUpdate !== 'function') {
+      const proposals = await transport.getLayoutProposals();
+      if (proposals.status === 'ok' && proposals.proposalsByProjectId) {
+        for (const [pid, proposal] of Object.entries(proposals.proposalsByProjectId)) extra.push({ type: WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, state_key: pid, content: matrixStateEventContentFromLayoutProposal(proposal) });
+      }
+    }
+    const power = await withWidgetRetries(() => transport.getPowerLevels(), r => r.status === 'ok' && r.content);
+    if (power.status === 'ok' && power.content) extra.push({ type: 'm.room.power_levels', state_key: '', content: power.content });
+    events = snapshotItems.concat(tail).map(wrap).concat(stateEvents).concat(extra);
+    roomName = await transport.getRoomName();
+    for (const p of projects()) bump(p.id);
+    return { status: 'ok', projects: projects(), legacyDefaultProjectId };
+  }
+
+  // New events from the room (a poll, or pushed live by the widget).
+  async function ingest(newEvents) {
+    if (!newEvents || !newEvents.length) return;
+    const before = new Set(projects().map(p => p.id));
+    let projectsChanged = false;
+    for (const id of deletedProjectIdsFromMatrixEvents(newEvents)) {
+      if (!deleted.has(id)) { deleted.add(id); projectsChanged = true; }
+    }
+    events = events.filter(ev => !isDeletedEntryEvent(ev)).concat(newEvents.filter(ev => !isDeletedEntryEvent(ev)));
+    // A project seen for the first time: bring in its latest snapshot.
+    const manifests = findLatestSnapshotManifests(events);
+    for (const p of projects()) {
+      if (before.has(p.id)) continue;
+      projectsChanged = true;
+      const snap = await resolveSnapshot(p.id, manifests.get(p.id));
+      if (snap) events = events.concat(snap.items.map(wrap));
+    }
+    const touched = [...projectIdsIn(newEvents)].filter(id => !deleted.has(id));
+    touched.forEach(bump);
+    if (newEvents.some(ev => ev && ev.type === WIGWAG_MATRIX_PROJECT_STATE_TYPE)) projectsChanged = true;
+    if (touched.length) emit({ type: 'changed', projectIds: touched });
+    if (projectsChanged) emit({ type: 'projects' });
+    if (newEvents.some(ev => ev && ev.type === WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE)) emit({ type: 'layout-proposals' });
+  }
+  async function poll() {
+    if (stopped) return;
+    const result = await transport.pullMore();
+    if (result.status === 'ok') await ingest(result.events || []);
+  }
+  // State pushed live by the widget: power levels, the room creator,
+  // layout proposals and the project index.
+  async function onState(data) {
+    if (!data || typeof data !== 'object') return;
+    if (Array.isArray(data.state)) { for (const ev of data.state) await onState(ev); return; }
+    const type = data.type || (data.event && data.event.type);
+    const stateKey = ('state_key' in data) ? data.state_key : (data.event && data.event.state_key);
+    const content = data.content || (data.event && data.event.content);
+    if (!type || stateKey === undefined || !content) return;
+    if (type === 'm.room.create' && data.sender) { roomCreator = data.sender; emit({ type: 'moderator' }); return; }
+    if (type === WIGWAG_MATRIX_PROJECT_STATE_TYPE) { await ingest([{ type, state_key: stateKey, content }]); return; }
+    const existing = latestStateEvent(type, stateKey);
+    if (existing && JSON.stringify(existing.content) === JSON.stringify(content)) return;
+    if (type === WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE && existing && (existing.content.proposedAt || 0) > (content.proposedAt || 0)) return;
+    events = events.concat([{ type, state_key: stateKey, content }]);
+    if (type === WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE) emit({ type: 'layout-proposals' });
+    else if (type === 'm.room.power_levels') emit({ type: 'moderator' });
+  }
+  if (typeof transport.onStateUpdate === 'function') transport.onStateUpdate(onState);
+  if (typeof transport.onTimelineEvent === 'function') {
+    transport.onTimelineEvent(ev => {
+      if (!ev || !ev.type) return;
+      if (ev.type === WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE) { onState(ev); return; }
+      if (ev.type === WIGWAG_MATRIX_ENTRY_TYPE || ev.type === WIGWAG_MATRIX_SNAPSHOT_TYPE || ev.type === WIGWAG_MATRIX_PROJECT_STATE_TYPE) ingest([ev]);
+    });
+  }
+
+  // A snapshot: the project's whole history as one .wigwag file, so a
+  // later reader (or a member who joined after the entries were sent)
+  // needs only that and anything newer.
+  async function writeSnapshot(projectId, signing) {
+    const doc = remoteDoc(projectId);
+    const items = matrixItemsFromDoc(doc, projectId).filter(item => !isUniversallyDerivedBackfillItem(item));
+    if (!items.length) return { status: 'ok' };
+    const fileText = await buildWigwagSnapshotFile(items, { projectId, projectName: doc.projectName, fieldDefs: doc.fields, exportedBy: matrixUserId || '', ...(signing || {}) });
+    const { ciphertext, encryption } = await encryptSnapshotPayload(new TextEncoder().encode(fileText));
+    const upload = await transport.uploadSnapshotBlob(ciphertext);
+    if (upload.status !== 'ok') return upload;
+    const cutoffSortKey = items.reduce((max, item) => Math.max(max, item.entry.sortKey || 0), 0);
+    const snapshotId = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('snap-' + c.now() + '-' + Math.random().toString(36).slice(2));
+    const manifest = matrixEventContentFromSnapshotManifest({ projectId, snapshotId, cutoffSortKey, mxc: upload.mxc, size: ciphertext.length, encryption, createdAt: c.now(), format: WIGWAG_SNAPSHOT_FORMAT });
+    const sent = await transport.sendSnapshotManifest(manifest);
+    if (sent.status !== 'ok') return sent;
+    lastSnapshot.set(projectId, { count: items.length, at: manifest.createdAt });
+    legacySnapshot.delete(projectId);
+    return { status: 'ok' };
+  }
+  async function snapshotIfDue(projectId, signing) {
+    if (legacySnapshot.has(projectId)) return writeSnapshot(projectId, signing);
+    const count = matrixItemsFromDoc(remoteDoc(projectId)).length;
+    if (!lastSnapshot.has(projectId)) lastSnapshot.set(projectId, { count: 0, at: c.now() });
+    const last = lastSnapshot.get(projectId);
+    if (count - last.count >= ROOM_SNAPSHOT_STALE_ENTRIES || c.now() - last.at >= ROOM_SNAPSHOT_MAX_AGE_MS) return writeSnapshot(projectId, signing);
+    return { status: 'ok' };
+  }
+  const failure = result => ({
+    status: 'error',
+    message: (result && result.message) || ('The room refused the write (' + ((result && result.status) || 'error') + ')'),
+    noAccess: !!(result && (result.status === 'forbidden' || result.status === 'no-access' || result.status === 'not-found')),
+    unreachable: !(result && (result.status === 'forbidden' || result.status === 'no-access' || result.status === 'not-found'))
+  });
+
+  // The engine's view of one project in this room.
+  function remoteFor(projectId, { signing } = {}) {
+    return {
+      kind: 'room',
+      get name() { return roomName || roomId; },
+      async pull({ version, conditional }) {
+        if (deleted.has(projectId)) return { status: 'error', noAccess: true, message: 'This project was deleted from the room.' };
+        const v = versions.get(projectId) || 0;
+        if (conditional && version === v) return { status: 'not-modified' };
+        return { status: 'ok', text: projectFile(projectId), version: v };
+      },
+      async push({ text }) {
+        if (deleted.has(projectId)) return { status: 'error', noAccess: true, message: 'This project was deleted from the room.' };
+        const known = remoteEntryKeys(projectId);
+        const toSend = matrixItemsFromWigwagFile(text, projectId).filter(item => !isUniversallyDerivedBackfillItem(item) && !known.has(roomEntryKey(item.entry)));
+        if (toSend.length >= ROOM_SNAPSHOT_BURST_ENTRIES) {
+          // A burst (an import, a big paste) goes as one snapshot rather
+          // than a flood of events the homeserver would rate-limit.
+          events = events.concat(toSend.map(wrap));
+          const r = await writeSnapshot(projectId, signing);
+          if (r.status !== 'ok') { events = events.filter(ev => !toSend.some(item => ev.content && ev.content.entry === item.entry)); return failure(r); }
+        } else {
+          for (const item of toSend) {
+            const r = await transport.send(matrixEventContentFromEntry({ ...item, projectId }));
+            if (r.status !== 'ok') return failure(r);
+            events = events.concat([wrap({ ...item, projectId })]);
+          }
+          await snapshotIfDue(projectId, signing);
+        }
+        bump(projectId);
+        return { status: 'ok', version: versions.get(projectId) };
+      }
+    };
+  }
+
+  function powerLevels() {
+    const ev = latestStateEvent('m.room.power_levels', '');
+    return ev ? ev.content : null;
+  }
+  function layoutProposal(projectId) {
+    const ev = latestStateEvent(WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, projectId);
+    const proposal = ev ? layoutProposalFromMatrixStateEvent(ev) : null;
+    return proposal && proposal.proposedByDeviceId ? proposal : null;
+  }
+
+  return {
+    roomId, legacyDefaultProjectId,
+    connect, poll, ingest, remoteFor, projects, remoteEntryKeys, projectFile,
+    get roomName() { return roomName; },
+    get matrixUserId() { return matrixUserId; },
+    get deviceId() { return matrixDeviceId; },
+    // Creating a project needs the power level for the project index (a
+    // moderator, by default); the room says no otherwise.
+    isModerator: () => isModeratorForStateEvent(powerLevels(), matrixUserId, WIGWAG_MATRIX_PROJECT_STATE_TYPE, roomCreator),
+    canProposeLayout: () => isModeratorForStateEvent(powerLevels(), matrixUserId, WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, roomCreator),
+    layoutProposals: () => Object.fromEntries(projects().map(p => [p.id, layoutProposal(p.id)])),
+    async createProject(projectId) {
+      const r = await transport.createProject(projectId, matrixUserId);
+      if (r.status === 'ok') { events = events.concat([{ type: WIGWAG_MATRIX_PROJECT_STATE_TYPE, state_key: projectId, content: matrixStateEventContentFromProjectCreation({ createdAt: new Date(c.now()).toISOString(), createdBy: matrixUserId }) }]); bump(projectId); emit({ type: 'projects' }); }
+      return r;
+    },
+    async deleteProject(projectId) {
+      const r = await transport.deleteProject(projectId, matrixUserId);
+      if (r.status === 'ok') { deleted.add(projectId); events = events.filter(ev => !isDeletedEntryEvent(ev)); emit({ type: 'projects' }); }
+      return r;
+    },
+    async proposeLayout(projectId, proposal) {
+      const content = matrixStateEventContentFromLayoutProposal(proposal);
+      const r = await transport.sendLayoutProposal(projectId, content);
+      if (r.status === 'ok') await onState({ type: WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE, state_key: projectId, content });
+      return r;
+    },
+    postRoomMessage: content => (typeof transport.postRoomMessage === 'function' ? transport.postRoomMessage(content) : Promise.resolve({ status: 'unsupported' })),
+    canPostToRoom: () => typeof transport.postRoomMessage === 'function',
+    snapshotIfDue,
+    stop() { stopped = true; }
+  };
+}
+
 const WigwagCoreExports = {
   xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, entrySignatureState, issueEntrySignatureState, projectEntrySignatureState, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, parseRuleExpression, evaluateRuleExpression, ruleSyntaxErrorMessage, runRuleOrThrow, RULE_FUNCTIONS, RULE_METHODS, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, wigwagLandscape, landscapeSeed, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,
-  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, createProjectSync, createDirectTransport, createWidgetTransport, getWidgetContext, createTauriMatrixFetch, DESKTOP_MATRIX_HOMESERVER, WIGWAG_SNAPSHOT_FORMAT, matrixItemsFromDoc, wigwagFileBodyFromMatrixItems, buildWigwagSnapshotFile, matrixItemsFromWigwagFile, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
+  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, createProjectSync, createRoomConnection, discoverRoomProjects, legacyRoomProjectId, createDirectTransport, createWidgetTransport, getWidgetContext, createTauriMatrixFetch, DESKTOP_MATRIX_HOMESERVER, WIGWAG_SNAPSHOT_FORMAT, matrixItemsFromDoc, wigwagFileBodyFromMatrixItems, buildWigwagSnapshotFile, matrixItemsFromWigwagFile, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
   parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope,

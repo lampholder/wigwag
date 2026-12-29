@@ -4814,3 +4814,177 @@ test('sync engine: a read that matches what is here needs no write afterwards', 
   assert.equal(t.last().writeDeadline, null);
   assert.equal(t.remote.pushes.length, 0);
 });
+
+// --- Room connection (tracker 6d5ce852, step 3) ---
+function fakeRoom({ events = [], power = null, creator = '@creator:x', name = 'Room', media = {} } = {}) {
+  const room = { timeline: events.slice(), sent: [], uploads: [], manifests: [], media: { ...media }, created: [], deletedProjects: [], cursor: events.length, failSends: 0 };
+  room.transport = {
+    async probeAccess() { return { status: 'can-read-write' }; },
+    async whoAmI(f) { return '@me:x'; },
+    getDeviceId: () => 'DEV',
+    async getProjectIndex() { return { status: 'ok', projectIds: room.timeline.filter(e => e.type === core.WIGWAG_MATRIX_PROJECT_STATE_TYPE).map(e => e.state_key), deletedProjectIds: [] }; },
+    async getRoomCreator() { return { status: 'ok', sender: creator }; },
+    async pullInitial() { room.cursor = room.timeline.length; return { status: 'ok', events: room.timeline.slice() }; },
+    async pullMore() { const evs = room.timeline.slice(room.cursor); room.cursor = room.timeline.length; return { status: 'ok', events: evs }; },
+    async send(content) {
+      if (room.failSends > 0) { room.failSends--; return { status: 'error', message: 'offline' }; }
+      room.sent.push(content); room.timeline.push({ type: core.WIGWAG_MATRIX_ENTRY_TYPE, content }); room.cursor = room.timeline.length; return { status: 'ok' };
+    },
+    async uploadSnapshotBlob(bytes) { const mxc = 'mxc://x/' + room.uploads.length; room.uploads.push(mxc); room.media[mxc] = bytes; return { status: 'ok', mxc }; },
+    async downloadSnapshotBlob(mxc) { return room.media[mxc] ? { status: 'ok', bytes: room.media[mxc] } : { status: 'error' }; },
+    async sendSnapshotManifest(content) { room.manifests.push(content); room.timeline.push({ type: core.WIGWAG_MATRIX_SNAPSHOT_TYPE, content }); room.cursor = room.timeline.length; return { status: 'ok' }; },
+    async getRoomName() { return name; },
+    async createProject(projectId) { room.created.push(projectId); return { status: 'ok' }; },
+    async deleteProject(projectId) { room.deletedProjects.push(projectId); return { status: 'ok' }; },
+    async getLayoutProposals() { return { status: 'ok', proposalsByProjectId: {} }; },
+    async getPowerLevels() { return power ? { status: 'ok', content: power } : { status: 'error' }; },
+    async sendLayoutProposal() { return { status: 'ok' }; }
+  };
+  return room;
+}
+const roomEntry = (projectId, issueId, field, id, value, sortKey) => ({ type: core.WIGWAG_MATRIX_ENTRY_TYPE, content: core.matrixEventContentFromEntry(issueId ? { scope: 'issue', issueId, field, entry: { id, value, sortKey }, projectId } : { scope: 'project', entry: { id, field, value, sortKey }, projectId }) });
+const nameEntry = (projectId, name, sortKey) => roomEntry(projectId, null, core.PROJECT_NAME_FIELD_ID, 'n-' + projectId, name, sortKey);
+
+test('room connection: discovers projects and reads one as a .wigwag file', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1), roomEntry('p1', 'i1', 'title', 'h1', 'First', 2)] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  const r = await conn.connect();
+  assert.equal(r.status, 'ok');
+  assert.deepEqual(conn.projects().map(p => [p.id, p.label]), [['p1', 'Rollout']]);
+  const pulled = await conn.remoteFor('p1').pull({});
+  assert.equal(pulled.status, 'ok');
+  const parsed = core.parseJsonl(pulled.text);
+  assert.equal(parsed.issues.length, 1);
+  assert.equal(conn.matrixUserId, '@me:x');
+});
+
+test('room connection: writing sends only what the room hasn’t got; nothing new means not modified', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1), roomEntry('p1', 'i1', 'title', 'h1', 'First', 2)] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  const remote = conn.remoteFor('p1');
+  const first = await remote.pull({});
+  assert.equal((await remote.pull({ version: first.version, conditional: true })).status, 'not-modified');
+  const items = core.matrixItemsFromWigwagFile(first.text, 'p1').filter(i => i.entry.origin !== 'legacy-backfill');
+  items.push({ scope: 'issue', issueId: 'i1', field: 'status', entry: { id: 'h2', value: 'todo', sortKey: 3 }, projectId: 'p1' });
+  const file = await core.buildWigwagSnapshotFile(items, { projectId: 'p1', fieldDefs: {} });
+  const pushed = await remote.push({ text: file });
+  assert.equal(pushed.status, 'ok');
+  assert.equal(room.sent.length, 1);
+  assert.equal(room.sent[0].entry.id, 'h2');
+  await remote.push({ text: file });
+  assert.equal(room.sent.length, 1); // already there
+});
+
+test('room connection: a burst of entries goes as one .wigwag snapshot, not ten events', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1)] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  const items = Array.from({ length: 12 }, (_, i) => ({ scope: 'issue', issueId: 'i' + i, field: 'title', entry: { id: 't' + i, value: 'Issue ' + i, sortKey: 10 + i }, projectId: 'p1' }));
+  const file = await core.buildWigwagSnapshotFile(items, { projectId: 'p1', fieldDefs: {} });
+  assert.equal((await conn.remoteFor('p1').push({ text: file })).status, 'ok');
+  assert.equal(room.sent.length, 0);
+  assert.equal(room.manifests.length, 1);
+  assert.equal(room.manifests[0].format, 'wigwag');
+  // A fresh reader gets everything from the snapshot alone.
+  const reader = core.createRoomConnection({ transport: fakeRoom({ events: room.timeline.filter(e => e.type === core.WIGWAG_MATRIX_SNAPSHOT_TYPE), media: room.media }).transport, roomId: '!r:x' });
+  await reader.connect();
+  const parsed = core.parseJsonl((await reader.remoteFor('p1').pull({})).text);
+  assert.equal(parsed.issues.length, 12);
+});
+
+test('room connection: a failed send is reported as can’t reach, and the entry is retried next time', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1)] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  const items = [{ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'x', sortKey: 5 }, projectId: 'p1' }];
+  const file = await core.buildWigwagSnapshotFile(items, { projectId: 'p1', fieldDefs: {} });
+  room.failSends = 1;
+  const failed = await conn.remoteFor('p1').push({ text: file });
+  assert.equal(failed.status, 'error');
+  assert.ok(failed.unreachable);
+  assert.equal((await conn.remoteFor('p1').push({ text: file })).status, 'ok');
+  assert.equal(room.sent.length, 1);
+});
+
+test('room connection: someone else’s entries arrive by poll and bump the project', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1)] });
+  const seen = [];
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x', onEvent: e => seen.push(e) });
+  await conn.connect();
+  const remote = conn.remoteFor('p1');
+  const v = (await remote.pull({})).version;
+  room.timeline.push(roomEntry('p1', 'i9', 'title', 'h9', 'Theirs', 9));
+  await conn.poll();
+  assert.ok(seen.some(e => e.type === 'changed' && e.projectIds.includes('p1')));
+  const after = await remote.pull({ version: v, conditional: true });
+  assert.equal(after.status, 'ok');
+  assert.ok(after.text.includes('Theirs'));
+});
+
+test('room connection: a new project appears in the list; a deleted one goes and refuses writes', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1)] });
+  const seen = [];
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x', onEvent: e => seen.push(e.type) });
+  await conn.connect();
+  room.timeline.push(nameEntry('p2', 'Second', 2));
+  await conn.poll();
+  assert.deepEqual(conn.projects().map(p => p.id).sort(), ['p1', 'p2']);
+  assert.ok(seen.includes('projects'));
+  await conn.deleteProject('p2');
+  assert.deepEqual(conn.projects().map(p => p.id), ['p1']);
+  const r = await conn.remoteFor('p2').push({ text: '' });
+  assert.equal(r.status, 'error');
+  assert.ok(r.noAccess);
+});
+
+test('room connection: an old-format snapshot is read, then rewritten as a .wigwag file at the next check', async () => {
+  const items = [{ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'h1', value: 'Old', sortKey: 2 }, projectId: 'p1' }];
+  const sealed = await core.encryptSnapshotPayload(new TextEncoder().encode(JSON.stringify(items.map(i => core.matrixEventContentFromEntry(i)))));
+  const manifest = { type: core.WIGWAG_MATRIX_SNAPSHOT_TYPE, content: core.matrixEventContentFromSnapshotManifest({ projectId: 'p1', snapshotId: 's0', cutoffSortKey: 2, mxc: 'mxc://x/old', size: 1, encryption: sealed.encryption, createdAt: 1 }) };
+  const room = fakeRoom({ events: [manifest], media: { 'mxc://x/old': sealed.ciphertext } });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  assert.ok((await conn.remoteFor('p1').pull({})).text.includes('Old'));
+  await conn.snapshotIfDue('p1');
+  assert.equal(room.manifests.length, 1);
+  assert.equal(room.manifests[0].format, 'wigwag');
+  await conn.snapshotIfDue('p1');
+  assert.equal(room.manifests.length, 1); // once
+});
+
+test('room connection: moderator status follows power levels and the room creator', async () => {
+  const mod = fakeRoom({ power: { users: { '@me:x': 50 }, state_default: 50, events: {} } });
+  const a = core.createRoomConnection({ transport: mod.transport, roomId: '!r:x' });
+  await a.connect();
+  assert.equal(a.isModerator(), true);
+  const member = fakeRoom({ power: { users: { '@me:x': 0 }, state_default: 50, events: {} } });
+  const b = core.createRoomConnection({ transport: member.transport, roomId: '!r:x' });
+  await b.connect();
+  assert.equal(b.isModerator(), false);
+});
+
+test('room connection and the sync engine together: write delay, then the entries reach the room', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1)] });
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  // A local project: a list of items, written and merged as .wigwag files.
+  let local = core.matrixItemsFromWigwagFile((await conn.remoteFor('p1').pull({})).text, 'p1');
+  const keyOf = i => i.entry.id + ' ' + i.entry.sortKey;
+  const project = {
+    body: () => local.map(keyOf).sort().join(','),
+    file: () => core.buildWigwagSnapshotFile(local, { projectId: 'p1', fieldDefs: {} }),
+    async merge(text) { const known = new Set(local.map(keyOf)); for (const i of core.matrixItemsFromWigwagFile(text, 'p1')) if (!known.has(keyOf(i))) local.push(i); },
+    snapshot: () => local.slice(), restore: s => { local = s.slice(); },
+    entryCount: () => local.length, fileEntryCount: t => core.matrixItemsFromWigwagFile(t, 'p1').length
+  };
+  const clock = fakeClock();
+  const sync = core.createProjectSync({ remote: conn.remoteFor('p1'), project, clock, writeDelayMs: 40000, retryMs: 30000 });
+  await sync.connect();
+  local.push({ scope: 'issue', issueId: 'i1', field: 'title', entry: { id: 'mine', value: 'Mine', sortKey: 50 }, projectId: 'p1' });
+  sync.localChanged();
+  assert.equal(room.sent.length, 0);
+  await clock.advance(40000);
+  assert.deepEqual(room.sent.map(c => c.entry.id), ['mine']);
+  assert.equal(sync.waitingCount(), 0);
+});

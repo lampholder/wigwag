@@ -64,6 +64,13 @@
       "endpoints": [
         "https://github.com/lampholder/wigwag/releases/latest/download/latest.json"
       ]
+    },
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "wigwag"
+        ]
+      }
     }
   }
 }

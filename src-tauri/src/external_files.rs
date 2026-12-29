@@ -20,6 +20,9 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct ExternalFiles {
     granted: Mutex<HashSet<PathBuf>>,
     pending_open: Mutex<Vec<String>>,
+    // wigwag: links the OS asked the app to open (tracker 1abe9334), the
+    // same take-on-start-and-on-event shape as pending_open.
+    pending_links: Mutex<Vec<String>>,
 }
 
 impl ExternalFiles {
@@ -79,4 +82,48 @@ pub fn paths_from_args<I: IntoIterator<Item = String>>(args: I) -> Vec<PathBuf> 
 #[tauri::command]
 pub fn take_pending_open_files(state: tauri::State<'_, ExternalFiles>) -> Vec<String> {
     std::mem::take(&mut *state.pending_open.lock().unwrap())
+}
+
+// wigwag: links the OS hands over (tracker 1abe9334): clicked in another
+// app, or used to launch this one. Only wigwag: URLs of a sane length are
+// taken; the page parses and resolves them, exactly as it does a link
+// clicked inside the app.
+pub const LINK_SCHEME: &str = "wigwag:";
+const MAX_LINK_LENGTH: usize = 4096;
+
+pub fn accept_link(url: &str) -> bool {
+    url.len() <= MAX_LINK_LENGTH && url.get(..LINK_SCHEME.len()).map(|p| p.eq_ignore_ascii_case(LINK_SCHEME)).unwrap_or(false)
+}
+
+pub fn open_links(app: &AppHandle, urls: Vec<String>) {
+    let links: Vec<String> = urls.into_iter().filter(|u| accept_link(u)).collect();
+    if links.is_empty() {
+        return;
+    }
+    app.state::<ExternalFiles>().pending_links.lock().unwrap().extend(links);
+    let _ = app.emit("wigwag://open-links", ());
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+#[tauri::command]
+pub fn take_pending_open_links(state: tauri::State<'_, ExternalFiles>) -> Vec<String> {
+    std::mem::take(&mut *state.pending_links.lock().unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_wigwag_links_are_taken() {
+        assert!(accept_link("wigwag:/project/abc/issue/def"));
+        assert!(accept_link("WIGWAG:/project/abc"));
+        assert!(!accept_link("https://example.org"));
+        assert!(!accept_link("file:///etc/passwd"));
+        assert!(!accept_link("wig"));
+        assert!(!accept_link(&format!("wigwag:/project/{}", "x".repeat(5000))));
+    }
 }

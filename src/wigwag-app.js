@@ -3670,6 +3670,7 @@ class Component extends DCLogic {
     this.mcpSyncEnabled();
     this.setupNativeDragDrop();
     this.setupOpenedProjectFiles();
+    this.setupOpenedLinks();
     this.setupQuitGuard();
     this.setupMatrixClient();
     // file: origins can't register a service worker at all (same restriction
@@ -7295,6 +7296,34 @@ class Component extends DCLogic {
       .catch(e => console.error('[wigwag] failed to take opened files: ' + ((e && e.message) || e)));
     Promise.resolve(window.__TAURI__.event.listen('wigwag://open-files', take)).catch(() => {});
     take();
+  }
+  // wigwag: links opened from outside the app (tracker 1abe9334): Rust
+  // queues every link the OS hands over -- including the one that
+  // launched the app, before this page was listening -- and this takes
+  // the queue on start and whenever it hears wigwag://open-links.
+  setupOpenedLinks() {
+    if (!this.isTauriConnectorRuntime() || !window.__TAURI__.event) return;
+    const take = () => window.__TAURI__.core.invoke('take_pending_open_links')
+      .then(links => (links || []).forEach(link => this.openWigwagLinkFromOs(link)))
+      .catch(e => console.error('[wigwag] failed to take opened links: ' + ((e && e.message) || e)));
+    Promise.resolve(window.__TAURI__.event.listen('wigwag://open-links', take)).catch(() => {});
+    take();
+  }
+  // Goes straight to the project or issue -- unlike a link clicked inside
+  // the app, which previews another project's issue in place, the user
+  // asked for this one from outside. The same hash route the address bar
+  // uses, so identity switching and the not-found notices come with it.
+  openWigwagLinkFromOs(link) {
+    const wg = this.wigwagUrlMatch(link);
+    if (!wg) { this.setState({ deepLinkNotice: 'That link isn\u2019t one Wigwag can open.' }); return; }
+    const projectId = this.resolveWigwagProjectId(wg);
+    if (!projectId || !this.state.projects.some(p => p.id === projectId)) {
+      this.setState({ unknownProjectNotice: { reference: this.wigwagReferenceLabel(wg), wg } });
+      return;
+    }
+    const hash = '#/project/' + encodeURIComponent(projectId) + (wg.issueId ? '/issue/' + encodeURIComponent(wg.issueId) : '');
+    if (window.location.hash !== hash) history.pushState(null, '', hash);
+    this.resolveDeepLinkFromHash(false);
   }
   openProjectFileFromPath(path) {
     const name = (path.split(/[\\/]/).pop() || 'project').replace(/\.[^.]+$/, '');

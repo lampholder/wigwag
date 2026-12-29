@@ -13,7 +13,8 @@ use identity_credentials::{identity_credential_delete, identity_credential_get, 
 mod media_storage;
 use media_storage::{media_store_exists, media_store_list, media_store_materialize_friendly, media_store_read, media_store_reveal_path, media_store_write, read_external_file};
 mod external_files;
-use external_files::{take_pending_open_files, ExternalFiles};
+use external_files::{take_pending_open_files, take_pending_open_links, ExternalFiles};
+use tauri_plugin_deep_link::DeepLinkExt;
 mod mcp_socket;
 mod matrix;
 use matrix::{MatrixState, RoomHandoffs};
@@ -124,6 +125,9 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             external_files::open_paths(app, external_files::paths_from_args(argv.into_iter().skip(1)));
         }))
+        // wigwag: links (tracker 1abe9334). Registered after single-instance,
+        // as its deep-link feature requires.
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -157,6 +161,7 @@ fn main() {
             mcp_respond,
             mcp_sidecar_path,
             take_pending_open_files,
+            take_pending_open_links,
             matrix::matrix_discover,
             matrix::matrix_sign_in_password,
             matrix::matrix_sign_in_browser,
@@ -180,6 +185,19 @@ fn main() {
             create_main_window(app)?;
             // Windows/Linux: a file opened with the app arrives as an argument.
             external_files::open_paths(app.handle(), external_files::paths_from_args(std::env::args().skip(1)));
+            // wigwag: links. The installers register the scheme; registering
+            // again at run time covers Linux AppImages and development builds
+            // on Windows and Linux (macOS reads it from the app bundle).
+            #[cfg(any(windows, target_os = "linux"))]
+            let _ = app.deep_link().register_all();
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                external_files::open_links(&handle, event.urls().iter().map(|u| u.to_string()).collect());
+            });
+            // A link that launched the app.
+            if let Ok(Some(urls)) = app.deep_link().get_current() {
+                external_files::open_links(app.handle(), urls.iter().map(|u| u.to_string()).collect());
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

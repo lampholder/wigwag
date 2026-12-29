@@ -223,6 +223,7 @@ test.describe('Matrix client (desktop)', () => {
       await expect(page.locator('[data-testid=moved-room-panel]')).toContainText('This project now lives in #megacorp-rollout:example.org');
       await expect(page.locator('[data-testid=remote-chip]')).toHaveAttribute('data-kind', 'room');
       await expect(page.locator('[data-testid=remote-chip-label]')).toContainText('#megacorp-rollout');
+      await expect(page.locator('[data-testid=remote-chip] svg[data-mark=matrix]')).toHaveCount(1);
       // Survives a reload: the pointer is part of the project.
       await page.reload({ waitUntil: 'networkidle' });
       await expect(page.locator('[data-testid=moved-room-panel]')).toBeVisible();

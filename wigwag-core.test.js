@@ -4439,24 +4439,49 @@ test('formatCountdown', () => {
   assert.strictEqual(core.formatCountdown(65.2), '1:06');
   assert.strictEqual(core.formatCountdown(-3), '0:00');
 });
-test('remoteChipModel covers every chip state', () => {
+test('remoteChipModel covers every chip state, at every size', () => {
   const gh = { kind: 'github', name: 'lampholder/project-state' };
-  assert.deepStrictEqual(core.remoteChipModel({ remote: { kind: 'local' } }).label, 'Local');
-  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'local' }, changesSinceExport: 4 }).suffix, '4 changes since export');
+  const room = { kind: 'room', name: '#google-delivery' };
+  const local = core.remoteChipModel({ remote: { kind: 'local' } });
+  assert.strictEqual(local.label, 'Local'); assert.strictEqual(local.compactLabel, 'Local'); assert.strictEqual(local.badge, null);
+  const unsent = core.remoteChipModel({ remote: { kind: 'local' }, changesSinceExport: 4 });
+  assert.strictEqual(unsent.suffix, '4 changes since export'); assert.strictEqual(unsent.compactLabel, '4 unsent');
+  assert.deepStrictEqual(unsent.badge, { kind: 'count', text: '4' });
   assert.strictEqual(core.remoteChipModel({ remote: { kind: 'local' }, changesSinceExport: 1 }).suffix, '1 change since export');
-  assert.strictEqual(core.remoteChipModel({ remote: gh, state: 'ok' }).icon, 'repo');
-  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'room', name: '#x' } }).icon, 'room');
-  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'webdav', name: 'dav.example.org' } }).icon, 'cloud');
-  const pending = core.remoteChipModel({ remote: gh, state: 'pending', pendingSeconds: 40 });
-  assert.strictEqual(pending.suffix, 'Writing in 0:40'); assert.ok(pending.undo);
-  assert.ok(core.remoteChipModel({ remote: gh, state: 'writing' }).spinner);
+  // The remote's own mark, whatever the state.
+  for (const state of ['ok', 'writing', 'pending', 'unreachable', 'no-access', 'paused', 'read-only', 'waiting-keys']) {
+    assert.strictEqual(core.remoteChipModel({ remote: gh, state, waitingCount: 3 }).icon, 'github', state);
+    assert.strictEqual(core.remoteChipModel({ remote: room, state, waitingCount: 3 }).icon, 'matrix', state);
+  }
+  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'webdav', name: 'dav.example.org' } }).icon, 'webdav');
+  assert.strictEqual(core.remoteChipModel({ remote: { kind: 'git', name: 'git.example.org/x' } }).icon, 'git');
+  const ok = core.remoteChipModel({ remote: gh, state: 'ok' });
+  assert.strictEqual(ok.compactLabel, ''); assert.strictEqual(ok.badge, null); assert.strictEqual(ok.fullText, 'lampholder/project-state');
+  const pending = core.remoteChipModel({ remote: gh, state: 'pending', pendingSeconds: 40, pendingFraction: 0.66 });
+  assert.strictEqual(pending.suffix, 'Writing in 0:40'); assert.ok(pending.undo && pending.compactUndo);
+  assert.strictEqual(pending.badge.kind, 'ring'); assert.strictEqual(pending.badge.fraction, 0.66);
+  assert.strictEqual(pending.fullText, 'lampholder/project-state · Writing in 0:40');
+  const writing = core.remoteChipModel({ remote: gh, state: 'writing' });
+  assert.ok(writing.spinner && writing.compactSpinner); assert.strictEqual(writing.badge.kind, 'spin');
   const waiting = core.remoteChipModel({ remote: gh, state: 'unreachable', waitingCount: 3 });
-  assert.strictEqual(waiting.tone, 'amber'); assert.strictEqual(waiting.suffix, '3 waiting');
+  assert.strictEqual(waiting.tone, 'amber'); assert.strictEqual(waiting.suffix, '3 waiting'); assert.strictEqual(waiting.compactLabel, '3 waiting');
+  assert.deepStrictEqual(waiting.badge, { kind: 'count', text: '3' });
   const lost = core.remoteChipModel({ remote: gh, state: 'no-access' });
-  assert.strictEqual(lost.tone, 'red'); assert.strictEqual(lost.suffix, 'No access');
-  assert.strictEqual(core.remoteChipModel({ remote: gh, state: 'read-only' }).suffix, 'Read-only');
-  assert.strictEqual(core.remoteChipModel({ remote: gh, state: 'waiting-keys' }).tone, 'grey');
+  assert.strictEqual(lost.tone, 'red'); assert.strictEqual(lost.compactLabel, 'No access'); assert.deepStrictEqual(lost.badge, { kind: 'alert', text: '!' });
+  const paused = core.remoteChipModel({ remote: room, state: 'paused' });
+  assert.strictEqual(paused.tone, 'amber'); assert.strictEqual(paused.compactLabel, 'Paused'); assert.strictEqual(paused.badge.kind, 'pause');
+  const ro = core.remoteChipModel({ remote: room, state: 'read-only' });
+  assert.strictEqual(ro.suffix, 'Read-only'); assert.ok(ro.lock && ro.compactLock); assert.strictEqual(ro.badge.kind, 'lock');
+  const keys = core.remoteChipModel({ remote: room, state: 'waiting-keys' });
+  assert.strictEqual(keys.tone, 'grey'); assert.strictEqual(keys.compactLabel, 'Keys…'); assert.strictEqual(keys.badge.kind, 'dots');
   assert.ok(core.remoteChipModel({ remote: { kind: 'github', name: 'x'.repeat(60) } }).label.length <= 28);
+});
+test('remoteMark maps each kind of remote to one mark', () => {
+  assert.strictEqual(core.remoteMark('github'), 'github');
+  assert.strictEqual(core.remoteMark('room'), 'matrix');
+  assert.strictEqual(core.remoteMark('webdav'), 'webdav');
+  assert.strictEqual(core.remoteMark('git'), 'git');
+  assert.strictEqual(core.remoteMark('local'), 'laptop');
 });
 test('githubCallError separates unreachable from lost access', () => {
   assert.ok(core.githubCallError({ networkError: 'Failed to fetch' }).unreachable);

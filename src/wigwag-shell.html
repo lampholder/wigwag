@@ -5789,35 +5789,64 @@ function pluralChanges(n) {
   return n + ' change' + (n === 1 ? '' : 's');
 }
 
+// The mark for each kind of remote (design_handoff_chip_update, tracker
+// 78366637): the service's own mark for GitHub and Matrix, generic shapes
+// for WebDAV and local, and a generic git mark for any other git host.
+// One mapping, used by the chip, the switcher, the details and "Where
+// this project lives" alike.
+function remoteMark(kind) {
+  return { github: 'github', room: 'matrix', webdav: 'webdav', git: 'git', local: 'laptop' }[kind] || 'laptop';
+}
+
 // The chip's look, from where a project lives and how that's going. One
-// pure function so every state in the handoff's table (21a) is
+// pure function so every state in the handoffs' tables (21a, 21q) is
 // unit-testable without a browser.
-//   remote: { kind: 'local' | 'github' | 'room' | 'webdav', name }
+//   remote: { kind: 'local' | 'github' | 'room' | 'webdav' | 'git', name }
 //   state:  'ok' | 'writing' | 'pending' | 'unreachable' | 'no-access'
 //           | 'paused' | 'read-only' | 'waiting-keys'
-// Returns { icon, label, tone, suffix, undo, spinner }:
-//   tone: 'quiet' | 'amber' | 'red' | 'grey'
-function remoteChipModel({ remote, state, waitingCount, pendingSeconds, changesSinceExport, maxNameLength }) {
+// Returns the full size ({ icon, label, suffix, undo, spinner, lock }),
+// the compact size ({ compactLabel, compactUndo, compactSpinner,
+// compactLock }) and the icon-only badge ({ badge: { kind, text } }),
+// plus tone ('quiet' | 'amber' | 'red' | 'grey') and fullText, the
+// tooltip and accessible name at every size. The icon is always the
+// remote's own mark: a problem never replaces it (state shows by colour,
+// words and the badge).
+function remoteChipModel({ remote, state, waitingCount, pendingSeconds, pendingFraction, changesSinceExport, maxNameLength }) {
   const kind = (remote && remote.kind) || 'local';
+  const icon = remoteMark(kind);
+  const base = { icon, tone: 'quiet', undo: false, spinner: false, lock: false, compactLabel: '', compactUndo: false, compactSpinner: false, compactLock: false, badge: null };
+  const finish = m => ({ ...m, fullText: m.label + (m.suffix ? ' · ' + m.suffix : '') });
   if (kind === 'local') {
-    return {
-      icon: 'laptop', label: 'Local', tone: 'quiet', undo: false, spinner: false,
-      suffix: changesSinceExport > 0 ? pluralChanges(changesSinceExport) + ' since export' : ''
-    };
+    const n = changesSinceExport > 0 ? changesSinceExport : 0;
+    return finish({
+      ...base, label: 'Local',
+      suffix: n ? pluralChanges(n) + ' since export' : '',
+      compactLabel: n ? n + ' unsent' : 'Local',
+      badge: n ? { kind: 'count', text: String(n) } : null
+    });
   }
-  const icon = kind === 'github' ? 'repo' : kind === 'room' ? 'room' : 'cloud';
-  const label = middleTruncate(remote.name || '', maxNameLength || 28);
-  const base = { icon, label, tone: 'quiet', suffix: '', undo: false, spinner: false };
+  const label = middleTruncate((remote && remote.name) || '', maxNameLength || 28);
+  const m = { ...base, label, suffix: '' };
   const waiting = waitingCount > 0 ? waitingCount + ' waiting' : '';
   switch (state) {
-    case 'writing': return { ...base, spinner: true };
-    case 'pending': return { ...base, suffix: 'Writing in ' + formatCountdown(pendingSeconds || 0), undo: true };
-    case 'unreachable': return { ...base, icon: 'warning', tone: 'amber', suffix: waiting || 'Can’t reach' };
-    case 'no-access': return { ...base, icon: 'warning', tone: 'red', suffix: 'No access' };
-    case 'paused': return { ...base, icon: 'warning', tone: 'amber', suffix: 'Paused · new member' };
-    case 'read-only': return { ...base, suffix: 'Read-only', lock: true };
-    case 'waiting-keys': return { ...base, tone: 'grey', suffix: 'Waiting for keys' };
-    default: return base;
+    case 'writing':
+      return finish({ ...m, spinner: true, compactSpinner: true, badge: { kind: 'spin', text: '' } });
+    case 'pending':
+      return finish({ ...m, suffix: 'Writing in ' + formatCountdown(pendingSeconds || 0), undo: true, compactUndo: true,
+        badge: { kind: 'ring', text: '', fraction: Math.max(0, Math.min(1, pendingFraction == null ? 1 : pendingFraction)) } });
+    case 'unreachable':
+      return finish({ ...m, tone: 'amber', suffix: waiting || 'Can’t reach', compactLabel: waiting || 'Can’t reach',
+        badge: waitingCount > 0 ? { kind: 'count', text: String(waitingCount) } : { kind: 'alert', text: '!' } });
+    case 'no-access':
+      return finish({ ...m, tone: 'red', suffix: 'No access', compactLabel: 'No access', badge: { kind: 'alert', text: '!' } });
+    case 'paused':
+      return finish({ ...m, tone: 'amber', suffix: 'Paused · new member', compactLabel: 'Paused', badge: { kind: 'pause', text: '' } });
+    case 'read-only':
+      return finish({ ...m, suffix: 'Read-only', lock: true, compactLock: true, badge: { kind: 'lock', text: '' } });
+    case 'waiting-keys':
+      return finish({ ...m, tone: 'grey', suffix: 'Waiting for keys', compactLabel: 'Keys…', badge: { kind: 'dots', text: '…' } });
+    default:
+      return finish(m);
   }
 }
 
@@ -7043,7 +7072,7 @@ const WigwagCoreExports = {
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,
-  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
+  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
   parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope,

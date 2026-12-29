@@ -37,6 +37,9 @@ const REMOTE_WRITE_DELAY_MS = 40000;
 const REMOTE_RETRY_MS = 30000;
 // The status bar's (i) button plus its margin, reserved before it exists.
 const STATUS_BAR_BUTTON_SPACE = 28;
+// Narrowest space kept between the band's title side and its buttons.
+const BAND_MIN_GAP = 16;
+const BAND_MAX_LEVEL = 5;
 const PROJECT_FILE_NAME_RE = /\.(wigwag|jsonl|txt)$/i;
 // Where a built-in connector's credential may be sent, and whether the page
 // may read it back (see setConnectorCredential). Salesforce's SOAP login
@@ -3705,6 +3708,9 @@ class Component extends DCLogic {
       if (s.switcherOpen && !e.target.closest('[data-testid="switcher-wrap"]')) {
         patch = Object.assign(patch || {}, { switcherOpen: false });
       }
+      if (s.bandMoreOpen && !e.target.closest('[data-testid="band-more-wrap"]')) {
+        patch = Object.assign(patch || {}, { bandMoreOpen: false });
+      }
       if (s.remoteChipOpen && !e.target.closest('[data-testid="remote-chip-wrap"]')) {
         patch = Object.assign(patch || {}, { remoteChipOpen: false });
       }
@@ -5519,7 +5525,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.maybeScheduleGithubRetry(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.maybeScheduleGithubRetry(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureBand(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -5888,6 +5894,12 @@ class Component extends DCLogic {
     githubSingleCommit: false,
     deleteNotice: null,
     quitWarningOpen: false,
+    // How far the project band has given way to fit (design_handoff_chip_
+    // update, tracker 78366637): 0 everything, 1 compact chip, 2 icon-only
+    // chip, 3 Project into the "more" menu, 4 Send and Receive too, 5 the
+    // identity part of the title hidden. The project name truncates last.
+    bandLevel: 0,
+    bandMoreOpen: false,
     // Desktop Matrix client (tracker 97107a86): per-identity session
     // status from Rust, and the three-step sign-in dialog (22a-22j).
     matrixStatus: {},
@@ -13009,7 +13021,7 @@ class Component extends DCLogic {
     this.setState({ githubRepo: '', githubRepoPath: 'tracker.jsonl', githubRepoBranch: '', githubTokenOverride: '', githubSingleCommit: false, githubSyncStatus: 'disconnected', githubSyncError: '', githubSyncErrorKind: '', githubSyncTokenExpired: false, githubLastSyncedAt: null });
   }
   switcherRemoteLabel(projectId) {
-    const none = { hasRemote: false, remoteDisplay: 'none', remoteText: '', remoteColor: '', remoteIsLaptop: false, remoteIsRepo: false, remoteIsRoom: false, remoteIsCloud: false, remoteIsWarning: false };
+    const none = { hasRemote: false, remoteDisplay: 'none', remoteText: '', remoteColor: '', remoteIsLaptop: false, remoteIsRepo: false, remoteIsRoom: false, remoteIsCloud: false, remoteIsGit: false };
     const remote = projectId ? this.projectRemoteForSummary(projectId) : null;
     if (!remote) return none;
     const isActive = projectId === this.state.projectId;
@@ -13021,7 +13033,7 @@ class Component extends DCLogic {
       hasRemote: true, remoteDisplay: 'inline-flex',
       remoteText: m.label + (problem && m.suffix ? ' \u00b7 ' + m.suffix : ''),
       remoteColor: m.tone === 'amber' ? 'var(--c30)' : m.tone === 'red' ? 'var(--c27)' : 'var(--text-tertiary)',
-      remoteIsLaptop: m.icon === 'laptop', remoteIsRepo: m.icon === 'repo', remoteIsRoom: m.icon === 'room', remoteIsCloud: m.icon === 'cloud', remoteIsWarning: m.icon === 'warning'
+      remoteIsLaptop: m.icon === 'laptop', remoteIsRepo: m.icon === 'github', remoteIsRoom: m.icon === 'matrix', remoteIsCloud: m.icon === 'webdav', remoteIsGit: m.icon === 'git'
     };
   }
   // The project panel's "Where this project lives" section (tracker
@@ -13549,6 +13561,64 @@ class Component extends DCLogic {
       onCancel: () => this.setState({ roomConnect: null }),
       onChooseAnother: () => this.setState(st => ({ roomConnect: st.roomConnect && { ...st.roomConnect, selected: null, info: null, refused: null } }))
     };
+  }
+  // Fits the project band to the space it actually has (not the window:
+  // a slide-over or a narrow window both shrink it). Each level's width
+  // is remembered while the content stays the same, so stepping back up
+  // when there's room again doesn't need to guess; when the content
+  // changes, a level is re-measured by trying it once.
+  setupBandObserver() {
+    const band = document.querySelector('[data-testid="project-bar"]');
+    if (!band || this._bandObservedEl === band || typeof ResizeObserver === 'undefined') return;
+    if (this._bandObserver) this._bandObserver.disconnect();
+    this._bandObserver = new ResizeObserver(() => this.measureBand());
+    this._bandObserver.observe(band);
+    this._bandObservedEl = band;
+  }
+  bandContentKey() {
+    const s = this.state;
+    const meta = s.projects.find(m => m.id === s.projectId) || {};
+    const remote = this.projectRemote();
+    return [meta.name || '', s.activeIdentityId || '', remote.kind, remote.name || '', this.remoteChipState(), this.remoteWaitingCount() > 0, !!(this.changesSinceExport() || {}).count, (s.aiGrants || []).length].join('|');
+  }
+  measureBand() {
+    const band = document.querySelector('[data-testid="project-bar"]');
+    if (!band || band.offsetParent === null) return;
+    const left = band.querySelector('[data-testid="band-left"]');
+    const right = band.querySelector('[data-testid="band-right"]');
+    const name = band.querySelector('[data-testid="tracker-name-title"]');
+    if (!left || !right || !name) return;
+    const cs = getComputedStyle(band);
+    const avail = band.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+    const gap = parseFloat(getComputedStyle(left).columnGap) || 0;
+    const kids = [...left.children].filter(el => el.getBoundingClientRect().width > 0);
+    const leftWidth = kids.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1)
+      + Math.max(0, name.scrollWidth - name.clientWidth); // what a truncated name is missing
+    const needed = leftWidth + right.getBoundingClientRect().width + BAND_MIN_GAP;
+    const key = this.bandContentKey();
+    if (key !== this._bandKey) { this._bandKey = key; this._bandNeeded = {}; }
+    const level = this.state.bandLevel || 0;
+    this._bandNeeded[level] = needed;
+    if (needed > avail + 1 && level < BAND_MAX_LEVEL) { this.setState({ bandLevel: level + 1 }); return; }
+    if (level > 0) {
+      const prev = this._bandNeeded[level - 1];
+      if (prev == null || prev <= avail) this.setState({ bandLevel: level - 1 });
+    }
+  }
+  maybeMeasureBand() {
+    this.setupBandObserver();
+    const s = this.state;
+    const deps = [this.bandContentKey(), s.bandLevel, s.isMobileViewport, s.projectId];
+    const last = this._lastBandDeps;
+    if (last && deps.every((v, i) => v === last[i])) return;
+    this._lastBandDeps = deps;
+    this.measureBand();
+  }
+  // Receive, opened from the band's "more" menu when the Receive button
+  // itself has given way: the same popover the button opens.
+  onTogglePasteMergeFromMenu() {
+    this._pendingMediaBytes = null;
+    this.setState({ pasteMergeOpen: true, pasteMergeDraft: '', receiveMediaResults: [] });
   }
   undoPendingRemoteWrites() {
     const snap = this._remoteWrittenSnapshot;
@@ -16678,16 +16748,19 @@ class Component extends DCLogic {
       : 'var(--n24)';
     // "Where this project lives" chip and its details (tracker bdcbd665,
     // b4b8a51b, 3400c238; handoff frames 21a-21d, 21g, 21i).
+    const bandLevel = s.bandLevel || 0;
+    const chipSize = bandLevel === 0 ? 'full' : bandLevel === 1 ? 'compact' : 'icon';
     const remoteChip = (() => {
       const remote = this.projectRemote();
       const state = this.remoteChipState();
       const waiting = this.remoteWaitingCount();
       const since = remote.kind === 'local' ? this.changesSinceExport() : null;
       const pendingSeconds = s.remoteWriteDeadline ? (s.remoteWriteDeadline - (s.remoteNow || Date.now())) / 1000 : 0;
+      const pendingTotal = (this.githubPushDebounceMs || window.__wigwagPushDebounceMs || REMOTE_WRITE_DELAY_MS) / 1000;
       // A room alias shows as its short form (#megacorp-rollout, as in 21h
       // and 21j); the details keep the full #name:server.
       const chipRemote = remote.kind === 'room' && /^#[^:]+:/.test(remote.name || '') ? { ...remote, name: remote.name.split(':')[0] } : remote;
-      const m = remoteChipModel({ remote: chipRemote, state, waitingCount: waiting, pendingSeconds, changesSinceExport: since ? since.count : 0 });
+      const m = remoteChipModel({ remote: chipRemote, state, waitingCount: waiting, pendingSeconds, pendingFraction: pendingTotal ? pendingSeconds / pendingTotal : 1, changesSinceExport: since ? since.count : 0 });
       const toneStyles = {
         quiet: { bg: 'color-mix(in oklch, var(--surface) 55%, transparent)', border: 'var(--border)', ink: 'var(--text-secondary)', suffixInk: 'var(--text-tertiary)' },
         amber: { bg: 'var(--c29)', border: 'var(--c31)', ink: 'var(--text-primary)', suffixInk: 'var(--c30)' },
@@ -16701,7 +16774,6 @@ class Component extends DCLogic {
       const buttons = [];
       let title = remote.kind === 'local' ? 'Local' : remote.name;
       let body = '';
-      let titleIcon = m.icon;
       const close = () => this.setState({ remoteChipOpen: false });
       const openSend = () => this.setState({ remoteChipOpen: false, exportMenuOpen: true, sendCopied: false });
       const openWhere = () => { close(); this.openProjectPanelSection('sync'); };
@@ -16751,16 +16823,44 @@ class Component extends DCLogic {
         if (remote.moved) buttons.push({ id: 'open-room', label: 'Open room window', primary: true, onClick: () => { close(); this.openMovedRoomWindow(); } });
       }
       return {
-        icon: m.icon, isLaptop: !m.spinner && m.icon === 'laptop', isRepo: !m.spinner && m.icon === 'repo', isRoom: !m.spinner && m.icon === 'room', isCloud: !m.spinner && m.icon === 'cloud', isWarning: !m.spinner && m.icon === 'warning',
+        // The remote's own mark at every size and in every state
+        // (design_handoff_chip_update, tracker 78366637).
+        icon: m.icon, isLaptop: m.icon === 'laptop', isRepo: m.icon === 'github', isRoom: m.icon === 'matrix', isCloud: m.icon === 'webdav', isGit: m.icon === 'git',
         label: m.label, fullName: remote.kind === 'local' ? 'Local' : remote.name,
-        suffix: m.suffix, suffixText: '\u00b7 ' + m.suffix, hasSuffix: !!m.suffix, undo: m.undo, spinner: m.spinner, lock: !!m.lock,
+        fullText: m.fullText,
+        // Three sizes, from the space the band has (see measureBand):
+        // full, compact (a short state word), icon only (a corner badge).
+        size: chipSize,
+        padding: chipSize === 'icon' ? '0' : (chipSize === 'compact' && !m.compactLabel && !m.compactUndo && !m.compactSpinner && !m.compactLock ? '0 7px' : '0 10px'),
+        width: chipSize === 'icon' ? '26px' : 'auto',
+        iconNudge: chipSize === 'icon' ? '0' : '-1.5px',
+        showLabel: chipSize === 'full',
+        hasSuffix: chipSize === 'full' && !!m.suffix, suffixWord: m.suffix,
+        showFullLock: chipSize === 'full' && !!m.lock,
+        undo: chipSize !== 'icon' && m.undo,
+        spinner: chipSize !== 'icon' && m.spinner,
+        showCompactLabel: chipSize === 'compact' && !!m.compactLabel, compactLabel: m.compactLabel,
+        showCompactLock: chipSize === 'compact' && !!m.compactLock,
+        badgeCount: chipSize === 'icon' && !!m.badge && m.badge.kind === 'count',
+        badgeAlert: chipSize === 'icon' && !!m.badge && m.badge.kind === 'alert',
+        badgePause: chipSize === 'icon' && !!m.badge && m.badge.kind === 'pause',
+        badgeLock: chipSize === 'icon' && !!m.badge && m.badge.kind === 'lock',
+        badgeRing: chipSize === 'icon' && !!m.badge && m.badge.kind === 'ring',
+        badgeSpin: chipSize === 'icon' && !!m.badge && m.badge.kind === 'spin',
+        badgeDots: chipSize === 'icon' && !!m.badge && m.badge.kind === 'dots',
+        badgeText: m.badge ? m.badge.text : '',
+        badgeBg: m.tone === 'red' ? 'var(--c28)' : m.tone === 'amber' ? 'var(--c30)' : 'var(--n29)',
+        // The write-delay ring: a circle 30px across around the 26px chip.
+        ringDash: (m.badge && m.badge.kind === 'ring' ? (2 * Math.PI * 15 * m.badge.fraction).toFixed(1) : '0') + ' 200',
         tone: m.tone, bg: tone.bg, border: tone.border, ink: tone.ink, suffixInk: tone.suffixInk,
         state, kind: remote.kind,
         open: !!s.remoteChipOpen,
         onToggle: e => { if (e) e.stopPropagation(); this.setState(st => ({ remoteChipOpen: !st.remoteChipOpen, switcherOpen: false, exportMenuOpen: false })); },
         onUndo: e => { if (e) e.stopPropagation(); this.undoPendingRemoteWrites(); },
         title, body, rows, hasRows: rows.length > 0,
-        titleIsWarning: titleIcon === 'warning', titleWarnColor: m.tone === 'red' ? 'var(--c27)' : 'var(--c30)',
+        // The details keep a warning triangle in their title for problems
+        // (21d, 21i); only the chip itself never swaps its mark.
+        titleIsWarning: m.tone === 'amber' || m.tone === 'red', titleWarnColor: m.tone === 'red' ? 'var(--c27)' : 'var(--c30)',
         buttons: buttons.map(b => ({ ...b, testid: 'remote-chip-btn-' + b.id, isPrimary: !!b.primary && !b.link, isSecondary: !b.primary && !b.link, isLink: !!b.link })),
         hasButtons: buttons.length > 0
       };
@@ -17206,6 +17306,18 @@ class Component extends DCLogic {
       switcher,
       remoteChip,
       githubConnect: this.buildGithubConnectDialog(),
+      band: {
+        showProject: bandLevel < 3, projectDisplay: bandLevel < 3 ? 'flex' : 'none',
+        sendReceiveDisplay: bandLevel < 4 ? 'flex' : 'none', sendMargin: bandLevel < 4 ? '10px' : '0',
+        showMore: bandLevel >= 3,
+        moreOpen: !!s.bandMoreOpen,
+        moreHasProject: bandLevel >= 3, moreHasSendReceive: bandLevel >= 4,
+        showIdentityPrefix: bandLevel < 5 && (!ROOM_MODE_CAPABILITIES || !!ROOM_MODE_CAPABILITIES.multiIdentity),
+        onToggleMore: e => { if (e) e.stopPropagation(); this.setState(st => ({ bandMoreOpen: !st.bandMoreOpen, exportMenuOpen: false, remoteChipOpen: false })); },
+        onMoreProject: () => { this.setState({ bandMoreOpen: false }); this.toggleProjectNotes(); },
+        onMoreSend: e => { this.setState({ bandMoreOpen: false }); this.setState({ exportMenuOpen: true, sendCopied: false }); },
+        onMoreReceive: e => { this.setState({ bandMoreOpen: false }); this.onTogglePasteMergeFromMenu(); }
+      },
       matrixDialog: this.buildMatrixDialog(),
       matrixSettings: this.buildMatrixSettings(),
       roomConnect: this.buildRoomConnect(),

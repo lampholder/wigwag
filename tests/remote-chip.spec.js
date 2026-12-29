@@ -29,10 +29,10 @@ test.describe('Remote chip: local projects', () => {
     await expect(page.locator('[data-testid=remote-chip-suffix]')).toHaveCount(0);
     await h.clickFieldToEdit(page, 1, 'rag');
     await page.locator('div[style*="z-index: 75"]').getByText('At risk').click();
-    await expect(page.locator('[data-testid=remote-chip-suffix]')).toHaveText('· 1 change since export');
+    await expect(page.locator('[data-testid=remote-chip-suffix]')).toHaveText('1 change since export');
     // Survives a reload: kept per browser, not in the file.
     await page.reload({ waitUntil: 'networkidle' });
-    await expect(page.locator('[data-testid=remote-chip-suffix]')).toHaveText('· 1 change since export');
+    await expect(page.locator('[data-testid=remote-chip-suffix]')).toHaveText('1 change since export');
   });
 });
 
@@ -100,7 +100,7 @@ test.describe('Remote chip: a project connected to a GitHub repo', () => {
     await h.gotoTracker(page);
     await h.setGithubRepoSync(page, { repo: REPO, token: 'ghp_faketoken' });
     await expect(chip(page)).toHaveAttribute('data-state', 'no-access');
-    await expect(page.locator('[data-testid=remote-chip-suffix]')).toHaveText('· No access');
+    await expect(page.locator('[data-testid=remote-chip-suffix]')).toHaveText('No access');
     await chip(page).click();
     await expect(page.locator('[data-testid=remote-chip-popover-title]')).toHaveText('No access to ' + REPO);
     await page.locator('[data-testid=remote-chip-btn-keep-local]').click();

@@ -7295,12 +7295,894 @@ function flattenProjectTree(nodes, depth, guides) {
   return rows;
 }
 
+// ---------------------------------------------------------------------
+// Matrix transports (tracker 6d5ce852, step 3): how Wigwag talks to a
+// room, moved here unchanged from the widget host page so every surface
+// shares them. Each answers the same calls (probeAccess, pullInitial,
+// pullMore, send, uploadSnapshotBlob, downloadSnapshotBlob,
+// sendSnapshotManifest, getRoomName, createProject, deleteProject,
+// getProjectIndex, getLayoutProposals, getPowerLevels, getRoomCreator,
+// sendLayoutProposal, postRoomMessage, whoAmI, getDeviceId):
+//   createDirectTransport: the client-server API over fetch -- the
+//     desktop app's Rust Matrix client (createTauriMatrixFetch) or, on
+//     the standalone page, the network with a pasted token
+//   createWidgetTransport: the Matrix widget API, inside Element
+// ---------------------------------------------------------------------
+function createDirectTransport({ homeserverUrl, accessToken, roomId, fetchImpl }) {
+  // The desktop room window passes the Rust Matrix client's fetch
+  // (createTauriMatrixFetch below); the standalone page uses the network.
+  const doFetch = fetchImpl || fetch;
+  let syncCursor = null;
+  let cachedDeviceId = null; // populated by whoAmI() below, the only call that round-trips to learn it
+  return {
+    async probeAccess() {
+      return probeMatrixRoomAccess({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
+    },
+    // Loops backward through the room's FULL history rather than
+    // returning after one page -- live-reported (Tom, tracker f6b39bf0):
+    // a single-page pull meant discoverProjects() only ever saw whatever
+    // fit in one page of the most RECENT events, so a room whose older
+    // history held a different project than a just-pushed bulk import
+    // would show only the new one (and, if the import's own name entry
+    // happened to sit further back than one page reached, no name for
+    // it either) until the slow 5s poll eventually happened to catch up
+    // -- a real correctness bug, not just a slow load. Standard Matrix
+    // `/messages` pagination (`dir`+`from`+`end`) is a reliable,
+    // documented mechanism (unlike the widget transport's `read_events`
+    // continuation token -- see PAGE_LIMIT below, and this file's own
+    // fake-widget-host.html comment on why that one can't loop the same
+    // way), so this can safely loop to genuine exhaustion: stop once a
+    // page comes back empty (reached the start of the room), or once a
+    // page fails outright (return whatever was already accumulated
+    // rather than discarding real progress over one flaky request).
+    async pullInitial() {
+      const PAGE_LIMIT = 500;
+      const MAX_PAGES = 50; // ~25k events -- a sanity cap, not expected to bind in practice
+      let allEvents = [];
+      let cursor = undefined;
+      for (let page = 0; page < MAX_PAGES; page++) {
+        const result = await fetchMatrixRoomEntries({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, from: cursor, dir: 'b', limit: PAGE_LIMIT });
+        if (result.status !== 'ok') return page === 0 ? result : { status: 'ok', events: allEvents, end: cursor };
+        allEvents = allEvents.concat(result.events);
+        if (!result.events.length || !result.end) { cursor = result.end; break; }
+        cursor = result.end;
+      }
+      syncCursor = cursor;
+      return { status: 'ok', events: allEvents, end: cursor };
+    },
+    async pullMore() {
+      const result = await fetchMatrixRoomEntries({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, from: syncCursor || undefined, dir: 'f' });
+      if (result.status === 'ok') syncCursor = result.end;
+      return result;
+    },
+    async send(content) {
+      const txnId = 'wigwag-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+      return sendMatrixEntry({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, content, txnId });
+    },
+    // Media-blob snapshot (tracker f6b39bf0's rate-limit fix, replacing
+    // the old chunk-event set) -- one upload, real access token, plain
+    // fetch. See uploadMatrixMedia's own comment for the endpoint
+    // choice (upload stays on /_matrix/media/v3/upload; only
+    // download/config moved under MSC3916).
+    async uploadSnapshotBlob(bytes) {
+      return uploadMatrixMedia({ fetchImpl: doFetch, homeserverUrl, accessToken, bytes });
+    },
+    async downloadSnapshotBlob(mxc) {
+      return downloadMatrixMedia({ fetchImpl: doFetch, homeserverUrl, accessToken, mxc });
+    },
+    async sendSnapshotManifest(manifestContent) {
+      const txnId = 'wigwag-snapshot-' + manifestContent.snapshotId;
+      return sendMatrixSnapshotManifest({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, content: manifestContent, txnId });
+    },
+    async getRoomName() {
+      try {
+        const res = await doFetch(homeserverUrl.replace(/\/$/, '') + '/_matrix/client/v3/rooms/' + encodeURIComponent(roomId) + '/state/m.room.name', { headers: { Authorization: 'Bearer ' + accessToken } });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data.name || null;
+      } catch (e) { return null; }
+    },
+    // Moderator-gated (tracker f6b39bf0, live-reported rate-limit
+    // incident, Tom's explicit call): a state write, so Matrix's own
+    // power-level check (state_default, typically 50) enforces this --
+    // nothing client-side to bypass or rely on. A 'forbidden' result is
+    // the real, correct outcome for a non-moderator, not an error to
+    // paper over.
+    async createProject(projectId, createdBy) {
+      const content = matrixStateEventContentFromProjectCreation({ createdAt: new Date().toISOString(), createdBy: createdBy || null });
+      return sendMatrixProjectStateEvent({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, projectId, content });
+    },
+    // Tracker 5adde8ac -- same state event, same moderator gate.
+    async deleteProject(projectId, deletedBy) {
+      const content = matrixStateEventContentFromProjectDeletion({ deletedAt: new Date().toISOString(), deletedBy: deletedBy || null });
+      return sendMatrixProjectStateEvent({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, projectId, content });
+    },
+    // Current-state fetch -- always complete and instant, unlike
+    // scanning the timeline, which is what makes this the reliable way
+    // to discover every project at connect time (see
+    // WIGWAG_MATRIX_PROJECT_STATE_TYPE's own comment in wigwag-js).
+    async getProjectIndex() {
+      const result = await getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
+      if (result.status !== 'ok') return result;
+      const deletedProjectIds = [...deletedProjectIdsFromMatrixEvents(result.events)];
+      const projectIds = result.events.map(projectIdFromMatrixStateEvent).filter(id => id && !deletedProjectIds.includes(id));
+      return { status: 'ok', projectIds, deletedProjectIds };
+    },
+    // Layout proposal (tracker #169/4f07e72b): same current-state-read
+    // reliability reasoning as getProjectIndex above -- a proposal sent
+    // long before this viewer connects must still be found even in a
+    // chatty room, not just whatever a bounded timeline scan happens to
+    // reach. state_key is the PROJECT id (see WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE's
+    // own comment in wigwag-js -- a room can hold more than one
+    // project, tracker #149), so this returns every currently-live one,
+    // keyed by project, same shape as getProjectIndex's own "every
+    // currently-live state_key" semantics.
+    async getLayoutProposals() {
+      const result = await getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
+      if (result.status !== 'ok') return result;
+      const proposalsByProjectId = {};
+      for (const ev of result.events) {
+        const pid = layoutProposalProjectId(ev);
+        if (!pid) continue;
+        const proposal = layoutProposalFromMatrixStateEvent(ev);
+        if (proposal) proposalsByProjectId[pid] = proposal;
+      }
+      return { status: 'ok', proposalsByProjectId };
+    },
+    // Raw content only -- deciding "is THIS user a moderator" needs the
+    // bridge's own resolvedMatrixUserId, which the transport layer has
+    // no business knowing about. Room-wide, not per-project -- Matrix
+    // power levels are never scoped to a sub-part of a room.
+    async getPowerLevels() {
+      const result = await getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
+      if (result.status !== 'ok') return result;
+      const ev = result.events.find(e => e && e.type === 'm.room.power_levels' && e.state_key === '');
+      return { status: 'ok', content: (ev && ev.content) || null };
+    },
+    // Live-reported (Tom, 2026-09-29): a real room's own creator had an
+    // EMPTY power_levels.users map -- newer Matrix room versions track
+    // creator privilege separately from power_levels entirely, via
+    // m.room.create's own `sender` (always present, every room
+    // version) -- see isModeratorForStateEvent's own comment in
+    // wigwag-js for the full story.
+    async getRoomCreator() {
+      const result = await getMatrixRoomState({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId });
+      if (result.status !== 'ok') return result;
+      const ev = result.events.find(e => e && e.type === 'm.room.create' && e.state_key === '');
+      return { status: 'ok', sender: (ev && ev.sender) || null };
+    },
+    // state_key is the target project's id -- a second send for the SAME
+    // project always overwrites the first ("newer replaces older" as a
+    // protocol property, not something this file has to reconcile), with
+    // zero interference between different projects sharing this room. A
+    // 'forbidden' result is Matrix's own power-level check doing its job
+    // (same precedent as createProject below) -- never silently swallowed.
+    async sendLayoutProposal(projectId, content) {
+      return sendMatrixLayoutProposal({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, projectId, content });
+    },
+    // Tracker 3bd788a4: posting the selection as a table. A signed-in
+    // account needs no extra permission beyond the room's own.
+    async postRoomMessage(content) {
+      const txnId = 'wigwag-post-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      return sendMatrixRoomMessage({ fetchImpl: doFetch, homeserverUrl, accessToken, roomId, content, txnId });
+    },
+    // A signed wigwag entry needs a non-empty identityEmail before
+    // wigwag.html will commit it at all (requireIdentityEmail gates
+    // every write behind an "enter your email" modal otherwise --
+    // correct behavior, not something to bypass). There's no real
+    // email to offer here, so the Matrix account's own user id (from
+    // /account/whoami) stands in for it -- not a literal email
+    // address, but a real, stable, human-meaningful "who made this
+    // edit" value, which is all identityEmail is actually used for.
+    async whoAmI() {
+      try {
+        const res = await doFetch(homeserverUrl.replace(/\/$/, '') + '/_matrix/client/v3/account/whoami', { headers: { Authorization: 'Bearer ' + accessToken } });
+        if (!res.ok) return null;
+        const data = await res.json();
+        // /account/whoami also carries device_id for a real, non-guest
+        // access token (same response, no extra round trip) -- the real,
+        // stable per-device id a layout-proposal's self-exclusion check
+        // actually wants (tracker #169/4f07e72b follow-up), rather than
+        // one this file would otherwise have to invent and persist itself.
+        cachedDeviceId = data.device_id || null;
+        return data.user_id || null;
+      } catch (e) { return null; }
+    },
+    getDeviceId() { return cachedDeviceId; } // only meaningful after whoAmI() has resolved at least once
+  };
+}
+
+// Widget-embedded (Phase 3): the real Matrix Widget API, hand-rolled --
+// see the module comment above for why. A small postMessage
+// request/response protocol (MSC2762): the widget sends {api:
+// 'fromWidget', requestId, action, data} to window.parent, the host
+// replies with the SAME message plus a `response` field; the host can
+// also unprompted-send {api: 'toWidget', ...} messages the widget must
+// always ack (even ones it doesn't understand -- an unacknowledged
+// toWidget request can hang the host waiting for a response it'll
+// never get).
+//
+// Capabilities are requested once, upfront, when the host asks for
+// them -- they cannot be added after that handshake, so every
+// capability this file will ever need has to be declared here, not
+// discovered lazily.
+const WIDGET_EVENT_TYPE = WIGWAG_MATRIX_ENTRY_TYPE;
+// Room snapshot (tracker f6b39bf0/#153, f1c7098f/#154) -- see
+// WIGWAG_MATRIX_SNAPSHOT_TYPE's own comment in wigwag-js. Just the
+// one small manifest event now (media-blob snapshots, not chunking) --
+// same "needs its own receive/send capability" treatment as any other
+// event type.
+const WIDGET_SNAPSHOT_TYPE = WIGWAG_MATRIX_SNAPSHOT_TYPE;
+// Project index (tracker f6b39bf0, live-reported rate-limit incident) --
+// a STATE event type, needs send.state_event/receive.state_event
+// capabilities below, not the send.event/receive.event pair the other
+// types use.
+const WIDGET_PROJECT_STATE_TYPE = WIGWAG_MATRIX_PROJECT_STATE_TYPE;
+// Layout proposal (tracker #169/4f07e72b) -- also a STATE event type,
+// same capability shape as WIDGET_PROJECT_STATE_TYPE. m.room.power_levels
+// needs only receive (this file never writes it) -- read-only,
+// moderator-visibility-check purposes.
+const WIDGET_LAYOUT_PROPOSAL_TYPE = WIGWAG_MATRIX_LAYOUT_PROPOSAL_TYPE;
+const WIDGET_POWER_LEVELS_TYPE = 'm.room.power_levels';
+// Live-reported (Tom, 2026-09-29): needed alongside power_levels itself
+// -- see isModeratorForStateEvent's own comment in wigwag-js.
+const WIDGET_ROOM_CREATE_TYPE = 'm.room.create';
+// The bare "read_events" action name doesn't exist in any shipped Widget
+// API driver -- confirmed live against real Element ("Unknown or
+// unsupported from-widget action: read_events"). Reading past timeline
+// events is MSC2876, unstabilized, and namespaced accordingly.
+const READ_EVENTS_ACTION = 'org.matrix.msc2876.read_events';
+// The exact set the real matrix-widget-api library itself declares
+// (interfaces/ApiVersion.ts's CurrentApiVersions) -- matching it exactly
+// rather than trimming to only what this file actually uses, since
+// Element's own host code was written and tested against widgets
+// returning this specific list and an untested subset risks tripping
+// some other unverifiable assumption the same way answering this
+// request with {} did.
+const SUPPORTED_API_VERSIONS = [
+  '0.0.1', '0.0.2',
+  'org.matrix.msc2762', 'org.matrix.msc2762_update_state', 'org.matrix.msc2871', 'org.matrix.msc2873',
+  'org.matrix.msc2931', 'org.matrix.msc2974', 'org.matrix.msc2876', 'org.matrix.msc3819',
+  'town.robin.msc3846', 'org.matrix.msc3869', 'org.matrix.msc3973', 'org.matrix.msc4039',
+  'org.matrix.msc4515', 'org.matrix.msc4533'
+];
+
+// Desktop room windows (tracker 97107a86): every Matrix request goes to
+// the desktop app's own Matrix client in Rust (src-tauri/src/matrix.rs,
+// matrix_cs_request), which decrypts what it reads, encrypts what it
+// sends, and attaches the access token itself -- this page never sees
+// one. The homeserver URL here is a placeholder: only the path and
+// query are sent, and Rust always uses the session's own homeserver.
+const DESKTOP_MATRIX_HOMESERVER = 'https://matrix.desktop.invalid';
+function createTauriMatrixFetch(invoke, identityId) {
+  async function bodyToBase64(body) {
+    if (body == null) return null;
+    let bytes;
+    if (typeof body === 'string') bytes = new TextEncoder().encode(body);
+    else if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+    else if (ArrayBuffer.isView(body)) bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+    else if (typeof Blob !== 'undefined' && body instanceof Blob) bytes = new Uint8Array(await body.arrayBuffer());
+    else bytes = new TextEncoder().encode(String(body));
+    let bin = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+  return async function desktopFetch(url, opts) {
+    opts = opts || {};
+    const u = new URL(url, DESKTOP_MATRIX_HOMESERVER);
+    const headers = opts.headers || {};
+    const contentType = headers['Content-Type'] || headers['content-type'] || null;
+    const res = await invoke('matrix_cs_request', {
+      identityId,
+      request: { method: String(opts.method || 'GET').toUpperCase(), path: u.pathname + u.search, body: await bodyToBase64(opts.body), contentType }
+    });
+    const bin = atob(res.body || '');
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const noBody = [101, 204, 205, 304].includes(res.status);
+    return new Response(noBody ? null : bytes, { status: res.status, headers: { 'content-type': res.contentType || 'application/octet-stream' } });
+  };
+}
+
+function getWidgetContext(search) {
+  const params = new URLSearchParams(search == null ? location.search : search);
+  const widgetId = params.get('widgetId');
+  if (!widgetId || window.parent === window) return null;
+  // Element (and any Widget-API-spec-following client) substitutes
+  // these template variables into the widget's own registered URL
+  // before ever loading it -- no round-trip needed to learn who's
+  // viewing or which room this is, unlike the standalone form.
+  // MSC3819 ("Allow widgets to read the client's device ID") -- already
+  // listed in SUPPORTED_WIDGET_API_VERSIONS above but never actually
+  // wired up until now (tracker #169/4f07e72b follow-up: a layout
+  // proposal's self-exclusion check needs a real, stable per-device id,
+  // not one this file invents and persists itself -- Tom's own call,
+  // preferring the client's real device id over a locally-generated
+  // one). Guarded against a literal, un-substituted "$..." token for a
+  // client that doesn't actually support this template variable despite
+  // it being in the requested capabilities list.
+  const rawDeviceId = params.get('org.matrix.msc3819.device_id');
+  return {
+    widgetId,
+    roomId: params.get('matrix_room_id') || params.get('roomId'),
+    userId: params.get('matrix_user_id') || params.get('userId'),
+    displayName: params.get('matrix_display_name') || params.get('displayName'),
+    deviceId: (rawDeviceId && !rawDeviceId.startsWith('$')) ? rawDeviceId : null
+  };
+}
+
+function createWidgetTransport({ widgetId, roomId, deviceId }) {
+  let seq = 0;
+  // Live-reported (Tom, 2026-09-30): read_events' "current state" read
+  // for a state-keyed custom type (state_key: true) was observed to
+  // return the SAME stale content indefinitely in real Element, even
+  // 60+ seconds and multiple poll ticks after a confirmed, successful
+  // PUT -- while Element's own toWidget update_state push (which DOES
+  // carry the fresh content) was arriving the whole time and simply
+  // being acked empty (see the comment where toWidget is handled below).
+  // This callback lets the bridge react to that push directly instead
+  // of relying solely on the apparently-unreliable poll-based re-read.
+  let pushedStateUpdateCallback = null;
+  // Live-reported (Tom, 2026-10-02): "is there no push mechanism for
+  // ordinary events, do we really have to keep polling read_events?" --
+  // MSC2762's receive.event:TYPE capability (already requested below,
+  // needed just to read via read_events at all) entitles a widget to
+  // the SAME kind of toWidget push as update_state, just for ordinary
+  // timeline events instead of state events: a toWidget request with
+  // action 'send_event' carrying the newly-arrived event, mirroring the
+  // name of the widget's own fromWidget 'send_event' action in the
+  // opposite direction. This has NEVER been tried against real Element
+  // before today (unlike update_state, now proven live multiple times)
+  // -- Tom's explicit call to wire it up and disable the corresponding
+  // poll anyway, rather than keep both running "just in case".
+  let pushedTimelineEventCallback = null;
+  const pending = new Map(); // requestId -> {resolve, reject}
+  // Tracker 3bd788a4: capabilities the client has approved, as told by
+  // its notify_capabilities messages (after the initial negotiation and
+  // after any later MSC2974 request), plus waiters for the next one.
+  const approvedCapabilities = new Set();
+  let capabilityWaiters = [];
+  // A THIRD, separate capability gates read_events entirely, on top of
+  // the per-event-type receive/send ones above -- confirmed live:
+  // requesting only receive/send.event still got "Unable to access room
+  // timeline" from canUseRoomTimeline(), which checks this specific
+  // capability instead. Scoped to this one room (not the AnyRoom
+  // wildcard) since a widget instance only ever has one.
+  const WIDGET_CAPABILITIES = [
+    'org.matrix.msc2762.receive.event:' + WIDGET_EVENT_TYPE,
+    'org.matrix.msc2762.send.event:' + WIDGET_EVENT_TYPE,
+    'org.matrix.msc2762.receive.event:' + WIDGET_SNAPSHOT_TYPE,
+    'org.matrix.msc2762.send.event:' + WIDGET_SNAPSHOT_TYPE,
+    'org.matrix.msc2762.receive.state_event:' + WIDGET_PROJECT_STATE_TYPE,
+    'org.matrix.msc2762.send.state_event:' + WIDGET_PROJECT_STATE_TYPE,
+    'org.matrix.msc2762.receive.state_event:' + WIDGET_LAYOUT_PROPOSAL_TYPE,
+    'org.matrix.msc2762.send.state_event:' + WIDGET_LAYOUT_PROPOSAL_TYPE,
+    'org.matrix.msc2762.receive.state_event:' + WIDGET_POWER_LEVELS_TYPE,
+    'org.matrix.msc2762.receive.state_event:' + WIDGET_ROOM_CREATE_TYPE,
+    // Live-reported (Tom, 2026-10-02): a fresh reload STILL didn't pick
+    // up a genuinely new layout proposal -- confirming the deeper
+    // problem isn't timing, it's that read_events' WILDCARD
+    // "current state" read (state_key: true -- the shape this type and
+    // the project index genuinely need, since their state_key varies
+    // and the whole point is discovering an unknown set) can come back
+    // stale while still reporting status:'ok', so no amount of
+    // client-side retrying ever catches it (a retry only helps a
+    // REJECTED read, which looks nothing like this). Does NOT extend to
+    // power_levels/room_create just above -- both have a single FIXED
+    // state_key known in advance, nothing to wildcard-discover, and no
+    // live evidence that shape ever goes stale the same way (see
+    // getPowerLevels/getRoomCreator's own comment for the narrower,
+    // actually-confirmed bug those two had instead). receive.event:TYPE
+    // requested ALONGSIDE the existing receive.state_event:TYPE (not
+    // instead of it -- sending still needs the state capability, and
+    // MSC2762 doesn't appear to treat these as mutually exclusive)
+    // unlocks the SAME plain, since-cursor timeline read already proven
+    // reliable for WIDGET_EVENT_TYPE -- a state event is still an
+    // ordinary timeline event with its own state_key intact, so it
+    // rides pullMore's own full backfill the exact same way. See
+    // pullMore's own comment for where this is actually used.
+    'org.matrix.msc2762.receive.event:' + WIDGET_LAYOUT_PROPOSAL_TYPE,
+    // Live-reported (Tom, 2026-10-03): same wildcard-discovery reasoning
+    // as layout-proposal just above -- project ids aren't known in
+    // advance either. This was the one type deliberately left polling
+    // every 5s (out of scope at the time of the first pass), and turned
+    // out to be the bulk of the remaining read_events console noise.
+    'org.matrix.msc2762.receive.event:' + WIDGET_PROJECT_STATE_TYPE,
+    'org.matrix.msc2762.timeline:' + roomId,
+    // MSC4039 ("Access the Content repository with the Widget API") --
+    // media-blob snapshots (tracker f6b39bf0's rate-limit fix) need the
+    // widget transport to reach the media repo too, not just the direct
+    // transport's plain fetch. Still unstable/unmerged as of this
+    // writing (confirmed implemented in matrix-widget-api since v1.9.0
+    // and in Element's react-sdk), hence the namespaced prefix on both
+    // the capability strings here and the action names below.
+    'org.matrix.msc4039.upload_file',
+    'org.matrix.msc4039.download_file'
+  ];
+
+  function nextRequestId() { return 'wigwag-' + Date.now() + '-' + (seq++); }
+  // A request that never gets ANY reply (success or error) must not hang
+  // this file forever -- confirmed live: a real connection attempt sat
+  // on "Connecting..." for 20+ seconds with no resolution either way.
+  // 8s is generous for a same-postMessage-bus round trip; past that,
+  // fail loudly with a diagnosable message instead of hanging silently.
+  const REPLY_TIMEOUT_MS = 8000;
+  function postToHost(action, data) {
+    return new Promise((resolve, reject) => {
+      const requestId = nextRequestId();
+      const timer = setTimeout(() => {
+        if (!pending.has(requestId)) return;
+        pending.delete(requestId);
+        reject(new Error('no reply from host within ' + REPLY_TIMEOUT_MS + 'ms for action "' + action + '"'));
+      }, REPLY_TIMEOUT_MS);
+      pending.set(requestId, {
+        resolve: (v) => { clearTimeout(timer); resolve(v); },
+        reject: (e) => { clearTimeout(timer); reject(e); }
+      });
+      console.log('[wigwag-widget] -> fromWidget', action, requestId, data);
+      window.parent.postMessage({ api: 'fromWidget', widgetId, requestId, action, data: data || {} }, '*');
+    });
+  }
+
+  window.addEventListener('message', (event) => {
+    const msg = event.data;
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.widgetId !== widgetId) {
+      if (msg.api === 'fromWidget' || msg.api === 'toWidget') console.log('[wigwag-widget] <- ignored (widgetId mismatch)', msg.widgetId, 'expected', widgetId, msg);
+      return;
+    }
+    console.log('[wigwag-widget] <-', msg.api, msg.action, msg.requestId, msg);
+    if (msg.api === 'fromWidget' && 'response' in msg && pending.has(msg.requestId)) {
+      const { resolve, reject } = pending.get(msg.requestId);
+      pending.delete(msg.requestId);
+      if (msg.response && msg.response.error) reject(new Error(msg.response.error.message || 'widget API error'));
+      else resolve(msg.response);
+      return;
+    }
+    // Any toWidget request must be acked, even ones with no meaningful
+    // work to do here -- an unanswered one can hang the host. 'capabilities'
+    // and 'supported_api_versions' are the two we actually answer for
+    // real; everything else (e.g. a live-pushed event notification we
+    // don't otherwise act on, since polling via read_events is this
+    // file's only sync path for both transports) just gets acked empty.
+    //
+    // supported_api_versions matters more than it looks: confirmed live
+    // that answering it with an empty {} (as if it were just another
+    // ignorable notification) makes Element's OWN handling of that
+    // reply throw ("Cannot read properties of undefined (reading
+    // 'includes')" in ClientWidgetApi.ts) -- it reads
+    // response.supported_versions.includes(...) unconditionally, with
+    // no guard for a widget that didn't declare any. That throw happens
+    // to land in the same message-dispatch path that would otherwise
+    // deliver replies to THIS widget's own pending requests, so every
+    // read_events call after the first quietly stopped getting any
+    // reply at all -- not a read_events bug specifically, a version-
+    // negotiation one with knock-on effects on everything else.
+    if (msg.api === 'toWidget') {
+      let response = {};
+      if (msg.action === 'capabilities') response = { capabilities: WIDGET_CAPABILITIES };
+      else if (msg.action === 'supported_api_versions') response = { supported_versions: SUPPORTED_API_VERSIONS };
+      else if (msg.action === 'notify_capabilities') {
+        const approved = (msg.data && msg.data.approved) || [];
+        approved.forEach(c => approvedCapabilities.add(c));
+        const waiters = capabilityWaiters; capabilityWaiters = [];
+        waiters.forEach(w => w(approved));
+      }
+      else if (msg.action === 'update_state' && pushedStateUpdateCallback) {
+        // Temporary diagnostic (live bug, tracker #169/4f07e72b follow-up):
+        // confirming the REAL shape Element sends here before trusting any
+        // particular parse of it.
+        console.log('[wigwag-widget] update_state push data:', JSON.stringify(msg.data));
+        try { pushedStateUpdateCallback(msg.data); } catch (e) { console.warn('[wigwag-widget] pushedStateUpdateCallback failed:', e); }
+      }
+      else if (msg.action === 'send_event' && pushedTimelineEventCallback) {
+        // Temporary diagnostic (never verified against real Element
+        // before today, unlike update_state) -- same reasoning as that
+        // one's own now-removed version: confirm the REAL shape before
+        // trusting any particular parse of it.
+        console.log('[wigwag-widget] send_event push data:', JSON.stringify(msg.data));
+        // Best-effort shape parsing, same dual-shape tolerance as
+        // update_state's own parsing (data.type/content directly, OR
+        // nested under data.event) -- genuinely unknown which one real
+        // Element uses here until this is actually tried live.
+        const pushedEvent = (msg.data && msg.data.type) ? msg.data : (msg.data && msg.data.event) || null;
+        if (pushedEvent && pushedEvent.type) {
+          // Same entry-id dedup discipline as every read_events result
+          // already goes through (dedupeNew, defined below) -- a push
+          // arriving for something the initial connect-time backfill
+          // ALSO already saw (a race at connect) must not be processed
+          // twice.
+          const fresh = dedupeNew([pushedEvent]);
+          if (fresh.length) {
+            try { pushedTimelineEventCallback(fresh[0]); } catch (e) { console.warn('[wigwag-widget] pushedTimelineEventCallback failed:', e); }
+          }
+        }
+      }
+      window.parent.postMessage(Object.assign({}, msg, { response }), '*');
+    }
+  });
+
+  let readCursor = undefined; // passed as a hint if the host supports pagination; harmless if it doesn't
+  // Deliberately a SEPARATE flag from readCursor, not "readCursor still
+  // undefined" -- a genuinely empty room never gets a nextToken back on
+  // its first call (nothing to page through), which would leave
+  // readCursor stuck at undefined forever and make every later tick
+  // misidentify itself as "still the first call" too, permanently
+  // defeating pullMore's own push-vs-poll gating below.
+  let hasDoneInitialTimelinePull = false;
+  // MSC2876 has no confirmed continuation-token guarantee across real
+  // hosts -- rather than trust `since`/`nextToken` round-tripping
+  // correctly, dedupe on the entry's own id so a host that just replays
+  // the full matching set on every call still only ever yields genuinely
+  // new events here, exactly as if pagination worked.
+  const seenRawEventIds = new Set();
+  function dedupeNew(events) {
+    const fresh = [];
+    for (const ev of events) {
+      const entryId = ev && ev.content && ev.content.entry && ev.content.entry.id;
+      const key = entryId || JSON.stringify(ev);
+      if (seenRawEventIds.has(key)) continue;
+      seenRawEventIds.add(key);
+      fresh.push(ev);
+    }
+    return fresh;
+  }
+  return {
+    async probeAccess() {
+      // Being embedded in the room at all implies read access already
+      // -- there is no separate "is this token valid for this room"
+      // question the way a pasted personal token has for the direct
+      // transport.
+      return { status: 'can-read-write' };
+    },
+    async pullInitial() {
+      // No explicit content_loaded here: a widget registered without
+      // `waitForIframeLoad: false` in its data (the default) has the
+      // host treat the iframe's own native `load` event as the ready
+      // signal already, and will reject a widget that ALSO sends
+      // content_loaded itself ("Improper sequence: not expecting
+      // ContentLoaded event if waitForIframeLoad is true") -- confirmed
+      // live against real Element. Simplest fix: don't send it: nothing
+      // here needs finer control over the ready-timing than "iframe
+      // loaded" already gives for free.
+      //
+      // But that same iframe `load` event is also what the host uses to
+      // KICK OFF capability negotiation -- which then waits on a real
+      // user-facing approval dialog before the requested capabilities
+      // actually take effect. This code runs on that same load, with no
+      // signal telling it approval has actually landed yet, so the very
+      // first read can legitimately race a human clicking through that
+      // dialog -- confirmed live: a real approval was granted and the
+      // first attempt still failed with "Cannot read room events of
+      // this type", and separately, a request has also been observed to
+      // get NO reply at all for 20+ seconds (now bounded by postToHost's
+      // own per-request timeout above, surfacing as a "no reply..."
+      // error instead of hanging forever). Retry on ANY error here, not
+      // just the one specific message seen so far -- this early in a
+      // widget's life, an error is more likely transient
+      // negotiation-related noise than a permanent condition, and the
+      // later 5s poll would silently recover from a real transient issue
+      // anyway; this just avoids a false "could not connect" report on
+      // the very first attempt.
+      const RETRY_DELAYS_MS = [500, 1000, 1500, 2000, 2000, 2000, 2000];
+      for (let attempt = 0; ; attempt++) {
+        const result = await this.pullMore();
+        if (result.status === 'ok' || attempt >= RETRY_DELAYS_MS.length) return result;
+        await new Promise(resolve => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
+      }
+    },
+    async pullMore() {
+      try {
+        // room_ids is REQUIRED, not optional, despite the spec/library
+        // marking it that way -- confirmed live: omitting it (so
+        // Element falls back to its own "deprecated behaviour, no
+        // viewedRoomId set" code path, which the driver itself
+        // console.warns about) throws inside Element's OWN
+        // ClientWidgetApi before it ever replies, silently killing every
+        // read_events request rather than answering with an error.
+        // Naming this room explicitly steers Element to its other,
+        // apparently-working code path instead.
+        //
+        // WIDGET_PAGE_LIMIT is a mitigation, not a complete fix, for the
+        // same live-reported problem createDirectTransport's pullInitial
+        // solves properly (see its own comment): unlike the direct
+        // transport's standard, documented Matrix `/messages` pagination,
+        // MSC2876's `read_events` continuation token has no confirmed
+        // guarantee of eventually returning an empty/exhausted result
+        // (see fake-widget-host.html's own comment on why this file
+        // dedupes by entry id instead of trusting `since`) -- looping on
+        // it the same way risks a worse bug (a loop that never
+        // terminates) than the one being fixed. A much larger single-call
+        // limit shrinks the piecemeal-loading window in practice without
+        // that risk, but doesn't guarantee full-history completeness the
+        // way the direct transport now does. Closing that gap for real
+        // needs a room snapshot mechanism (tracker f1c7098f), not a
+        // bigger number here.
+        const WIDGET_PAGE_LIMIT = 2000;
+        const events = [];
+        // Live-reported (Tom, 2026-10-02): "is there no push mechanism
+        // for ordinary events?" -- there is (see pushedTimelineEventCallback's
+        // own comment above), so these two reads now only happen on the
+        // FIRST call (readCursor still undefined -- pullInitial's own
+        // full, retried backfill), never on a later tick once push has
+        // taken over. Push only ever reports a NEW event as it happens;
+        // it can't report the history that already existed before this
+        // connection, so the one-time backfill here is still required
+        // regardless of push -- only the ONGOING per-5s-tick re-read is
+        // gone. `!pushedTimelineEventCallback` is a defensive fallback,
+        // not expected to ever be true in real operation (registration
+        // happens at bridge-construction time, before connect() ever
+        // calls pullInitial() -> this), in case something ever calls
+        // pullMore() on a raw transport that was never wrapped in
+        // createMatrixBridge at all.
+        if (!hasDoneInitialTimelinePull || !pushedTimelineEventCallback) {
+          const result = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_EVENT_TYPE, room_ids: [roomId], limit: WIDGET_PAGE_LIMIT, since: readCursor });
+          events.push(...((result && result.events) || []));
+          if (result && result.nextToken) readCursor = result.nextToken;
+          hasDoneInitialTimelinePull = true;
+          // Snapshot manifest events -- same best-effort treatment: a host
+          // that hasn't granted this newer capability yet must never break
+          // ordinary sync. Just the one small event now (media-blob
+          // snapshots, not chunking) -- no separate chunk-type read.
+          try {
+            const snapResult = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_SNAPSHOT_TYPE, room_ids: [roomId], limit: WIDGET_PAGE_LIMIT, since: readCursor });
+            events.push(...((snapResult && snapResult.events) || []));
+          } catch (e) { console.warn('[wigwag-matrix-host] snapshot read_events failed (non-fatal):', e.message); }
+          // Layout proposal (tracker #169/4f07e72b) -- Live-reported
+          // (Tom, 2026-10-02): a fresh RELOAD still didn't pick up a
+          // genuinely new layout proposal, proving the problem was
+          // never timing -- read_events' WILDCARD "current state" read
+          // (state_key: true, the shape this type needs since its
+          // state_key varies per project) can come back stale while
+          // still reporting status:'ok', so no amount of client-side
+          // retrying at connect ever catches it. Root fix: read the
+          // exact same proven-reliable way as WIDGET_EVENT_TYPE just
+          // above -- a plain, since-cursor timeline read, NOT a
+          // "current state" one -- requiring the matching
+          // receive.event:TYPE capability requested alongside the
+          // existing receive.state_event:TYPE (see WIDGET_CAPABILITIES'
+          // own comment). power_levels/room_create do NOT belong here
+          // (2026-10-03 correction) -- both have a single fixed
+          // state_key, nothing to wildcard-discover, and no evidence
+          // that shape ever goes stale; they're found via
+          // getPowerLevels()/getRoomCreator()'s own dedicated,
+          // retried fetch instead (see connect()'s own comment).
+          try {
+            const layoutResult = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_LAYOUT_PROPOSAL_TYPE, room_ids: [roomId], limit: WIDGET_PAGE_LIMIT, since: readCursor });
+            events.push(...((layoutResult && layoutResult.events) || []));
+          } catch (e) { console.warn('[wigwag-matrix-host] layout-proposal read_events failed (non-fatal):', e.message); }
+          // Project index -- Live-reported (Tom, 2026-10-03): the one
+          // type deliberately left on this 5s poll when the three above
+          // were fixed, since it wasn't part of that bug report; turned
+          // out to be the bulk of the remaining read_events console
+          // noise. Same fix, same reasoning: a plain since-cursor
+          // timeline read here for the one-time backfill (requires the
+          // matching receive.event:TYPE capability, see
+          // WIDGET_CAPABILITIES' own comment), no more state_key:true
+          // "current state" read on a timer. A project created WHILE
+          // this session is already connected now arrives via push
+          // instead (onPushedTimelineEvent routes WIDGET_PROJECT_STATE_TYPE
+          // to processNewRemoteEvents, same as entries/snapshots, since
+          // discovering a brand new project needs that function's own
+          // bootstrap logic, not just an append -- see its own comment).
+          try {
+            const projectResult = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_PROJECT_STATE_TYPE, room_ids: [roomId], limit: WIDGET_PAGE_LIMIT, since: readCursor });
+            events.push(...((projectResult && projectResult.events) || []));
+          } catch (e) { console.warn('[wigwag-matrix-host] project-index read_events failed (non-fatal):', e.message); }
+        }
+        return { status: 'ok', events: dedupeNew(events) };
+      } catch (e) {
+        return { status: 'error', message: e.message };
+      }
+    },
+    async send(content) {
+      try {
+        await postToHost('send_event', { type: WIDGET_EVENT_TYPE, content });
+        return { status: 'ok' };
+      } catch (e) {
+        return { status: 'error', message: e.message };
+      }
+    },
+    // MSC4039 ("Access the Content repository with the Widget API") --
+    // exact request/response shapes confirmed against the proposal
+    // text: data.file / response.file are a raw XMLHttpRequestBodyInit
+    // (a Uint8Array/ArrayBuffer, structured-clonable through postMessage
+    // directly), never base64. Still unstable/unmerged; the exact wire
+    // behavior against a REAL Element build is worth a manual smoke test
+    // before relying on this live, same caveat as this file's other
+    // MSC-prefixed actions.
+    async uploadSnapshotBlob(bytes) {
+      try {
+        const result = await postToHost('org.matrix.msc4039.upload_file', { file: bytes });
+        if (!result || !result.content_uri) return { status: 'error', message: 'upload_file returned no content_uri' };
+        return { status: 'ok', mxc: result.content_uri };
+      } catch (e) {
+        return { status: 'error', message: e.message };
+      }
+    },
+    async downloadSnapshotBlob(mxc) {
+      try {
+        const result = await postToHost('org.matrix.msc4039.download_file', { content_uri: mxc });
+        if (!result || !result.file) return { status: 'error', message: 'download_file returned no file' };
+        // Confirmed live (tracker f6b39bf0): real Element replies with a
+        // genuine Blob for `file`, not an ArrayBuffer/Uint8Array/plain
+        // array -- `new Uint8Array(blob)` silently produces ZERO bytes
+        // (Blob has no numeric `.length` the constructor can read, so it
+        // reads as an empty array-like), which then failed the
+        // snapshot's own hash check and looked exactly like a corrupted
+        // blob. Blob's bytes only come out via its own async
+        // arrayBuffer() method.
+        let bytes;
+        if (result.file instanceof Uint8Array) bytes = result.file;
+        else if (typeof Blob !== 'undefined' && result.file instanceof Blob) bytes = new Uint8Array(await result.file.arrayBuffer());
+        else bytes = new Uint8Array(result.file);
+        return { status: 'ok', bytes };
+      } catch (e) {
+        return { status: 'error', message: e.message };
+      }
+    },
+    async sendSnapshotManifest(manifestContent) {
+      try {
+        await postToHost('send_event', { type: WIDGET_SNAPSHOT_TYPE, content: manifestContent });
+        return { status: 'ok' };
+      } catch (e) {
+        return { status: 'error', message: e.message };
+      }
+    },
+    async getRoomName() {
+      try {
+        const result = await postToHost(READ_EVENTS_ACTION, { type: 'm.room.name', room_ids: [roomId], state_key: '', limit: 1 });
+        const events = (result && result.events) || [];
+        const last = events[events.length - 1];
+        return (last && last.content && last.content.name) || null;
+      } catch (e) { return null; } // best-effort -- falls back to the placeholder name, same as the direct transport
+    },
+    // Moderator-gated (see WIGWAG_MATRIX_PROJECT_STATE_TYPE's own comment
+    // in wigwag-js) -- a state send via send_event needs a
+    // `state_key` alongside type/content, same shape the real
+    // matrix-widget-api client library uses for its own
+    // sendStateEvent(). A 'forbidden'-shaped rejection here is Element
+    // surfacing the SAME real power-level check the direct transport's
+    // homeserver PUT would -- not a widget-specific restriction.
+    async createProject(projectId, createdBy) {
+      try {
+        await postToHost('send_event', { type: WIDGET_PROJECT_STATE_TYPE, state_key: projectId, content: matrixStateEventContentFromProjectCreation({ createdAt: new Date().toISOString(), createdBy: createdBy || null }) });
+        return { status: 'ok' };
+      } catch (e) {
+        // Element reports a capability/power-level rejection as a
+        // rejected promise (postToHost's own error path above), not a
+        // distinct status -- there is no separate 403 to inspect here
+        // the way the direct transport's raw fetch has. Treat any
+        // failure as 'forbidden' for the caller's purposes: either
+        // reading is genuinely correct (no power level), or it's some
+        // other transient widget-API error -- both should surface as
+        // "this didn't work," never silently look like success.
+        return { status: 'forbidden', message: e.message };
+      }
+    },
+    // Tracker 5adde8ac -- same state event, same gate, same error mapping.
+    async deleteProject(projectId, deletedBy) {
+      try {
+        await postToHost('send_event', { type: WIDGET_PROJECT_STATE_TYPE, state_key: projectId, content: matrixStateEventContentFromProjectDeletion({ deletedAt: new Date().toISOString(), deletedBy: deletedBy || null }) });
+        return { status: 'ok' };
+      } catch (e) {
+        return { status: 'forbidden', message: e.message };
+      }
+    },
+    // Project index / layout proposal (tracker f6b39bf0, #169/4f07e72b):
+    // both genuinely need a WILDCARD "every currently-live state_key of
+    // this type" read (state_key: true) -- the state_key varies per
+    // project, and the whole point is discovering a set that isn't
+    // known in advance. That specific wildcard shape is the one
+    // confirmed live (2026-10-02) to come back stale while still
+    // reporting status:'ok', not the fixed-key reads just below -- see
+    // pullMore's own comment. No fix exists for the wildcard shape
+    // itself, so both types are instead found the exact same reliable
+    // way as ordinary entries: a plain, since-cursor timeline read in
+    // pullMore()'s one-time backfill, requiring the matching
+    // receive.event:TYPE capability requested alongside the existing
+    // receive.state_event:TYPE (see WIDGET_CAPABILITIES' own comment).
+    //
+    // Power levels / room creator, below, are a DIFFERENT shape
+    // entirely and were wrongly swept into that same "convert to
+    // backfill" fix for a few hours on 2026-10-03 before Tom pointed
+    // out the obvious hole in the reasoning: both have a single FIXED
+    // state_key ('') known in advance -- there is no discovery problem
+    // to solve, so there was never a wildcard read here to begin with,
+    // and no live evidence was ever gathered that THIS shape goes
+    // stale the way the wildcard one does. The real, actually-confirmed
+    // bug for these two was narrower: a ONE-SHOT connect-time fetch
+    // with no retry losing a transient capability-approval race (see
+    // connect()'s own comment) -- fixed by retrying, not by changing
+    // the read shape. Restored to a dedicated fixed-key current-state
+    // fetch here, same as the direct transport already uses via a real
+    // homeserver /state read.
+    async getPowerLevels() {
+      try {
+        const result = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_POWER_LEVELS_TYPE, room_ids: [roomId], state_key: '', limit: 1 });
+        const events = (result && result.events) || [];
+        const matching = events.filter(e => e && e.type === WIDGET_POWER_LEVELS_TYPE);
+        const last = matching[matching.length - 1];
+        return { status: 'ok', content: (last && last.content) || null };
+      } catch (e) {
+        return { status: 'error', message: e.message };
+      }
+    },
+    // Live-reported (Tom, 2026-09-29) -- see the direct transport's own
+    // getRoomCreator comment. Confirmed live against real Element: the
+    // read_events reply does carry the raw event's own `sender` field.
+    async getRoomCreator() {
+      try {
+        const result = await postToHost(READ_EVENTS_ACTION, { type: WIDGET_ROOM_CREATE_TYPE, room_ids: [roomId], state_key: '', limit: 1 });
+        const events = (result && result.events) || [];
+        const matching = events.filter(e => e && e.type === WIDGET_ROOM_CREATE_TYPE);
+        const last = matching[matching.length - 1];
+        return { status: 'ok', sender: (last && last.sender) || null };
+      } catch (e) {
+        return { status: 'error', message: e.message };
+      }
+    },
+    // Tracker 3bd788a4: posting the selection as a table. Sending a room
+    // message is a capability the client asks the user about; it's
+    // requested on first use (MSC2974), not at load, and re-requested on
+    // a later click if it was refused, rather than cached as refused.
+    async postRoomMessage(content) {
+      const cap = 'org.matrix.msc2762.send.event:m.room.message#m.text';
+      if (!approvedCapabilities.has(cap)) {
+        const answered = new Promise(resolve => {
+          const timer = setTimeout(() => resolve(null), 120000);
+          capabilityWaiters.push(approved => { clearTimeout(timer); resolve(approved); });
+        });
+        try { await postToHost('org.matrix.msc2974.request_capabilities', { capabilities: [cap] }); }
+        catch (e) { return { status: 'forbidden', message: e.message }; }
+        const approved = await answered;
+        if (!approved || !approved.includes(cap)) return { status: 'forbidden' };
+      }
+      try {
+        await postToHost('send_event', { type: 'm.room.message', content });
+        return { status: 'ok' };
+      } catch (e) {
+        return { status: /capab|permission|not allowed|forbidden/i.test(e.message || '') ? 'forbidden' : 'error', message: e.message };
+      }
+    },
+    // Same 'forbidden' coercion as createProject above -- Element
+    // reports a capability/power-level rejection as a rejected promise,
+    // not a distinct status. state_key is the target project's id.
+    async sendLayoutProposal(projectId, content) {
+      try {
+        await postToHost('send_event', { type: WIDGET_LAYOUT_PROPOSAL_TYPE, state_key: projectId, content });
+        return { status: 'ok' };
+      } catch (e) {
+        return { status: 'forbidden', message: e.message };
+      }
+    },
+    async whoAmI(fallbackUserId) { return fallbackUserId || null; }, // already known from the widget URL, no round-trip needed
+    getDeviceId() { return deviceId || null; }, // MSC3819 URL template var, already known, no round-trip needed either
+    onStateUpdate(cb) { pushedStateUpdateCallback = cb; },
+    onTimelineEvent(cb) { pushedTimelineEventCallback = cb; }
+  };
+}
+
+// ----- Shared bridge (transport-agnostic) ------------------------------
+
+// Live incident (2026-09-28): hiddenFieldIds used to be part of THIS
+// doc's own shape (a `hiddenFieldIds` field alongside fieldDefs/issues),
+// which is exactly the mistake that broke it in Room Scoped Widget Mode
+// -- this whole doc lives under docKey(...), one of the keys the room-
+// mode storage shim treats as in-memory-only "room content", wiped on
+// every reload. hiddenFieldIds is a genuinely per-device cosmetic pref
+// (which field a given viewer has chosen to hide), never room content,
+// and now lives entirely in wigwag.html's own HIDDEN_FIELDS_KEY -- a
+// real, unshimmed, per-device localStorage key this host page has no
+// reason to know about or touch at all. See wigwag-js's own
+// comment on HIDDEN_FIELDS_KEY for the full incident.
+
 const WigwagCoreExports = {
   xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, entrySignatureState, issueEntrySignatureState, projectEntrySignatureState, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, parseRuleExpression, evaluateRuleExpression, ruleSyntaxErrorMessage, runRuleOrThrow, RULE_FUNCTIONS, RULE_METHODS, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, wigwagLandscape, landscapeSeed, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,
   isPastedTextASingleUrl, wrapSelectionWithMarkdownLink,
-  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, createProjectSync, WIGWAG_SNAPSHOT_FORMAT, matrixItemsFromDoc, wigwagFileBodyFromMatrixItems, buildWigwagSnapshotFile, matrixItemsFromWigwagFile, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
+  buildGithubContentsUrl, buildGithubContentsHeaders, buildGithubCommitMessage, githubCallError, countChangeEntries, middleTruncate, formatCountdown, pluralChanges, remoteChipModel, remoteMark, createProjectSync, createDirectTransport, createWidgetTransport, getWidgetContext, createTauriMatrixFetch, DESKTOP_MATRIX_HOMESERVER, WIGWAG_SNAPSHOT_FORMAT, matrixItemsFromDoc, wigwagFileBodyFromMatrixItems, buildWigwagSnapshotFile, matrixItemsFromWigwagFile, pullGithubFile, pushGithubFile, probeGithubRepoAccess, computeHeaderMeshTriangles, columnFilterIsActive, localISODate, dateFilterPresetRanges,
   parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   computeHeaderCompression, cellPaddingForWidth, computeAffordanceFade,
   WIGWAG_EXPORT_TYPE, WIGWAG_EXPORT_VERSION, canonicalRecordsText, computeContentSha256Hex, fingerprintPublicKey, buildExportEnvelope, parseExportEnvelope, verifyExportEnvelope,

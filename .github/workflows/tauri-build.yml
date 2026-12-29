@@ -195,8 +195,13 @@ jobs:
           path: dist-release/*
           if-no-files-found: error
 
+  # Only main publishes a release (and moves "latest", which installed
+  # copies auto-update to). A manual run on any other branch stops after
+  # `build`: its signed, notarized bundles are that run's artifacts, to
+  # download and try without shipping them to anyone.
   release:
     needs: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

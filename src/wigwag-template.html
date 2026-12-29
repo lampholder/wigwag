@@ -5058,7 +5058,7 @@
   </sc-if>
 
   <sc-if value="{{ hasDeleteNotice }}" hint-placeholder-val="{{ false }}">
-    <div data-testid="delete-notice" style="position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:210; max-width:min(640px, 92vw); display:flex; align-items:center; gap:18px; padding:13px 18px; border-radius:10px; background:#1f2328; color:#f2f4f7; font-size:13.5px; line-height:1.45; box-shadow:0 10px 30px rgba(0,0,0,0.3);">
+    <div data-testid="delete-notice" style="position:fixed; left:50%; bottom:28px; transform:translateX(-50%); z-index:210; max-width:min(640px, 92vw); display:flex; align-items:center; gap:18px; padding:13px 18px; border-radius:10px; background:#1f2328; color:#f2f4f7; font-size:13.5px; line-height:1.45; box-shadow:0 10px 30px rgba(0,0,0,0.3); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;">
       <span data-testid="delete-notice-text" style="min-width:0;">{{ deleteNotice.text }}</span>
       <sc-if value="{{ deleteNotice.hasAction }}" hint-placeholder-val="{{ false }}"><span data-testid="delete-notice-action" sc-camel-on-click="{{ deleteNotice.onAction }}" style="color:#7cb7ff; font-weight:600; white-space:nowrap; cursor:pointer;">{{ deleteNotice.actionLabel }}</span></sc-if>
       <span data-testid="delete-notice-dismiss" sc-camel-on-click="{{ deleteNotice.onDismiss }}" title="Dismiss" style="color:#9aa4b2; cursor:pointer; font-size:16px; line-height:1;">×</span>
@@ -5066,7 +5066,7 @@
   </sc-if>
 
   <sc-if value="{{ quitWarning.open }}" hint-placeholder-val="{{ false }}">
-    <div data-testid="quit-warning-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:220; display:flex; align-items:center; justify-content:center;">
+    <div data-testid="quit-warning-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:220; display:flex; align-items:center; justify-content:center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;">
       <div data-testid="quit-warning-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:480px; max-width:92vw; box-sizing:border-box; color:var(--text-primary);">
         <div data-testid="quit-warning-title" style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:16px; font-weight:700;">{{ quitWarning.title }}</div>
         <div style="padding:16px 22px 0; font-size:13px; line-height:1.55; color:var(--text-secondary);">They’re waiting to be written to <b style="color:var(--text-primary);">{{ quitWarning.remoteName }}</b>. If you quit now they stay on this computer and are written next time you open Wigwag, but nobody sees them until then.</div>
@@ -5080,7 +5080,7 @@
   </sc-if>
 
   <sc-if value="{{ squashHistory.open }}" hint-placeholder-val="{{ false }}">
-    <div data-testid="squash-history-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:200; display:flex; align-items:center; justify-content:center;">
+    <div data-testid="squash-history-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:200; display:flex; align-items:center; justify-content:center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;">
       <div data-testid="squash-history-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:460px; max-width:92vw; box-sizing:border-box; padding:18px 22px 20px; color:var(--text-primary);">
         <div style="font-size:16px; font-weight:700;">Remove from history</div>
         <div style="margin-top:8px; font-size:13px; line-height:1.5; color:var(--text-secondary);">{{ squashHistory.text }}</div>
@@ -5093,7 +5093,7 @@
   </sc-if>
 
   <sc-if value="{{ matrixDialog.open }}" hint-placeholder-val="{{ false }}">
-    <div data-testid="matrix-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:205; display:flex; align-items:center; justify-content:center;">
+    <div data-testid="matrix-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:205; display:flex; align-items:center; justify-content:center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;">
       <div data-testid="matrix-dialog" data-step="{{ matrixDialog.step }}" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:540px; max-width:92vw; max-height:92vh; overflow:auto; box-sizing:border-box; color:var(--text-primary);">
         <div data-testid="matrix-dialog-title" style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:17px; font-weight:700;">{{ matrixDialog.title }}</div>
         <div style="padding:16px 22px 20px;">
@@ -5173,7 +5173,7 @@
   </sc-if>
 
   <sc-if value="{{ roomConnect.open }}" hint-placeholder-val="{{ false }}">
-    <div data-testid="room-connect-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:205; display:flex; align-items:center; justify-content:center;">
+    <div data-testid="room-connect-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:205; display:flex; align-items:center; justify-content:center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;">
       <div data-testid="room-connect-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:540px; max-width:92vw; max-height:92vh; overflow:auto; box-sizing:border-box; color:var(--text-primary);">
         <sc-if value="{{ roomConnect.notRefused }}" hint-placeholder-val="{{ true }}">
         <div style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:17px; font-weight:700;">Connect to a Matrix room</div>
@@ -5183,7 +5183,7 @@
             <div style="font-size:13px; line-height:1.45;"><div>Connecting <b>{{ roomConnect.identityLabel }} / {{ roomConnect.projectName }}</b> as <b>{{ roomConnect.identityEmail }}</b></div><div style="color:var(--text-secondary);">{{ roomConnect.writesAs }}</div></div>
           </div>
           <label for="room-connect-query" style="display:block; font-size:12.5px; font-weight:600; margin:14px 0 6px;">Room</label>
-          <input id="room-connect-query" data-testid="room-connect-query" placeholder="Search your rooms" value="{{ roomConnect.query }}" sc-camel-on-change="{{ roomConnect.onQueryChange }}" style="width:100%; box-sizing:border-box; height:36px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-size:13px; background:var(--surface); color:var(--text-primary);">
+          <input id="room-connect-query" data-testid="room-connect-query" placeholder="Search your rooms" value="{{ roomConnect.query }}" sc-camel-on-change="{{ roomConnect.onQueryChange }}" style="font-family:inherit; width:100%; box-sizing:border-box; height:36px; padding:0 11px; border:1px solid var(--border); border-radius:8px; font-size:13px; background:var(--surface); color:var(--text-primary);">
           <div data-testid="room-connect-list" style="margin-top:8px; max-height:200px; overflow:auto; border:1px solid var(--border-subtle); border-radius:8px;">
             <sc-if value="{{ roomConnect.loadingRooms }}" hint-placeholder-val="{{ false }}"><div style="padding:10px 12px; font-size:12.5px; color:var(--text-tertiary);">Loading your rooms…</div></sc-if>
             <sc-if value="{{ roomConnect.noRooms }}" hint-placeholder-val="{{ false }}"><div style="padding:10px 12px; font-size:12.5px; color:var(--text-tertiary);">No rooms match. Join the room in Element first.</div></sc-if>
@@ -5220,7 +5220,7 @@
   </sc-if>
 
   <sc-if value="{{ githubConnect.open }}" hint-placeholder-val="{{ false }}">
-    <div data-testid="github-connect-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:200; display:flex; align-items:center; justify-content:center;">
+    <div data-testid="github-connect-overlay" style="position:fixed; inset:0; background: var(--sh11); z-index:200; display:flex; align-items:center; justify-content:center; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;">
       <div data-testid="github-connect-modal" style="background:var(--surface); border:1px solid var(--n15); border-radius:12px; box-shadow:0 8px 28px var(--sh2); width:500px; max-width:92vw; max-height:92vh; overflow:auto; box-sizing:border-box; color:var(--text-primary);">
         <div style="padding:18px 22px 14px; border-bottom:1px solid var(--border-subtle); font-size:16px; font-weight:700;">Connect to a GitHub repo</div>
         <div style="padding:16px 22px 4px;">

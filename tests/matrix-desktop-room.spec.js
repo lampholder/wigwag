@@ -110,4 +110,25 @@ test.describe('Desktop: a project in a Matrix room, in this window', () => {
     const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1') || '{}'));
     expect((stored.milestones || []).some(m => m.room)).toBe(false);
   });
+
+  test('a room edit waiting to be written shows the countdown and Undo on the chip, and Undo takes it back', async ({ page, baseURL }) => {
+    const state = h.mockMatrixClientApi(page, { homeserverUrl: hsFor(baseURL), roomId: ROOM_ID, roomName: 'Desktop Room', initialEntries: [] });
+    await h.gotoTracker(page);
+    // A write delay long enough to click Undo in (read when the room's
+    // sync starts, on connecting).
+    await page.evaluate(() => { window.__wigwagPushDebounceMs = 4000; });
+    await connectToRoom(page);
+    await expect.poll(() => state.sentSnapshotManifests.length, { timeout: 15000 }).toBeGreaterThan(0);
+    await h.closeProjectPanel(page);
+    await page.waitForTimeout(6000); // anything left over from connecting goes out first
+    const before = state.sentEntries.length;
+    await h.clickFieldToEdit(page, 1, 'rag');
+    await page.locator('div[style*="z-index: 75"]').getByText('Off track').click();
+    const chip = page.locator('[data-testid=remote-chip]');
+    await expect(chip).toHaveAttribute('data-state', 'pending');
+    await page.locator('[data-testid=remote-chip-undo]').click();
+    await expect(chip).toHaveAttribute('data-state', 'ok');
+    await page.waitForTimeout(5000);
+    expect(state.sentEntries.length).toBe(before); // nothing written
+  });
 });

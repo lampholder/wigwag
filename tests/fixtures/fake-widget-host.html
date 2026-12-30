@@ -329,8 +329,13 @@
       if (!msg || typeof msg !== 'object' || msg.widgetId !== cfg.widgetId || msg.api !== 'fromWidget') return;
       handle(msg).then(response => reply(msg, response), e => reply(msg, { error: { message: String((e && e.message) || e) } }));
     });
-    // Who's signed in comes from the homeserver, as Element knows it.
-    fetch(hs + '/_matrix/client/v3/account/whoami', { headers: auth }).then(json, () => ({})).then(me => {
+    // Who's signed in comes from the homeserver, as Element knows it. And
+    // what's already in the room is history, read by the widget -- never
+    // pushed (Element only pushes events that arrive after it opened).
+    Promise.all([
+      fetch(hs + '/_matrix/client/v3/account/whoami', { headers: auth }).then(json, () => ({})),
+      drain().catch(() => [])
+    ]).then(([me]) => {
       url.searchParams.set('matrix_user_id', (me && me.user_id) || cfg.userId);
       if (me && me.device_id) url.searchParams.set('org.matrix.msc3819.device_id', me.device_id);
       iframe.src = url.toString();

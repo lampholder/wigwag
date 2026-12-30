@@ -8447,8 +8447,16 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
     if (power.status === 'ok' && power.content) extra.push({ type: 'm.room.power_levels', state_key: '', content: power.content });
     // Room state pushed live while this was reading (power levels, a
     // layout proposal) is newer than what was read: kept, after it.
-    const pushedDuring = events.filter(ev => ev && ev.state_key !== undefined && ev.type !== WIGWAG_MATRIX_ENTRY_TYPE && ev.type !== WIGWAG_MATRIX_SNAPSHOT_TYPE);
-    events = snapshotItems.concat(tail).map(wrap).concat(stateEvents).concat(extra).concat(pushedDuring);
+    const pushedState = events.filter(ev => ev && ev.state_key !== undefined && ev.type !== WIGWAG_MATRIX_ENTRY_TYPE && ev.type !== WIGWAG_MATRIX_SNAPSHOT_TYPE);
+    const built = snapshotItems.concat(tail).map(wrap);
+    // Entries pushed while this was reading, that the read didn't return.
+    const builtKeys = new Set(built.map(ev => { const item = entryFromMatrixEvent(ev); return item ? roomEntryKey(item.entry) : ''; }));
+    const pushedEntries = events.filter(ev => {
+      if (!ev || ev.type !== WIGWAG_MATRIX_ENTRY_TYPE) return false;
+      const item = entryFromMatrixEvent(ev);
+      return item && !builtKeys.has(roomEntryKey(item.entry));
+    });
+    events = built.concat(pushedEntries).concat(stateEvents).concat(extra).concat(pushedState);
     roomName = await transport.getRoomName();
     for (const p of projects()) bump(p.id);
     return { status: 'ok', projects: projects(), legacyDefaultProjectId };

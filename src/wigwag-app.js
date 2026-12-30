@@ -835,7 +835,10 @@ class Component extends DCLogic {
     const milestones = this.roomProjectList(conn);
     let current = null;
     try { current = JSON.parse(localStorage._mem.get(PROJECTS_KEY) || 'null'); } catch (e) { /* publish */ }
-    if (!force && current && JSON.stringify(current.milestones) === JSON.stringify(milestones)) return;
+    // Only a real change (a project added, removed or renamed) is sent:
+    // publishing makes the app reload the open project from storage.
+    const shape = list => JSON.stringify((list || []).map(m => [m.id, m.name]));
+    if (!force && current && shape(current.milestones) === shape(milestones)) return;
     localStorage._applyRemote(PROJECTS_KEY, JSON.stringify({ activeMilestoneId: this.state.projectId, milestones }));
   }
   onRoomEvent(ev) {
@@ -2411,6 +2414,37 @@ class Component extends DCLogic {
     if (targetId) this.switchProject(targetId, after);
     else this.createBlankProject(this.nextUntitledProjectName(id), id).then(() => { if (after) after(); });
     this.ensureIdentity();
+  }
+  // Deletes an identity from this device. Its projects stay, moved to
+  // "Shared with you" (no identity) to be attributed again later; its
+  // signing key and, on desktop, its Matrix session go with it. The last
+  // identity can't be deleted; deleting the active one switches first.
+  async deleteIdentity(id) {
+    const s = this.state;
+    if (s.identities.length <= 1 || !s.identities.some(i => i.id === id)) return;
+    this.setState({ identityDeleteConfirm: false, settingsOpen: false });
+    if (this.matrixAvailable()) {
+      try { await this.matrixInvoke('matrix_sign_out', { identityId: id }); } catch (e) { /* not signed in */ }
+      for (const [key, entry] of (this._rooms || new Map())) {
+        if (entry.identityId !== id) continue;
+        if (entry.poll) clearInterval(entry.poll);
+        if (entry.conn) entry.conn.stop();
+        this._rooms.delete(key);
+      }
+    }
+    const finish = () => {
+      this.setState(st => ({
+        identities: st.identities.filter(i => i.id !== id),
+        projects: st.projects.map(p => p.identityId === id ? { ...p, identityId: null } : p),
+        matrixStatus: (({ [id]: _gone, ...rest }) => rest)(st.matrixStatus || {})
+      }));
+      this._signingKeys.delete(id);
+      idbDelete('signingKeys', id).catch(() => {});
+    };
+    if (id === s.activeIdentityId) {
+      const next = s.identities.find(i => i.id !== id);
+      this.switchIdentity(next.id, null, finish);
+    } else finish();
   }
   // Deterministic dot color per identity (reuses the existing select-field
   // color palette rather than inventing a new one) -- stable across
@@ -13016,7 +13050,8 @@ class Component extends DCLogic {
   }
   remoteChipState() {
     const remote = this.projectRemote();
-    if (remote.kind !== 'github' && !(remote.kind === 'room' && this._room)) return 'ok';
+    // A room project: the widget's room, or on desktop the project's own.
+    if (remote.kind !== 'github' && !(remote.kind === 'room' && (this._room || this.activeRoomEntry()))) return 'ok';
     const s = this.state;
     if (s.githubSyncStatus === 'error') return (s.githubSyncTokenExpired || s.githubSyncErrorKind === 'no-access') ? 'no-access' : 'unreachable';
     if (s.githubSyncStatus === 'syncing') return s.remoteWritingVisible ? 'writing' : 'ok';
@@ -14043,7 +14078,10 @@ class Component extends DCLogic {
       snapshot: () => ({ projectId: id, ...storable(), projectCode: this.state.projectCode }),
       restore: snap => {
         if (!snap || !current()) return;
-        this._applyRemoteDocUpdate(snap);
+        // A plain state change the normal save stores, as GitHub's Undo
+        // does -- not _applyRemoteDocUpdate, which takes what it applies as
+        // already stored, so the next save would put the undone edit back.
+        this.setState({ fieldDefs: snap.fieldDefs, projectHistory: snap.projectHistory, issues: snap.issues.map(iss => hydrateIssue(iss, snap.fieldDefs)), projectNotes: snap.projectNotes, projectComments: snap.projectComments, projectCode: snap.projectCode });
       },
       entryCount: () => localKeys().length,
       fileEntryCount: text => keysOf(matrixItemsFromWigwagFile(text, id)).length,
@@ -16474,7 +16512,8 @@ class Component extends DCLogic {
       let lastGroup;
       projectPanelSectionDefs.forEach(d => {
         if (d.group !== lastGroup) {
-          if (d.group) navRows.push({ key: 'g-' + d.group, isLabel: true, isDivider: false, isItem: false, label: d.group });
+          // A group after the first gets room above its heading.
+          if (d.group) navRows.push({ key: 'g-' + d.group, isLabel: true, isDivider: false, isItem: false, label: d.group, labelPadTop: navRows.length ? '22px' : '10px' });
           else navRows.push({ key: 'divider', isLabel: false, isDivider: true, isItem: false });
           lastGroup = d.group;
         }
@@ -16962,7 +17001,9 @@ class Component extends DCLogic {
         size: chipSize,
         padding: chipSize === 'icon' ? '0' : (chipSize === 'compact' && !m.compactLabel && !m.compactUndo && !m.compactSpinner && !m.compactLock ? '0 7px' : '0 10px'),
         width: chipSize === 'icon' ? '26px' : 'auto',
-        iconNudge: chipSize === 'icon' ? '0' : '-1.5px',
+        // The round GitHub mark reads low and is lifted a little; the
+        // bracketed Matrix mark is already centred on the text.
+        iconNudge: chipSize === 'icon' || remote.kind === 'room' ? '0' : '-1.5px',
         showLabel: chipSize === 'full',
         hasSuffix: chipSize === 'full' && !!m.suffix, suffixWord: m.suffix,
         showFullLock: chipSize === 'full' && !!m.lock,
@@ -18194,6 +18235,12 @@ class Component extends DCLogic {
       hasPushNotificationsMessage: !!s.pushNotificationsStatus,
       onCloseSettings: () => this.setState({ settingsOpen: false }),
       identityDetail: {
+        canDelete: s.identities.length > 1,
+        confirmingDelete: !!s.identityDeleteConfirm, notConfirmingDelete: !s.identityDeleteConfirm,
+        deleteConfirmText: 'Delete the identity \u201c' + ((activeIdentity && activeIdentity.label) || 'this identity') + '\u201d from this computer? Its ' + (activeIdentity ? countLabel(projectCount(activeIdentity.id)) : 'projects') + ' stay here, under \u201cShared with you\u201d, for you to attribute to another identity. Its signing key is deleted' + (this.matrixAvailable() ? ', and it\u2019s signed out of Matrix' : '') + '.',
+        onDelete: () => this.setState({ identityDeleteConfirm: true }),
+        onCancelDelete: () => this.setState({ identityDeleteConfirm: false }),
+        onConfirmDelete: () => this.deleteIdentity(s.activeIdentityId),
         signing: (activeIdentity && activeIdentity.signingPublicKeyJwk && activeIdentity.signingPublicKeyJwk.x) || (activeIdentity && activeIdentity.signingPublicKeyJwk ? 'Generated in this browser' : 'None yet'),
         projectCountLabel: activeIdentity ? countLabel(projectCount(activeIdentity.id)) : '—',
         // Tracker 46b36422: replaces the old global "Download all

@@ -5080,3 +5080,19 @@ test('room connection: a snapshot that arrives after its project’s index event
   await conn.ingest([{ type: core.WIGWAG_MATRIX_SNAPSHOT_TYPE, content: core.matrixEventContentFromSnapshotManifest({ projectId: 'p5', snapshotId: 's1', cutoffSortKey: 1, mxc: 'mxc://x/late', size: ciphertext.length, encryption, createdAt: Date.now(), format: core.WIGWAG_SNAPSHOT_FORMAT }) }]);
   assert.equal(conn.projects().find(p => p.id === 'p5').label, 'Late Snapshot');
 });
+
+test('room connection: an entry pushed while connect is still reading is kept', async () => {
+  const room = fakeRoom({ events: [nameEntry('p1', 'Rollout', 1), roomEntry('p1', 'i1', 'title', 'h1', 'First', 2)] });
+  let push;
+  room.transport.onTimelineEvent = cb => { push = cb; };
+  const pullInitial = room.transport.pullInitial;
+  room.transport.pullInitial = async () => {
+    push(roomEntry('p1', 'i2', 'title', 'h2', 'Pushed mid-connect', 3));
+    await new Promise(r => setTimeout(r, 0));
+    return pullInitial();
+  };
+  const conn = core.createRoomConnection({ transport: room.transport, roomId: '!r:x' });
+  await conn.connect();
+  assert.ok(conn.projectFile('p1').includes('Pushed mid-connect'));
+  assert.ok(conn.projectFile('p1').includes('First'));
+});

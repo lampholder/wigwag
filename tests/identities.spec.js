@@ -913,3 +913,36 @@ test.describe('Identity name (AI assistant display name)', () => {
     expect(comment.actor).toContain("Priya's Assistant");
   });
 });
+
+test.describe('Deleting an identity', () => {
+  test.beforeEach(async ({ page }) => {
+    await h.seedTwoIdentities(page);
+    await page.goto(h.TRACKER_PATH, { waitUntil: 'networkidle' });
+    await page.waitForTimeout(400);
+  });
+
+  test('deleting the active identity switches to the other, and its projects move to "Shared with you"', async ({ page }) => {
+    await h.openSettingsSection(page, 'identity');
+    await page.locator('[data-testid=settings-identity-delete]').click();
+    await expect(page.locator('[data-testid=settings-identity-delete-confirm]')).toContainText('Personal');
+    await page.locator('[data-testid=settings-identity-delete-confirm-btn]').click();
+    const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_identities_v1')));
+    await expect.poll(async () => (await stored()).identities.map(i => i.id)).toEqual(['identity-b']);
+    expect((await stored()).activeIdentityId).toBe('identity-b');
+    const projects = await page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_milestones_v1')).milestones);
+    expect(projects.find(p => p.id === 'project-a').identityId).toBeFalsy(); // kept, unattributed
+    expect(projects.find(p => p.id === 'project-b1').identityId).toBe('identity-b');
+  });
+
+  test('Cancel keeps it, and the only identity left can’t be deleted', async ({ page }) => {
+    await h.openSettingsSection(page, 'identity');
+    await page.locator('[data-testid=settings-identity-delete]').click();
+    await page.locator('[data-testid=settings-identity-delete-cancel]').click();
+    await expect(page.locator('[data-testid=settings-identity-delete]')).toBeVisible();
+    await page.locator('[data-testid=settings-identity-delete]').click();
+    await page.locator('[data-testid=settings-identity-delete-confirm-btn]').click();
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('git_native_tracker_identities_v1')).identities.length)).toBe(1);
+    await h.openSettingsSection(page, 'identity');
+    await expect(page.locator('[data-testid=settings-identity-delete]')).toHaveCount(0);
+  });
+});

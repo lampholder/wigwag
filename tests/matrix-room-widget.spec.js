@@ -215,7 +215,7 @@ test.describe('Widget in a room: the localStorage bridge', () => {
   // iframe rendering, for both the grid cell and the slide-over field.
   test('a local field edit shows as pending until written, and as failed with a working Retry when the send errors', async ({ page }) => {
     // Long enough to see an edit waiting to be written.
-    await page.addInitScript(() => { window.__wigwagPushDebounceMs = 1500; });
+    await page.addInitScript(() => { window.__wigwagPushDebounceMs = 3000; });
     const state = await connect(page);
     const frame = page.frameLocator('#widget');
     await frame.locator('body').click();
@@ -399,11 +399,14 @@ test.describe('Widget in a room: Room Scoped Widget Mode never persists content 
     await h.gotoWidgetOnHomeserver(page, { homeserver: HOMESERVER, roomId: ROOM_ID });
 
     const frame = page.frameLocator('#widget');
-    await frame.locator('body').click();
-    await page.keyboard.down('Control');
-    await page.keyboard.press('Space');
-    await page.keyboard.up('Control');
-    await page.waitForTimeout(200);
+    // Ctrl+Space as soon as the shortcut is listening (just after boot).
+    await expect(async () => {
+      await frame.locator('body').click();
+      await page.keyboard.down('Control');
+      await page.keyboard.press('Space');
+      await page.keyboard.up('Control');
+      await expect(frame.locator('[data-testid=widget-add-item-input]')).toBeFocused({ timeout: 500 });
+    }).toPass();
     await page.keyboard.type('An issue created entirely inside the widget');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
@@ -2089,8 +2092,7 @@ test.describe('Widget in a room: room snapshot', () => {
 
     // Second real poll tick (~5s later still): now several real seconds
     // have elapsed since that seed, comfortably past the shrunk floor.
-    await page.waitForTimeout(5500);
-    expect(state.sentSnapshotManifests.length).toBe(1);
+    await expect.poll(() => state.sentSnapshotManifests.length, { timeout: 15000 }).toBe(1);
     expect(state.sentSnapshotManifests[0].cutoffSortKey).toBe(1);
   });
 

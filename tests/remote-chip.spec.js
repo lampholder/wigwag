@@ -118,8 +118,29 @@ test.describe('Project switcher: where each project lives (tracker 8a8b210e)', (
     await expect(row.locator('[data-testid=switcher-project-remote]')).toHaveText('Local');
   });
 
+  test('the open project\u2019s tick doesn\u2019t push its remote mark out of line with the others', async ({ page }) => {
+    await h.seedTwoIdentities(page, { projects: [{ id: 'project-a', name: 'Project A', identityId: 'identity-a' }, { id: 'project-a2', name: 'Project A2', identityId: 'identity-a' }] });
+    await page.goto(h.TRACKER_PATH, { waitUntil: 'networkidle' });
+    await page.locator('[data-testid=btn-switcher]').first().click();
+    const rows = page.locator('[data-testid=switcher-menu]').first().locator('[data-testid=switcher-project-row]');
+    await expect(rows).toHaveCount(2);
+    const rights = [];
+    for (let i = 0; i < 2; i++) {
+      const box = await rows.nth(i).locator('[data-testid=switcher-project-remote]').boundingBox();
+      rights.push(Math.round(box.x + box.width));
+    }
+    expect(rights[0]).toBe(rights[1]);
+    await expect(rows.locator('[data-testid=switcher-project-tick]')).toHaveCount(2); // both rows keep the slot, filled on one
+  });
+
   test.describe('desktop', () => {
     test.beforeEach(async ({ page }) => { await h.stubDesktopRuntime(page); await h.mockGithubApi(page); });
+    test('Connect\u2026 in a local project\u2019s details opens Where it lives', async ({ page }) => {
+      await h.gotoTracker(page);
+      await chip(page).click();
+      await page.locator('[data-testid=remote-chip-btn-connect]').click();
+      await expect(page.locator('[data-testid=where-connect-room-btn]')).toBeVisible();
+    });
     test('a connected project shows its repo name, and a problem shows in amber or red', async ({ page }) => {
       await page.route(new RegExp('^https://api\\.github\\.com/repos/' + REPO.replace('/', '\\/') + '(/.*)?$'), route => route.fulfill({ status: 403, contentType: 'application/json', body: '{}' }));
       await h.gotoTracker(page);

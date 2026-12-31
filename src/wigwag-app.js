@@ -16886,6 +16886,9 @@ class Component extends DCLogic {
         iconOpacity: clickable ? 0.55 : 0.7,
         rowHeight: (isLeaf || clickable) ? 28 : 24,
         isActive, bg: isActive ? 'var(--c25)' : 'transparent',
+        // Every project row keeps the tick's slot, filled only on the open
+        // one, so the remote marks line up down the list.
+        hasTickSlot: clickable, tickVisibility: isActive ? 'visible' : 'hidden',
         // Where it lives, as a quiet icon and short name before the tick
         // (tracker 8a8b210e, frame 21e). A problem shows here too, so a
         // waiting or lost project is visible without opening it.
@@ -16946,7 +16949,7 @@ class Component extends DCLogic {
       let title = remote.kind === 'local' ? 'Local' : remote.name;
       let body = '';
       const close = () => this.setState({ remoteChipOpen: false });
-      const openWhere = () => { close(); this.openProjectPanelSection('sync'); };
+      const openWhere = () => { close(); this.openProjectPanelSection('where'); };
       if (remote.kind === 'local') {
         body = 'Only on this computer. To share it, send the project file; others merge it into theirs.';
         rows.push({ label: 'Last exported', value: since ? new Date(since.at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'Never' });

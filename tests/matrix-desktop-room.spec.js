@@ -7,6 +7,7 @@
 // events, someone else's edits arriving.
 const { test, expect } = require('@playwright/test');
 const h = require('./helpers');
+const core = require('../wigwag-core.js');
 
 // The fake homeserver sits under the test server's own address: in tests
 // the stand-in Rust client fetches from inside the page, where the app's
@@ -39,6 +40,13 @@ test.describe('Desktop: a project in a Matrix room, in this window', () => {
     await expect.poll(() => state.sentProjectStateEvents.length, { timeout: 15000 }).toBeGreaterThan(0);
     await expect.poll(() => state.sentSnapshotManifests.length, { timeout: 15000 }).toBeGreaterThan(0);
     expect(state.sentSnapshotManifests[0].format).toBe('wigwag');
+    // It goes in named: a project named only in this computer's list gets a
+    // name entry first, so the room (and the widget) show its real name.
+    const manifest = state.sentSnapshotManifests[0];
+    const blob = state.uploadedSnapshotBlobs.find(b => b.mxc === manifest.mxc);
+    const text = new TextDecoder().decode(await core.decryptSnapshotPayload({ ciphertext: new Uint8Array(blob.bytes), encryption: manifest.encryption }));
+    const items = core.matrixItemsFromWigwagFile(text, manifest.projectId);
+    expect(core.deriveProjectName(items.filter(i => i.scope === 'project').map(i => i.entry))).toBe('Delivery tracker');
     await h.closeProjectPanel(page);
     // Same window, same table, now with the room's chip.
     await expect(page.locator('[data-testid=row]')).toHaveCount(rows);

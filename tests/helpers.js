@@ -1422,6 +1422,17 @@ async function gotoWidgetOnHomeserver(page, { homeserver, roomId, widgetId, disp
   await page.addInitScript(roomTestTiming);
   await page.addInitScript((cfg) => { window.__fakeHostConfig = cfg; }, { homeserver, roomId, widgetId: widgetId || 'test-widget-1', displayName: displayName || 'Test User', userId: '@test-user:example.org' });
   await page.goto('/tests/fixtures/fake-widget-host.html');
+  // The frame only gets its address once the fake Element has asked the
+  // homeserver who's signed in; until then "no splash" proves nothing.
+  await page.waitForFunction(() => { const f = document.querySelector('#widget'); return !!(f && /wigwag\.html/.test(f.src)); });
+  let app = null;
+  for (let i = 0; i < 300 && !app; i++) {
+    app = page.frames().find(f => /\/wigwag\.html/.test(f.url())) || null;
+    if (!app) await page.waitForTimeout(50);
+  }
+  if (!app) throw new Error('gotoWidgetOnHomeserver: the widget never loaded');
+  // Room mode has started (or shown why it can't) before the splash check.
+  await app.waitForFunction(() => !!window.__wigwagRoomStorageShim || !!document.querySelector('[data-testid=room-mode-bootstrapping]'), null, { timeout: 15000 });
   const frame = page.frameLocator('#widget');
   await waitForBootSplashGone(frame);
   return frame;

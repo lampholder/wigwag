@@ -165,11 +165,14 @@ test.describe('Widget in a room: the localStorage bridge', () => {
 
     // Trigger a real push cycle (any edit fires persist() -> storage-changed
     // -> pushNewLocalEntries) and give it time to actually run.
-    await frame.locator('body').click();
-    await page.keyboard.down('Control');
-    await page.keyboard.press('Space');
-    await page.keyboard.up('Control');
-    await page.waitForTimeout(200);
+    // Ctrl+Space as soon as the shortcut is listening (just after boot).
+    await expect(async () => {
+      await frame.locator('body').click();
+      await page.keyboard.down('Control');
+      await page.keyboard.press('Space');
+      await page.keyboard.up('Control');
+      await expect(frame.locator('[data-testid=widget-add-item-input]')).toBeFocused({ timeout: 500 });
+    }).toPass();
     await page.keyboard.type('Trigger a push cycle');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(500);
@@ -181,11 +184,14 @@ test.describe('Widget in a room: the localStorage bridge', () => {
   test('creating an issue inside the iframe sends its entries to the room', async ({ page }) => {
     const state = await connect(page);
     const frame = page.frameLocator('#widget');
-    await frame.locator('body').click();
-    await page.keyboard.down('Control');
-    await page.keyboard.press('Space');
-    await page.keyboard.up('Control');
-    await page.waitForTimeout(200);
+    // Ctrl+Space as soon as the shortcut is listening (just after boot).
+    await expect(async () => {
+      await frame.locator('body').click();
+      await page.keyboard.down('Control');
+      await page.keyboard.press('Space');
+      await page.keyboard.up('Control');
+      await expect(frame.locator('[data-testid=widget-add-item-input]')).toBeFocused({ timeout: 500 });
+    }).toPass();
     await page.keyboard.type('A brand new issue from the bridge');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
@@ -218,11 +224,14 @@ test.describe('Widget in a room: the localStorage bridge', () => {
     await page.addInitScript(() => { window.__wigwagPushDebounceMs = 3000; });
     const state = await connect(page);
     const frame = page.frameLocator('#widget');
-    await frame.locator('body').click();
-    await page.keyboard.down('Control');
-    await page.keyboard.press('Space');
-    await page.keyboard.up('Control');
-    await page.waitForTimeout(200);
+    // Ctrl+Space as soon as the shortcut is listening (just after boot).
+    await expect(async () => {
+      await frame.locator('body').click();
+      await page.keyboard.down('Control');
+      await page.keyboard.press('Space');
+      await page.keyboard.up('Control');
+      await expect(frame.locator('[data-testid=widget-add-item-input]')).toBeFocused({ timeout: 500 });
+    }).toPass();
     await page.keyboard.type('Pending/failed test issue');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);
@@ -495,11 +504,14 @@ test.describe('Widget in a room: widget-embedded transport', () => {
     await h.gotoFakeWidgetHost(page, { roomId: '!widgetroom:example.org', roomName: 'Widget Room', initialEntries: seedLegacyEntries() });
     const widget = page.frameLocator('#widget');
     const frame = widget;
-    await frame.locator('body').click();
-    await page.keyboard.down('Control');
-    await page.keyboard.press('Space');
-    await page.keyboard.up('Control');
-    await page.waitForTimeout(200);
+    // Ctrl+Space as soon as the shortcut is listening (just after boot).
+    await expect(async () => {
+      await frame.locator('body').click();
+      await page.keyboard.down('Control');
+      await page.keyboard.press('Space');
+      await page.keyboard.up('Control');
+      await expect(frame.locator('[data-testid=widget-add-item-input]')).toBeFocused({ timeout: 500 });
+    }).toPass();
     await page.keyboard.type('A brand new issue from the widget');
     await page.keyboard.press('Enter');
     await page.waitForTimeout(300);

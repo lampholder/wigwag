@@ -890,6 +890,11 @@ class Component extends DCLogic {
     // Its content goes in as one snapshot (the sync engine sends whatever
     // follows); the active project's engine would do this too.
     const doc = await docStore.getDoc(p.id).catch(() => null);
+    if (doc && p.name && deriveProjectName(doc.projectHistory || []) !== p.name) {
+      // Named in the room from its history, as on desktop.
+      doc.projectHistory = (doc.projectHistory || []).concat([this.buildUnsignedProjectNameEntry(p.name)]);
+      await docStore.putDoc(p.id, doc);
+    }
     if (doc) {
       const text = buildSourceText('full', { projectId: p.id, projectName: p.name, fieldDefs: doc.fieldDefs || {}, projectHistory: doc.projectHistory || [], projectNotes: '', projectComments: [], issues: doc.issues || [] });
       await conn.remoteFor(p.id).push({ text });
@@ -2783,6 +2788,17 @@ class Component extends DCLogic {
   // why a later, separate append can lose a race it must never lose).
   // Pair with signInsertedProjectHistoryEntry once switched into the
   // project, to patch a real signature on in the background.
+  // The open project's history names it as the project list does --
+  // adding a name entry if it has none, or an older name.
+  ensureProjectNameEntry() {
+    const id = this.state.projectId;
+    const meta = this.state.projects.find(m => m.id === id);
+    if (!meta || !meta.name || deriveProjectName(this.state.projectHistory) === meta.name) return;
+    const entry = this.buildUnsignedProjectNameEntry(meta.name);
+    this.state.projectHistory = (this.state.projectHistory || []).concat([entry]);
+    this.setState({ projectHistory: this.state.projectHistory });
+    this.signInsertedProjectHistoryEntry(id, entry);
+  }
   buildUnsignedProjectNameEntry(value) {
     return {
       id: crypto.randomUUID ? crypto.randomUUID() : 'ph-' + Date.now() + '-' + Math.random().toString(36).slice(2),
@@ -13715,6 +13731,10 @@ class Component extends DCLogic {
         return;
       }
     }
+    // A room names projects from their history: one whose name lives only
+    // in this computer's project list (older projects) gets a name entry
+    // first, so it goes in with the first snapshot.
+    this.ensureProjectNameEntry();
     // From here the engine writes it in (as one snapshot: a whole project
     // is a burst), and the room's other projects join the switcher.
     this.stopProjectSync();
@@ -13950,6 +13970,9 @@ class Component extends DCLogic {
       // and once this project's stored copy has loaded -- merging the room
       // into the boot placeholder would be overwritten by that load.
       if (roomEntry.status !== 'ok' || this.state.localDocLoading) { this.stopProjectSync(); return null; }
+      // A project already in a room without a name entry (connected before
+      // it got one) gets it now, and the room learns its name.
+      if (!this._sync) this.ensureProjectNameEntry();
       return this.roomProjectSync(roomEntry.conn);
     }
     const target = this.githubSyncTarget();

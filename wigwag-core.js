@@ -2437,6 +2437,24 @@ function simpleStringHash(str) {
   for (let i = 0; i < str.length; i++) { h = (Math.imul(31, h) + str.charCodeAt(i)) | 0; }
   return (h >>> 0).toString(36);
 }
+// A project whose name lived only in a device's project list (before
+// names moved into history, tracker 848e1fcc) gets it as a backfilled
+// name entry -- same shape as the field backfill below: generated, not
+// authored (so not in the activity feed), unsigned, sorted before the
+// oldest entry so any real rename anywhere wins, and with a
+// content-derived id so two devices' different names don't collapse
+// into one on merge.
+function backfilledProjectNameEntry(name, projectHistory) {
+  const oldestSortKey = (projectHistory && projectHistory.length) ? Math.min.apply(null, projectHistory.map(function (h) { return h.sortKey || 0; })) : 0;
+  return {
+    id: 'backfill-field-' + PROJECT_NAME_FIELD_ID + '-' + simpleStringHash(name),
+    actor: 'system', email: '',
+    text: 'Named "' + name + '" (backfilled from existing data)',
+    field: PROJECT_NAME_FIELD_ID, value: name,
+    origin: 'legacy-backfill', sortKey: oldestSortKey - 1,
+    sig: null, pubKey: null
+  };
+}
 function backfillProjectHistory(fieldDefs, projectHistory, projectNotes) {
   const fieldsWithHistory = new Set();
   for (const h of (projectHistory || [])) { if (h.field) fieldsWithHistory.add(h.field); }
@@ -8594,7 +8612,7 @@ function createRoomConnection({ transport, roomId, userId, deviceId, clock, onEv
   };
 }
 
-const WigwagCoreExports = {
+const WigwagCoreExports = { backfilledProjectNameEntry,
   xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, xlsxDateTimeSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_NS, storageNamespacePrefix, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, LAYOUT_PROPOSAL_DEVICE_ID_KEY, CONNECTED_SOURCES_KEY, CONNECTED_SOURCE_RESERVED_KEYS, BUILTIN_CONNECTOR_KINDS, connectorKeyError, connectorSlotKeys, migrateConnectorKeys, pickSourceFields, slugifyConnectorKey, slugifyLabel, uniqueSlugId, newFieldId, newOptionId, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, tokenizeFilterQuery, parseFilterQuery, issueMatchesFieldToken, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, pickConnectorFields, connectorLinkText, escapeHtml, renderMarkdownInline, renderMarkdown, taskListLines, taskListProgress, toggleTaskLine, NO_TRUNCATE_KEY, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, implicitRankKey, isValidRankKey, issueRank, newIssueRankKey, rankMidpoint, rankKeyBetween, compareByRank, manualOrderIds, hydrateIssue, deriveFieldDefs, computeMergeStaleWarnings, lastKnownOptionLabels, optionLabelHistoryFor, isStaleOptionId, staleOptionLabel, coerceOptionId, coerceFieldValue, effectiveFieldDefs, entrySignatureState, issueEntrySignatureState, projectEntrySignatureState, FIELD_BINDING_KEYS, hasFieldBindingKeys, stripFieldBindingKeys, PROJECT_NAME_FIELD_ID, deriveProjectName, PROJECT_NOTES_FIELD_ID, deriveProjectNotes, PROJECT_CODE_FIELD_ID, deriveProjectCode, resolveProjectCode, isValidProjectCode, simpleStringHash, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, issueTimestampValue, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, MATRIX_USER_ID_RE, principalKind, identityPrincipal, SIGN_ALG, JOSE_ALG_ES256, base64UrlFromBytes, bytesFromBase64Url, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, parseRuleExpression, evaluateRuleExpression, ruleSyntaxErrorMessage, runRuleOrThrow, RULE_FUNCTIONS, RULE_METHODS, COLORS, PALETTE_ORDER, buildSource, normalizeRef, sourceRefHasFullData, evalRule, wigwagLandscape, landscapeSeed, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, builtinKindConfigured, builtinKindReachable, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, issueCreatedAt,
   importSigningKey, signWithKey, verifyPayload, advanceSortKey, commitSignedEntry,
   squashHistory, redactEntry, redactProjectEntry, displayValueForHistory, buildSourceText, keyRegistryEncoder, rehydrateKeyRef, humanFileSize, isImageFilename, parseJsonl, parseCsvText, CSV_ID_COLUMN_HEADER, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan, entryKey, unionByKey, redactedCount, redactIssueContent, issueHasUnredactedContent, mergeIssuePair, computeIssueMerge, mergeHasRealChanges, computeFieldDefsMerge, computeDerivedChangeEntries,

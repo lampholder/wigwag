@@ -9,7 +9,7 @@
 // names like deriveIssueValues(...), not window.WigwagCore.xxx(...))
 // because this destructure is the only thing that needed to change.
 const {
-  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, isStaleOptionId, staleOptionLabel, optionLabelHistoryFor, coerceFieldValue, effectiveFieldDefs, deriveProjectName, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, issueEntrySignatureState, projectEntrySignatureState, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, ruleSyntaxErrorMessage, runRuleOrThrow, wigwagLandscape, COLORS, PALETTE_ORDER
+  xlsxCrc32, xlsxDeflateRaw, xlsxU16, xlsxU32, XLSX_DOS_TIME, XLSX_DOS_DATE, xlsxBuildZip, xlsxInflateRaw, parseZipEntries, xlsxEscape, xlsxColLetter, xlsxDateSerial, XLSX_PALETTE_HEX, xlsxFieldHref, xlsxBuildStyles, xlsxStylesXml, buildXlsxWorkbook, blankProjectFieldDefs, WIDTHS, defaultFieldDefs, defaultColumnOrder, canonicalColumnOrder, reconcileColumnOrder, TITLE_COL_ID, COMMENTS_COL_ID, SENTINEL_COLUMN_IDS, realColumnOrder, FORMAT_VERSION, STORAGE_KEY, SECRETS_KEY, PROJECTS_KEY, SESSION_PROJECT_KEY, IDENTITIES_KEY, AI_CLIENTS_KEY, COLUMN_WIDTHS_KEY, WRAP_KEY, NO_TRUNCATE_KEY, COLUMN_ORDER_KEY, COLUMN_FILTERS_KEY, HIDDEN_FIELDS_KEY, LOCAL_FIELD_BINDINGS_KEY, LOCAL_DERIVED_ENTRY_IDS_KEY, UNSET_FILTER_VALUE, STALE_FILTER_VALUE, issueValueMatchesFilter, computeColumnFilterExcludedIds, columnFilterIsActive, dateFilterPresetRanges, parseFilterQuery, issueMatchesFieldTokens, computeFilterSuggestions, commitFilterSuggestion, isPastedTextASingleUrl, wrapSelectionWithMarkdownLink, COMMENT_READS_KEY, ISSUE_SUBSCRIPTIONS_KEY, SORT_KEY, SNAPSHOT_INGESTED_KEY, MENTION_NOTIFICATIONS_KEY, NOTIFIED_MENTIONS_KEY, NOTIFIED_MENTIONS_CAP, textMentionsEmail, truncate, splitHighlightSegments, inlineMarkdownRuns, formattedHighlightSegments, matchingIssuesByIdPrefix, splitEmbeddedWigwagLinks, relativeAge, fieldRefSearchText, JIRA_KEY_RE, SF_ID_PREFIXES, salesforceObjectTypeFromId, IDENTITY_PROXY_FIELDS, identityProxyFieldsFrom, refInfo, col, statusCategoryColorName, guessStatusFieldId, pickGithubFields, pickJiraFields, pickSalesforceFields, escapeHtml, renderMarkdownInline, renderMarkdown, taskListProgress, toggleTaskLine, commentGroupKey, latestCommentsById, deriveIssueValues, deriveIssueFieldRefs, ISSUE_DELETED_FIELD_ID, issueIsDeleted, RANK_FIELD_ID, isRankFieldId, issueRank, newIssueRankKey, rankKeyBetween, compareByRank, hydrateIssue, deriveFieldDefs, isStaleOptionId, staleOptionLabel, optionLabelHistoryFor, coerceFieldValue, effectiveFieldDefs, deriveProjectName, backfilledProjectNameEntry, PROJECT_NAME_FIELD_ID, deriveProjectNotes, PROJECT_NOTES_FIELD_ID, deriveProjectCode, resolveProjectCode, PROJECT_CODE_FIELD_ID, isValidProjectCode, backfillProjectHistory, hydrateProject, ensureCommentsFieldDef, ensureTimestampFieldDefs, issueActivitySortKeys, base64FromBytes, bytesFromBase64, base64FromText, textFromBase64, principalKind, SIGN_ALG, JOSE_ALG_ES256, signEntryPayload, verifyEntryPayload, signableEntryPayload, signableProjectEntryPayload, redactedEntryPayload, redactedProjectEntryPayload, signableCommentEntryPayload, signableProjectCommentEntryPayload, issueEntrySignatureState, projectEntrySignatureState, RULE_NO_OPERAND_OPS, S, ruleCondition, ruleRowCriteria, ruleRowCondition, optionLabelForThen, ruleThenLiteral, compileRuleRows, ruleSyntaxErrorMessage, runRuleOrThrow, wigwagLandscape, COLORS, PALETTE_ORDER
 ,
   buildSource, normalizeRef, sourceRefHasFullData, evalRule, ruleNeedsSourceData, isEmptyBoundValue, computeBoundValue, isRefLocallyLive, fieldLocalBindState, liveBindState, applyComputedToField, applyLinkedRules, applyLiveLinkedRules, computeBoundFieldRef, settleLinkedRules, sortValue, computeSortSnapshot, builtinKindConfigured, builtinKindReachable, resolveRefSystem, parseGithubUrl, parseGitlabUrl, gitlabWebUrl, gitlabShortRef, pickGitlabFields, parseGithubShortId, githubTokenCreationUrl, GITHUB_TOKEN_LIST_URL, parseGithubTokenExpiryHeader, parseGithubNextLink, parseJiraKey, parseSalesforceId, hostFromUrl, buildWigwagUri, parseWigwagUri, searchMatchQuality, buildProjectTree, flattenProjectTree, parseFlexibleDate, dateForFieldStorage, formatRelativeDate, formatDateDisplay,
   CSV_ID_COLUMN_HEADER, parseCsvText, looksLikeCsvText, nextPaletteColor, buildCsvImportPlan,
@@ -890,9 +890,9 @@ class Component extends DCLogic {
     // Its content goes in as one snapshot (the sync engine sends whatever
     // follows); the active project's engine would do this too.
     const doc = await docStore.getDoc(p.id).catch(() => null);
-    if (doc && p.name && deriveProjectName(doc.projectHistory || []) !== p.name) {
+    if (doc && p.name && !this.isRoomPlaceholderName(p.id, p.name) && !(doc.projectHistory || []).some(h => h.field === PROJECT_NAME_FIELD_ID)) {
       // Named in the room from its history, as on desktop.
-      doc.projectHistory = (doc.projectHistory || []).concat([this.buildUnsignedProjectNameEntry(p.name)]);
+      doc.projectHistory = (doc.projectHistory || []).concat([backfilledProjectNameEntry(p.name, doc.projectHistory || [])]);
       await docStore.putDoc(p.id, doc);
     }
     if (doc) {
@@ -2788,16 +2788,43 @@ class Component extends DCLogic {
   // why a later, separate append can lose a race it must never lose).
   // Pair with signInsertedProjectHistoryEntry once switched into the
   // project, to patch a real signature on in the background.
-  // The open project's history names it as the project list does --
-  // adding a name entry if it has none, or an older name.
+  // A project's name is its history's (tracker 848e1fcc): the project list
+  // on this computer only copies it, so the switcher can show names
+  // without opening every project. Runs after every update: the list
+  // follows the open project's history whatever changed it (a rename, a
+  // merge, an import, Undo, someone else's edit); and a project with no
+  // name entry at all (older ones had their name only in the list) gets
+  // one, once, from the list. Not in the widget, whose list is the room's.
+  syncProjectNameWithHistory() {
+    if (ROOM_MODE_CAPABILITIES) return;
+    const s = this.state;
+    if (!s.projectId || s.localDocLoading || s.roomModeBootstrapping) return;
+    const meta = s.projects.find(m => m.id === s.projectId);
+    if (!meta) return;
+    const named = (s.projectHistory || []).some(h => h.field === PROJECT_NAME_FIELD_ID);
+    if (named) {
+      const name = deriveProjectName(s.projectHistory);
+      if (name && name !== meta.name) this.setState(st => ({ projects: st.projects.map(m => m.id === s.projectId ? { ...m, name } : m) }));
+      return;
+    }
+    if (this._nameEntryAddedFor === s.projectId) return;
+    this._nameEntryAddedFor = s.projectId;
+    this.ensureProjectNameEntry();
+  }
+  // The placeholder a room shows for a project it has no name for -- not
+  // a name anyone chose, so never written into history as one.
+  isRoomPlaceholderName(projectId, name) {
+    return name === 'Project ' + String(projectId).slice(-8);
+  }
+  // The open project gets a name entry from the project list's name, if
+  // its history has none at all (history wins whenever it has one).
   ensureProjectNameEntry() {
     const id = this.state.projectId;
     const meta = this.state.projects.find(m => m.id === id);
-    if (!meta || !meta.name || deriveProjectName(this.state.projectHistory) === meta.name) return;
-    const entry = this.buildUnsignedProjectNameEntry(meta.name);
-    this.state.projectHistory = (this.state.projectHistory || []).concat([entry]);
+    if (!meta || !meta.name || this.isRoomPlaceholderName(id, meta.name)) return;
+    if ((this.state.projectHistory || []).some(h => h.field === PROJECT_NAME_FIELD_ID)) return;
+    this.state.projectHistory = (this.state.projectHistory || []).concat([backfilledProjectNameEntry(meta.name, this.state.projectHistory)]);
     this.setState({ projectHistory: this.state.projectHistory });
-    this.signInsertedProjectHistoryEntry(id, entry);
   }
   buildUnsignedProjectNameEntry(value) {
     return {
@@ -2837,11 +2864,10 @@ class Component extends DCLogic {
     const oldName = meta ? meta.name : '';
     if (name === oldName) { this.cancelTrackerNameEdit(); return; }
     this.requireAttribution(() => {
-      this.setState({
-        projects: this.state.projects.map(m => m.id === this.state.projectId ? { ...m, name } : m),
-        trackerNameEditing: false, trackerNameDraft: '', projectHeaderTitleEditing: false
-      });
-      if (name !== oldName) this.appendProjectHistory({ text: 'Renamed project from "' + oldName + '" to "' + name + '"', field: PROJECT_NAME_FIELD_ID, value: name });
+      // The name lives in the history; the project list follows it
+      // (syncProjectNameWithHistory).
+      this.setState({ trackerNameEditing: false, trackerNameDraft: '', projectHeaderTitleEditing: false });
+      this.appendProjectHistory({ text: 'Renamed project from "' + oldName + '" to "' + name + '"', field: PROJECT_NAME_FIELD_ID, value: name });
     });
   }
   cancelTrackerNameEdit() { this.setState({ trackerNameEditing: false, trackerNameDraft: '', projectHeaderTitleEditing: false }); }
@@ -5632,7 +5658,7 @@ class Component extends DCLogic {
       this.setState({ issues: hydratedIssues });
     } catch (err) { console.warn('[tracker] failed to adopt external issues:', err); }
   }
-  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.maybeConnectDesktopRooms(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureBand(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
+  componentDidUpdate() { this.ensureHeaderPattern(); this.persist(); this.persistSecrets(); this.persistProjectIndex(); this.persistIdentities(); this.persistAiClients(); this.persistCommentReads(); this.persistColumnWidths(); this.persistColumnWrap(); this.persistColumnNoTruncate(); this.persistColumnOrder(); this.persistHiddenFieldIds(); this.persistColumnFilters(); this.applyPendingForcedLayout(); this.persistSort(); this.syncProjectNameWithHistory(); this.maybeConnectDesktopRooms(); this.maybeScheduleGithubPush(); this.syncRemoteWritingIndicator(); this.hydrateMarkdownBodies(); this.autoGrowTextareas(); this.maybeMeasureTableOverflow(); this.maybeMeasureStatusBarOverflow(); this.maybeMeasureBand(); this.maybeMeasureKanbanOverflow(); this.recomputeAddItemPlaceholder(); this.mcpNoteActiveProject(); this.mcpSyncEnabled(); this.syncKeyboardNavBodyFlag(); this.maybeRecoerceSelectValues(); this.syncTitleBarChrome(); this.ensureLandscape(); }
   // Covers every markdown-rendered surface in the app -- issue/project
   // comments, project notes, and (as of the text-field markdown feature)
   // every plain 'text' field's cell/slide-over display -- all through the
@@ -12636,7 +12662,11 @@ class Component extends DCLogic {
       if (meta.identityId !== identityId) continue;
       const doc = await docStore.getDoc(meta.id);
       if (!doc) continue;
-      const { fieldDefs, projectHistory, projectNotes } = hydrateProject(doc.fieldDefs, doc.projectHistory || [], doc.projectNotes || '');
+      // A project never opened since names moved into history still has
+      // its name only in the list: the file carries it as a name entry.
+      const docHistory = (doc.projectHistory || []).some(h => h.field === PROJECT_NAME_FIELD_ID) || !meta.name
+        ? (doc.projectHistory || []) : (doc.projectHistory || []).concat([backfilledProjectNameEntry(meta.name, doc.projectHistory || [])]);
+      const { fieldDefs, projectHistory, projectNotes } = hydrateProject(doc.fieldDefs, docHistory, doc.projectNotes || '');
       const issues = (doc.issues || []).map(iss => hydrateIssue(iss, fieldDefs));
       const recordsBody = buildSourceText('full', {
         projectId: meta.id, projectName: meta.name,

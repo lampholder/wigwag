@@ -5096,3 +5096,13 @@ test('room connection: an entry pushed while connect is still reading is kept', 
   assert.ok(conn.projectFile('p1').includes('Pushed mid-connect'));
   assert.ok(conn.projectFile('p1').includes('First'));
 });
+
+test('backfilledProjectNameEntry: a generated name entry that any real rename beats', () => {
+  const history = [{ id: 'r1', field: core.PROJECT_NAME_FIELD_ID, value: 'Real rename', sortKey: 500 }, { id: 'x', field: 'title', value: {}, sortKey: 100 }];
+  const e = core.backfilledProjectNameEntry('From the list', history);
+  assert.equal(e.origin, 'legacy-backfill');
+  assert.equal(e.sortKey, 99);
+  assert.equal(core.deriveProjectName(history.concat([e])), 'Real rename');
+  assert.equal(core.deriveProjectName([e]), 'From the list');
+  assert.notEqual(core.backfilledProjectNameEntry('Other name', []).id, core.backfilledProjectNameEntry('From the list', []).id);
+});
